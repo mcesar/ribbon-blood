@@ -223,19 +223,23 @@ priv fn show(move request: Request, flags: Flags, parsed: Parsed, arguments: [st
     // A patch or git's temporary files can't be read again.
     let once = kind is .External | .Patch
     let watch_ms: Option<u64> = if on_terminal && !once { parsed.watch_ms } else { .None }
-    // Take the signature before reading, so a change made while reading is not missed.
-    let last = if watch_ms.is_some() { ribbon.source.signature(options) } else { "" }
-    let loaded = ribbon.source.load(options, highlighter, true) catch {
-        ribbon.source.Error { message } => fail Error { message }
+    // The git commands of the settings do not need the files, so they run beside the reading.
+    let (first, top, old_revision, new_revision) = all {
+        try ribbon.source.load(options, highlighter, true),
+        top_or_dot(),
+        ribbon.source.old_revision(options),
+        ribbon.source.new_revision(options),
+    }
+    let loaded = match move first {
+        .Ok(l) => l,
+        .Err(e) => fail Error { message: e.message },
     }
     for line in loaded.reports { print("$line\n")? }
     if watch_ms is .Some(interval) && loaded.files.is_empty() && kind != .Browse {
         std.sys.Stdio.eprintln("ribbon: no changes; watching for changes (Ctrl-C to stop)")
         while loaded.files.is_empty() {
             std.sys.Clock.sleep(std.time.millis(interval.to_i64()))
-            let now = ribbon.source.signature(options)
-            if now == last { continue }
-            last = now
+            if ribbon.source.signature(options) == loaded.signature { continue }
             let .Ok(again) = try ribbon.source.load(options, highlighter, false) else { continue }
             loaded = again
         }
@@ -249,7 +253,6 @@ priv fn show(move request: Request, flags: Flags, parsed: Parsed, arguments: [st
         plain_diffs(loaded.pairs)?
         return 0
     }
-    let top = top_or_dot()
     let coverage = Option.Some(flags.coverage.clone()).filter { file => !file.is_empty() }
     let settings = ribbon.ui.Settings {
         graphics: if parsed.graphics.is_some() { parsed.graphics } else { auto_graphics() },
@@ -265,8 +268,8 @@ priv fn show(move request: Request, flags: Flags, parsed: Parsed, arguments: [st
         agent_context: flags.agent_context.clone(),
         notice,
         moved: flags.moved,
-        old_revision: ribbon.source.old_revision(options),
-        new_revision: ribbon.source.new_revision(options),
+        old_revision,
+        new_revision,
         recent_days: flags.recent_days.to_u64(),
         coverage: ribbon.coverage.find(coverage, top),
         top,
@@ -275,7 +278,7 @@ priv fn show(move request: Request, flags: Flags, parsed: Parsed, arguments: [st
         browse: kind == .Browse,
         source: if once { .None } else { .Some(options.clone()) },
         watch_ms,
-        signature: last,
+        signature: loaded.signature.clone(),
     }
     let ribbon.source.Loaded { files, .. } = move loaded
     // The editor opens the working-tree file: only when it is the pull request's version.

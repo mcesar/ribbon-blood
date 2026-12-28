@@ -57,6 +57,18 @@ fn show_got(got: Result<Vec<ribbon.git.Change>, ribbon.git.Failed>, top: str) ->
     }
 }
 
+fn changes(dir: str, args: [str]) -> Vec<ribbon.git.Change> needs { std.sys.Process, std.sys.Fs, std.tasks.Tasks } fails { ribbon.git.Failed } {
+    ribbon.git.list(dir, args, false)?.changes()?
+}
+
+fn new_files(dir: str, args: [str]) -> Vec<ribbon.git.Change> needs { std.sys.Process, std.sys.Fs, std.tasks.Tasks } fails { ribbon.git.Failed } {
+    ribbon.git.list(dir, args, true)?.new_files()
+}
+
+fn signature(dir: str, args: [str], with_untracked: bool) -> Vec<u8> needs { std.sys.Process, std.sys.Fs, std.tasks.Tasks } fails { ribbon.git.Failed } {
+    ribbon.git.list(dir, args, with_untracked)?.signature()
+}
+
 /// The signature with `<top>` for the repository and `N` for each file time.
 fn show_signature(got: Result<Vec<u8>, ribbon.git.Failed>, top: str) -> str {
     match got {
@@ -89,7 +101,7 @@ fn note(mut wrong: Vec<str>, what: str, args: Vec<str>, got: str, want: str) {
 
 /// The cases that run in the ribbon-diff repository: `$RIBBON_DIFF`, or the folder beside this one.
 test "changes and blobs match the Rust cases" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let dir = std.sys.Env.var_non_empty("RIBBON_DIFF") ?? "../ribbon-diff"
         if !(std.sys.Fs.exists(dir) ?? false) || !ribbon.git.is_commit(dir, NEEDED) {
             std.sys.Stdio.eprintln("SKIPPED: no ribbon-diff repository with the commits of the file at $dir")
@@ -102,7 +114,7 @@ test "changes and blobs match the Rust cases" {
             let head: Head = std.json.decode<Head>(line)?
             if head.kind == "changes" {
                 let c: ChangesCase = std.json.decode<ChangesCase>(line)?
-                note(mut wrong, "changes", c.args, show_got(try ribbon.git.changes(dir, c.args), top), show_wanted(c.result))
+                note(mut wrong, "changes", c.args, show_got(try changes(dir, c.args), top), show_wanted(c.result))
                 count += 1
             } else if head.kind == "blobs" {
                 let c: BlobsCase = std.json.decode<BlobsCase>(line)?
@@ -136,7 +148,7 @@ fn make_repo(folder: str) needs { std.sys.Process } fails { std.sys.IoError, std
 }
 
 test "the working tree cases match the Rust cases" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("ribbon-git")?
         defer std.r#test.TempDir.close_quiet(move temp)
         make_repo(temp.path())?
@@ -149,10 +161,10 @@ test "the working tree cases match the Rust cases" {
             let head: Head = std.json.decode<Head>(line)?
             if head.kind != "worktree" { continue }
             let c: WorktreeCase = std.json.decode<WorktreeCase>(line)?
-            note(mut wrong, "changes", c.args, show_got(try ribbon.git.changes(dir, c.args), top), show_wanted(c.changes))
-            note(mut wrong, "untracked", c.args, show_got(try ribbon.git.untracked(dir, c.args), top), show_wanted(c.untracked))
-            note(mut wrong, "signature", c.args, show_signature(try ribbon.git.signature(dir, c.args, true), top), show_text(c.signature))
-            note(mut wrong, "signature_tracked", c.args, show_signature(try ribbon.git.signature(dir, c.args, false), top), show_text(c.signature_tracked))
+            note(mut wrong, "changes", c.args, show_got(try changes(dir, c.args), top), show_wanted(c.changes))
+            note(mut wrong, "untracked", c.args, show_got(try new_files(dir, c.args), top), show_wanted(c.untracked))
+            note(mut wrong, "signature", c.args, show_signature(try signature(dir, c.args, true), top), show_text(c.signature))
+            note(mut wrong, "signature_tracked", c.args, show_signature(try signature(dir, c.args, false), top), show_text(c.signature_tracked))
             count += 1
         }
         std.sys.Stdio.eprintln("$count worktree cases, 4 checks each, ${wrong.len()} wrong")
@@ -163,7 +175,7 @@ test "the working tree cases match the Rust cases" {
 }
 
 test "tracked files have the same text on both sides" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("ribbon-git")?
         defer std.r#test.TempDir.close_quiet(move temp)
         make_repo(temp.path())?
@@ -185,7 +197,7 @@ test "tracked files have the same text on both sides" {
 }
 
 test "says why git failed" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("ribbon-git")?
         defer std.r#test.TempDir.close_quiet(move temp)
         let failed = (try ribbon.git.top_level(temp.path())).err()
@@ -196,7 +208,7 @@ test "says why git failed" {
 }
 
 test "reads more blobs than a pipe holds" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let temp = std.r#test.TempDir.with_prefix("ribbon-git")?
         defer std.r#test.TempDir.close_quiet(move temp)
         make_repo(temp.path())?
@@ -206,7 +218,7 @@ test "reads more blobs than a pipe holds" {
         std.sys.Fs.write("${temp.path()}/big.bin", big)?
         let _ = std.sys.Process.run(ribbon.git.command(temp.path(), ["add", "big.bin"]))?
         let found = false
-        for c in ribbon.git.changes(temp.path(), ["--cached"])? {
+        for c in changes(temp.path(), ["--cached"])? {
             if c.new_name == "big.bin" { found = c.new == big && c.old.is_empty() }
         }
         assert found
@@ -218,7 +230,7 @@ test "reads more blobs than a pipe holds" {
 }
 
 test "gives a command its input" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let text = Vec.filled<u8>(300_000, 'x').to_str()?
         assert ribbon.git.run_with_input(std.sys.command("cat"), text)?.stdout == text
         // A program that does not read its input can still answer.

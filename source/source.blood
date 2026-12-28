@@ -55,6 +55,8 @@ pub struct Loaded {
     pub pairs: Vec<Pair>
     /// Lines to print about renames and binary files, which have nothing to show.
     pub reports: Vec<str>
+    /// The `signature` of the files when they were read.
+    pub signature: str
 }
 
 /// The lines parsed before each change for `--ignore-comments`, so a comment that starts above
@@ -133,45 +135,61 @@ priv fn read_dirs(old_root: str, new_root: str) -> Vec<Pair> needs { std.sys.Fs 
     ]
 }
 
-priv fn git_changes(options: Options) -> Vec<ribbon.git.Change> needs { std.sys.Process, std.sys.Fs } fails { ribbon.git.Failed } {
-    if options.kind is .Browse { return ribbon.git.tracked("", options.args)? }
-    let changes = ribbon.git.changes("", options.args)?
+/// The changed files, and their signature. Git lists the changes once for both.
+priv fn git_changes(options: Options) -> (Vec<ribbon.git.Change>, str) needs { std.sys.Process, std.sys.Fs, std.tasks.Tasks } fails { ribbon.git.Failed } {
+    let listing = ribbon.git.list("", options.args, options.untracked)?
+    let before = std.text.from_utf8_lossy(listing.signature())
+    let changes = listing.changes()?
     if options.untracked {
-        changes.append_move(ribbon.git.untracked("", options.args)?)
+        changes.append_move(listing.new_files())
         changes.sort_by { a, b => std.text.cmp(a.new_name, b.new_name) }
     }
-    changes
+    (changes, before)
 }
 
-priv fn read_pairs(options: Options, mut reports: Vec<str>) -> Vec<Pair> needs { std.sys.Process, std.sys.Fs } fails { Error } {
+priv fn pairs_of(move changes: Vec<ribbon.git.Change>) -> Vec<Pair> {
+    let pairs: Vec<Pair> = []
+    for c in move changes {
+        let ribbon.git.Change { old_name, new_name, old, new, path } = move c
+        pairs.push(Pair { old_name, new_name, old, new, path })
+    }
+    pairs
+}
+
+/// Both sides of each file, and the `signature` they had just before they were read, so a change
+/// made while reading is not missed.
+priv fn read_pairs(options: Options, mut reports: Vec<str>) -> (Vec<Pair>, str) needs { std.sys.Process, std.sys.Fs, std.tasks.Tasks } fails { Error } {
     let p = options.args
     match options.kind {
-        .Patch => patch_pairs(options.patch),
+        .Patch => (patch_pairs(options.patch), ""),
         .External => {
             if p.len() == 1 {
                 reports.push("* Unmerged path ${p[0]}")
-                return []
+                return ([], "")
             }
             // Git runs ribbon at the top of the work tree.
             let new_name = if p.len() == 9 { p[7] } else { p[0] }
-            [Pair { old_name: p[0].clone(), new_name: new_name.clone(), old: read_file(p[1])?, new: read_file(p[4])?, path: file_at(new_name) }]
+            ([Pair { old_name: p[0].clone(), new_name: new_name.clone(), old: read_file(p[1])?, new: read_file(p[4])?, path: file_at(new_name) }], "")
         }
         .Paths => {
-            if is_dir(p[0]) { return read_dirs(p[0], p[1])? }
+            let before = signature(options)
+            if is_dir(p[0]) { return (read_dirs(p[0], p[1])?, before) }
             let old_name = options.name.clone() ?? p[0].clone()
             let new_name = options.name.clone() ?? p[1].clone()
-            [Pair { old_name, new_name, old: read_file(p[0])?, new: read_file(p[1])?, path: .Some(p[1].clone()) }]
+            ([Pair { old_name, new_name, old: read_file(p[0])?, new: read_file(p[1])?, path: .Some(p[1].clone()) }], before)
         }
-        .Git | .Browse => {
-            let changes = git_changes(options) catch {
+        .Git => {
+            let (changes, before) = git_changes(options) catch {
                 ribbon.git.Failed { message } => fail Error { message }
             }
-            let pairs: Vec<Pair> = []
-            for c in move changes {
-                let ribbon.git.Change { old_name, new_name, old, new, path } = move c
-                pairs.push(Pair { old_name, new_name, old, new, path })
+            (pairs_of(move changes), before)
+        }
+        .Browse => {
+            let before = signature(options)
+            let files = ribbon.git.tracked("", p) catch {
+                ribbon.git.Failed { message } => fail Error { message }
             }
-            pairs
+            (pairs_of(move files), before)
         }
     }
 }
@@ -263,8 +281,9 @@ pub fn load(options: Options, highlighter: ribbon.highlight.Highlighter, report:
     let reports: Vec<str> = []
     let browse = options.kind is .Browse
     // Read both sides now: git deletes its temporary files when this process exits.
+    let (all_pairs, before) = read_pairs(options, mut reports)?
     let pairs: Vec<Pair> = []
-    for pair in move read_pairs(options, mut reports)? {
+    for pair in move all_pairs {
         if ribbon.config.excluded(filter_name(pair), options.exclude) { continue }
         if pair.old == pair.new && (!browse || is_binary(pair.new)) {
             if pair.old_name != pair.new_name { reports.push("renamed ${pair.old_name} -> ${pair.new_name}") }
@@ -277,7 +296,7 @@ pub fn load(options: Options, highlighter: ribbon.highlight.Highlighter, report:
     // One at a time to each thread, so one large file does not hold up the others.
     let models = std.tasks.par_map_dynamic(pairs, 1) { pair => model_for(pair, options, highlighter) }
     // Files whose only changes are ignored (whitespace, comments) drop out, as with `git diff -w`.
-    let loaded = Loaded { files: [], pairs: [], reports: if report { reports } else { [] } }
+    let loaded = Loaded { files: [], pairs: [], reports: if report { reports } else { [] }, signature: before }
     let i: u64 = 0
     for model in move models {
         if !model.blocks.is_empty() || browse {
@@ -296,10 +315,13 @@ pub fn load(options: Options, highlighter: ribbon.highlight.Highlighter, report:
 
 /// Changes when the files to compare change, for `--watch`. It is empty when the source can't be
 /// watched, such as git's temporary files.
-pub fn signature(options: Options) -> str needs { std.sys.Process, std.sys.Fs } {
+pub fn signature(options: Options) -> str needs { std.sys.Process, std.sys.Fs, std.tasks.Tasks } {
     match options.kind {
         .Patch | .External => "",
-        .Git => std.text.from_utf8_lossy(ribbon.git.signature("", options.args, options.untracked) ?? []),
+        .Git => {
+            let .Ok(listing) = try ribbon.git.list("", options.args, options.untracked) else { return "" }
+            std.text.from_utf8_lossy(listing.signature())
+        }
         .Browse => std.text.from_utf8_lossy(ribbon.git.tracked_signature("", options.args) ?? []),
         .Paths => {
             let out = ""

@@ -183,18 +183,36 @@ pub fn stamp(path: str) -> str needs { std.sys.Fs } {
     "${info.modified.ns}:${info.len}"
 }
 
-/// Something that changes whenever `changes(args)` (and `untracked(args)`) would: git's list of
-/// changed files, plus the time and size of each working-tree file in it. Editing a file that is
-/// already changed does not change git's list, so the times are needed too.
-pub fn signature(dir: str, args: [str], with_untracked: bool) -> Vec<u8> needs { std.sys.Process, std.sys.Fs } fails { Failed } {
-    let root = top_level(dir)?
-    let raw = raw_diff(dir, args)?
-    let names = [e.new_path.clone() for e in parse_raw(raw) if e.new_id == ZERO]
-    if with_untracked { names.append_move(untracked_names(dir, args)?) }
-    for name in names {
-        raw.append_move(std.bytes.of_str("\0$name=${stamp(std.path.join(root, name))}"))
+/// What git lists for `git diff <args>`, before any file is read.
+pub struct Listing {
+    root: str
+    /// The `git diff --raw` output.
+    raw: Vec<u8>
+    untracked: Vec<str>
+}
+
+/// Asks git which files changed. The commands do not need each other, so they run together.
+pub fn list(dir: str, args: [str], with_untracked: bool) -> Listing needs { std.sys.Process, std.tasks.Tasks } fails { Failed } {
+    let (root, raw, untracked) = all {
+        try top_level(dir),
+        try raw_diff(dir, args),
+        try { if with_untracked { untracked_names(dir, args)? } else { [] } },
     }
-    raw
+    // With more than one failure, the same one is always told.
+    Listing { root: root?, raw: raw?, untracked: untracked? }
+}
+
+/// Something that changes whenever the files would: git's list of changed files, plus the time and
+/// size of each working-tree file in it. Editing a file that is already changed does not change
+/// git's list, so the times are needed too.
+pub fn Listing.signature(l: Listing) -> Vec<u8> needs { std.sys.Fs } {
+    let out = l.raw.clone()
+    let names = [e.new_path.clone() for e in parse_raw(l.raw) if e.new_id == ZERO]
+    names.append_move(l.untracked.clone())
+    for name in names {
+        out.append_move(std.bytes.of_str("\0$name=${stamp(std.path.join(l.root, name))}"))
+    }
+    out
 }
 
 /// True when a path is a regular file, after symlinks.
@@ -202,20 +220,19 @@ pub fn is_file(path: str) -> bool needs { std.sys.Fs } {
     stat(path) is .Some(info) && info.kind is .File
 }
 
-/// The changed files for `git diff <args>`, with both versions read into memory.
-pub fn changes(dir: str, args: [str]) -> Vec<Change> needs { std.sys.Process, std.sys.Fs } fails { Failed } {
-    let root = top_level(dir)?
-    let entries = parse_raw(raw_diff(dir, args)?)
+/// The changed files, with both versions read into memory.
+pub fn Listing.changes(l: Listing) -> Vec<Change> needs { std.sys.Process, std.sys.Fs } fails { Failed } {
+    let entries = parse_raw(l.raw)
     entries.retain { e => e.old_mode != SUBMODULE_MODE && e.new_mode != SUBMODULE_MODE }
     let ids: Vec<str> = []
     for e in entries {
         if e.old_id != ZERO { ids.push(e.old_id.clone()) }
         if e.new_id != ZERO { ids.push(e.new_id.clone()) }
     }
-    let blobs = read_blobs(dir, ids)?
+    let blobs = read_blobs(l.root, ids)?
     let out: Vec<Change> = []
     for e in entries {
-        let path = std.path.join(root, e.new_path)
+        let path = std.path.join(l.root, e.new_path)
         // A zero id on the new side means the working tree, or nothing for a deleted file.
         let new = if e.new_id != ZERO {
             blobs.lookup(e.new_id) ?? []
@@ -267,13 +284,11 @@ priv fn worktree_pathspecs(dir: str, args: [str]) -> Option<Vec<str>> needs { st
     if index_only || revisions > 1 { .None } else { .Some(pathspecs) }
 }
 
-/// The untracked files that are not ignored, as new files, for a `git diff <args>` that compares
-/// with the working tree. Other comparisons get none. The same pathspecs apply.
-pub fn untracked(dir: str, args: [str]) -> Vec<Change> needs { std.sys.Process, std.sys.Fs } fails { Failed } {
-    let root = top_level(dir)?
+/// The untracked files, as new files.
+pub fn Listing.new_files(l: Listing) -> Vec<Change> needs { std.sys.Fs } {
     let out: Vec<Change> = []
-    for name in untracked_names(dir, args)? {
-        let path = std.path.join(root, name)
+    for name in l.untracked {
+        let path = std.path.join(l.root, name)
         let .Ok(data) = try std.sys.Fs.read(path) else { continue }
         out.push(Change { old_name: name.clone(), new_name: name.clone(), old: [], new: data, path: .Some(path) })
     }
@@ -290,7 +305,8 @@ priv fn listed_names(dir: str, options: [str], pathspecs: [str]) -> Vec<str> nee
     nul_fields(git(dir, whole)?)
 }
 
-/// The untracked, not ignored paths, when `git diff <args>` compares with the working tree.
+/// The untracked, not ignored paths, when `git diff <args>` compares with the working tree. Other
+/// comparisons get none. The same pathspecs apply.
 priv fn untracked_names(dir: str, args: [str]) -> Vec<str> needs { std.sys.Process } fails { Failed } {
     let .Some(pathspecs) = worktree_pathspecs(dir, args) else { return [] }
     let names = listed_names(dir, ["--others", "--exclude-standard"], pathspecs)?

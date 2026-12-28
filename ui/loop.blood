@@ -189,13 +189,12 @@ priv fn watch(settings: Settings, answers: std.sync.Channel<Answer>, waker: term
     let last = settings.signature.clone()
     loop {
         std.tasks.sleep(std.time.millis(interval.to_i64())) ?? return
-        let now = ribbon.source.signature(source)
-        if now == last { continue }
+        if ribbon.source.signature(source) == last { continue }
         // A file caught in the middle of a save can fail to read: keep the old signature, so the
         // next check tries again.
         let .Some(loaded) = (try ribbon.source.load(source, settings.highlighter, false)).ok() else { continue }
-        last = now
-        let ribbon.source.Loaded { files, .. } = move loaded
+        let ribbon.source.Loaded { files, signature, .. } = move loaded
+        last = move signature
         if answers.send(.Reload { files: move files }).is_err() { return }
         let _ = waker.wake()
     }
