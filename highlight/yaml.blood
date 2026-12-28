@@ -1,93 +1,21 @@
-/// YAML has its own lexer because the text of a `|` block can hold `#` lines that are no comments.
+/// YAML needs more than the `syntax` package: the text of a `|` block can hold `#` lines that are
+/// no comments.
 namespace ribbon.highlight
 
-/// Whether a space or the end of the line is at `at`.
-priv fn yaml_space_at(line: str, at: u64) -> bool { at >= line.len() || line.byte(at) == ' ' }
-
-/// The end of the key at `at` (before its colon), if a key starts there.
-priv fn yaml_key_end(line: str, at: u64) -> Option<u64> {
-    if byte_at(line, at) == '"' {
-        let end = quoted_end(line, at)
-        let is_key = byte_at(line, end) == ':' && yaml_space_at(line, end + 1)
-        return if is_key { .Some(end) } else { .None }
-    }
-    for i in at..line.len() {
-        match line.byte(i) {
-            ':' if yaml_space_at(line, i + 1) => return if i > at { .Some(i) } else { .None },
-            '"' | '{' | '#' => return .None,
-            '/' if byte_at(line, i + 1) == '/' => return .None,
-            _ => (),
-        }
-    }
-    .None
-}
-
-/// Where a comment after a value starts, or the end of the line.
-priv fn yaml_value_end(line: str, at: u64) -> u64 {
-    let end = line.len()
-    for i in at + 1..line.len() {
-        if line.byte(i - 1) == ' ' && (line.byte(i) == '#' || line.matches_at(i, "//")) { end = i }
-    }
-    end
-}
-
-priv fn yaml_constant(word: str) -> bool {
-    word is "false" | "False" | "FALSE" | "true" | "True" | "TRUE" | "null"
-        | "Off" | "off" | "OFF" | "On" | "on" | "ON" | "yes" | "Yes" | "YES" | "no" | "No" | "NO"
-}
-
-/// The end and the kind of the piece at `at`.
-priv fn yaml_piece(line: str, at: u64, mut out: Vec<Piece>) -> (u64, Kind) {
-    let c = line.byte(at)
-    let next = byte_at(line, at + 1)
-    if c == '-' && next == ' ' { return (at + 1, .Text) }
-    if c == '#' || (c == '/' && next == '/') { return (line.len(), .Comment) }
-    if (c == '!' && next == '!') || (c is '&' | '*' && next != 0 && !is_space(next)) {
-        return (skip_while(line, at) { b => !is_space(b) }, .Preproc)
-    }
-    if yaml_key_end(line, at) is .Some(key) {
-        // The colon after a quoted key has the color of the key.
-        add(mut out, if c == '"' { key + 1 } else { key }, .Tag)
-        return (key + 1, .Punctuation)
-    }
-    match c {
-        '"' | '\'' => return (quoted_end(line, at), .String),
-        '{' | '}' | '[' | ']' | '?' | ',' | ':' | '!' | '-' | '@' | '*' | '&' => {
-            return (at + 1, .Punctuation)
-        }
-        '|' | '>' if at + 2 >= line.len() => return (line.len(), .Punctuation),
-        _ => (),
-    }
-    let end = word_end(line, at)
-    if end > at && yaml_constant(line[at..end]) { return (end, .KeywordConstant) }
-    if is_digit(c) && end == line.len() { return (end, .Number) }
-    (yaml_value_end(line, at), .Literal)
-}
-
-priv fn yaml_line(line: str) -> Vec<Piece> {
-    let out: Vec<Piece> = []
-    if line.starts_with("---") || line.starts_with("...") { add(mut out, 3, .Name) }
-    let at = skip_space(line, if out.is_empty() { 0 } else { 3 })
-    add(mut out, at, .Text)
-    while at < line.len() {
-        let (end, kind) = yaml_piece(line, at, mut out)
-        add(mut out, end, kind)
-        at = skip_space(line, end)
-        add(mut out, at, .Text)
-    }
-    out
-}
-
-/// Whether a line ends with the mark that starts a block of text: `|` or `>`, and maybe `+` or `-`.
-priv fn yaml_opens_block(pieces: Vec<Piece>, line: str) -> bool {
+/// Whether a line ends with the mark that starts a block of text: `|` or `>`, and maybe `+`, `-` or
+/// a digit.
+priv fn yaml_opens_block(line: str, pieces: [Piece]) -> bool {
     let n = pieces.len()
-    if n == 0 || !(pieces[n - 1].kind is .Punctuation) { return false }
-    let last = line.byte(line.len() - 1)
-    let mark = if last is '+' | '-' && line.len() > 1 { line.byte(line.len() - 2) } else { last }
-    mark is '|' | '>'
+    let commented = n > 0 && pieces[n - 1].kind is .Comment
+    let code = if commented { if n > 1 { pieces[n - 2].end } else { 0 } } else { line.len() }
+    let last = line.rskip_bytes(code, is_space)
+    let end = line.rskip_bytes(last) { c => c is '+' | '-' || is_digit(c) }
+    end > 0 && line.byte(end - 1) is '|' | '>' && (end == 1 || is_space(line.byte(end - 2)))
 }
 
 priv fn scan_yaml(lines: [str]) -> Vec<Vec<Piece>> {
+    let lexer = syntax.start("yaml")
+    let spans: Vec<syntax.Span> = []
     let all = Vec.with_capacity<Vec<Piece>>(lines.len())
     let in_block = false
     // The indent of the block's first line; 0 until it is seen.
@@ -102,8 +30,8 @@ priv fn scan_yaml(lines: [str]) -> Vec<Vec<Piece>> {
             all.push(whole(line, .String))
             continue
         }
-        let out = yaml_line(line)
-        in_block = yaml_opens_block(out, line)
+        let out = lex(mut lexer, mut spans, line, .Yaml)
+        in_block = yaml_opens_block(line, out)
         indent = 0
         all.push(move out)
     }

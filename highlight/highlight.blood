@@ -96,10 +96,10 @@ pub fn Highlighter.colors(h: Highlighter) -> Option<Colors> {
 priv fn terminal_paint(kind: Kind) -> Paint {
     match kind {
         .Comment => .Comment,
-        .KeywordType | .Class | .Attribute | .Builtin => .Ansi(3),
-        .KeywordConstant | .Constant | .Literal | .String | .Number => .Ansi(4),
-        .Keyword | .KeywordDeclaration | .Tag | .Pseudo | .Preproc => .Ansi(1),
-        .Function | .Decorator => .Ansi(5),
+        .Type | .Attribute => .Ansi(3),
+        .Constant | .String | .Number => .Ansi(4),
+        .Keyword | .Tag | .Preproc => .Ansi(1),
+        .Function => .Ansi(5),
         _ => .Plain,
     }
 }

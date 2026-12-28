@@ -3,15 +3,15 @@ namespace ribbon.highlight
 
 priv fn lexer_name(language: Language) -> str {
     match language {
-        .TypeScript | .Jsx => "tsx",
+        .TypeScript => "tsx",
         .JavaScript => "js",
         .Json => "json",
-        .Toml | .Hash => "toml",
+        .Toml => "toml",
         .Rust => "rust",
         .Python => "python",
         .Shell => "bash",
         .Sql => "sql",
-        .C | .Cpp | .CLike => "c",
+        .C => "c",
         .Swift => "swift",
         .Diff => "diff",
         .Kotlin => "kotlin",
@@ -45,25 +45,39 @@ priv fn scan_code(language: Language, lines: [str]) -> Vec<Vec<Piece>> {
             all.push(whole(line, if language is .Shell { .Preproc } else { .Comment }))
             continue
         }
-        let out: Vec<Piece> = []
         let continued = lexer.state() is .BlockComment
-        spans.clear()
-        // The package does not know the comments of files such as tsconfig.json.
-        let end = if language is .Json { json_comment(line) } else { line.len() }
-        syntax.lex_line(mut lexer, line[..end], mut spans)
-        for s in spans {
-            let kind = kind_of(s.tone, language)
-            if language is .Rust && kind is .Comment {
-                // Rust's doc comments are documentation, so they are not comments to ignore.
-                if s.start > 0 || !continued { in_docs = is_rust_doc(line[s.start..s.end]) }
-                if in_docs { kind = .String }
-            }
-            add(mut out, s.end, kind)
-        }
-        add(mut out, line.len(), if end < line.len() { .Comment } else { .Text })
+        let out = lex(mut lexer, mut spans, line, language)
+        if language is .Rust { mark_docs(line, continued, mut in_docs, mut out) }
         all.push(move out)
     }
     all
+}
+
+/// One line, read with the `syntax` package. `spans` is only there to be used again.
+priv fn lex(
+    mut lexer: syntax.Lexer, mut spans: Vec<syntax.Span>, line: str, language: Language,
+) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    // The package does not know the comments of files such as tsconfig.json.
+    let end = if language is .Json { json_comment(line) } else { line.len() }
+    spans.clear()
+    syntax.lex_line(mut lexer, line[..end], mut spans)
+    for s in spans { add(mut out, s.end, kind_of(s.tone, language)) }
+    add(mut out, line.len(), if end < line.len() { .Comment } else { .Text })
+    out
+}
+
+/// Rust's doc comments are documentation, so they are not comments to ignore. `continued` tells
+/// that the line starts inside a comment, and `in_docs` that it is a doc comment.
+priv fn mark_docs(line: str, continued: bool, mut in_docs: bool, mut pieces: Vec<Piece>) {
+    let start: u64 = 0
+    for i in 0..pieces.len() {
+        if pieces[i].kind is .Comment {
+            if start > 0 || !continued { in_docs = is_rust_doc(line[start..pieces[i].end]) }
+            if in_docs { pieces[i].kind = .String }
+        }
+        start = pieces[i].end
+    }
 }
 
 priv fn kind_of(tone: syntax.Tone, language: Language) -> Kind {
@@ -72,12 +86,12 @@ priv fn kind_of(tone: syntax.Tone, language: Language) -> Kind {
         .StringLit => .String,
         .Comment => .Comment,
         .Number => .Number,
-        .Type => .KeywordType,
+        .Type => .Type,
         .Function => .Function,
-        .Property if language is .Json | .Toml | .Hash => .Tag,
+        .Property if language is .Json | .Toml | .Yaml => .Tag,
         .Property | .Parameter => .Name,
         .Variable => .Variable,
-        .Constant => .KeywordConstant,
+        .Constant => .Constant,
         .Operator => .Operator,
         .Punctuation => .Punctuation,
         .Addition => .Inserted,

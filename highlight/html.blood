@@ -81,10 +81,7 @@ priv fn html_text(
         }
         return (end, .Tag)
     }
-    if c == '&' && index_from(line, ";", at) is .Some(end) && !line[at..end].contains(" ") {
-        return (end + 1, .Entity)
-    }
-    (skip_while(line, char_end(line, at)) { b => b != '<' && b != '&' }, .Text)
+    (skip_while(line, char_end(line, at)) { b => b != '<' }, .Text)
 }
 
 /// The end and the kind of the piece at `at`, inside a tag.

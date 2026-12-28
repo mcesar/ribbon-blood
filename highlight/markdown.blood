@@ -1,102 +1,20 @@
+/// Markdown: headings, code and comments. The code in a fence has the colors of its language.
 namespace ribbon.highlight
 
-/// The end of `**strong**`-like text at `at`, whose marks are `mark`.
-priv fn marked_end(line: str, at: u64, mark: str) -> Option<u64> {
-    if !line.matches_at(at, mark) { return .None }
-    let .Some(close) = index_from(line, mark, at + mark.len()) else { return .None }
-    let end = close + mark.len()
-    if close == at + mark.len() || (end < line.len() && is_word(line.byte(end))) { return .None }
-    .Some(end)
-}
-
-/// The end and the kind of the piece at `at`.
-priv fn markdown_piece(line: str, at: u64, after_space: bool, mut out: Vec<Piece>) -> (u64, Kind) {
-    let c = line.byte(at)
-    let next = byte_at(line, at + 1)
-    match c {
-        '\\' if at + 1 < line.len() => return (char_end(line, at + 1), .Text),
-        '`' => {
-            if index_from(line, "`", at + 1) is .Some(close) && close > at + 1 {
-                return (close + 1, .String)
-            }
-        }
-        '*' | '_' | '~' if after_space => {
-            let pair = if c == '*' { "**" } else if c == '_' { "__" } else { "~~" }
-            if marked_end(line, at, pair) is .Some(end) {
-                return (end, if c == '~' { .Deleted } else { .Strong })
-            }
-            if c != '~' && marked_end(line, at, pair[..1]) is .Some(end) { return (end, .Emphasis) }
-        }
-        '@' | '#' if is_word(next) || next == '/' => {
-            return (skip_while(line, at + 1) { b => is_word(b) || b == '/' || b == ':' }, .Entity)
-        }
-        '[' => {
-            if index_from(line, "](", at) is .Some(middle)
-                && middle > at + 1 && !line[at..middle].contains("]")
-                && index_from(line, ")", middle + 2) is .Some(close) && close > middle + 2 {
-                add(mut out, at + 1, .Text)
-                add(mut out, middle, .Tag)
-                add(mut out, middle + 2, .Text)
-                add(mut out, close, .Attribute)
-                return (close + 1, .Text)
-            }
-        }
-        _ => (),
+priv fn markdown_line(line: str, start: u64, mut out: Vec<Piece>) {
+    let hashes = skip_while(line, 0) { c => c == '#' }
+    if hashes > 0 && byte_at(line, hashes) == ' ' {
+        add(mut out, line.len(), .Heading)
+        return
     }
-    (char_end(line, at), .Text)
-}
-
-/// Whether a code span starts at `at` and ends in the `next` line.
-priv fn code_goes_on(line: str, at: u64, next: str) -> bool {
-    line.byte(at) == '`' && at + 1 < line.len() && index_from(line, "`", at + 1).is_none()
-        && next.contains("`") && !next.trim_start_view().starts_with("```")
-}
-
-/// `next` is the line after this one, where a code span can end. True when one does.
-priv fn markdown_inline(line: str, start: u64, next: str, mut out: Vec<Piece>) -> bool {
     let at = start
-    while at < line.len() {
-        if code_goes_on(line, at, next) {
-            add(mut out, line.len(), .String)
-            return true
-        }
-        let after_space = at == start || is_space(line.byte(at - 1))
-        let (end, kind) = markdown_piece(line, at, after_space, mut out)
-        add(mut out, end, kind)
+    while index_from(line, "`", at) is .Some(open)
+        && end_of_mark(line, "`", open + 1) is .Some(end) {
+        add(mut out, open, .Text)
+        add(mut out, end, .String)
         at = end
     }
-    false
-}
-
-/// The end of the list mark at the start of a line, or 0.
-priv fn list_mark_end(line: str) -> u64 {
-    let at = skip_space(line, 0)
-    if byte_at(line, at) is '-' | '*' && byte_at(line, at + 1) == ' ' {
-        let has_box = ribbon.text.starts_with_any(line[at + 2..], ["[ ] ", "[x] ", "[X] "])
-        return if has_box { at + 5 } else { at + 1 }
-    }
-    let end = skip_while(line, at, is_digit)
-    if end > at && line.matches_at(end, ". ") { end + 1 } else { 0 }
-}
-
-priv fn markdown_line(line: str, next: str, mut out: Vec<Piece>) -> bool {
-    let hashes = skip_while(line, 0) { c => c == '#' }
-    if hashes > 0 && hashes <= 6 && line.len() > hashes + 1 {
-        add(mut out, line.len(), if hashes == 1 { .Heading } else { .Subheading })
-        return false
-    }
-    let space = skip_space(line, 0)
-    if line.matches_at(space, "> ") {
-        add(mut out, space + 2, .Keyword)
-        add(mut out, line.len(), .Emphasis)
-        return false
-    }
-    let mark = list_mark_end(line)
-    if mark > 0 {
-        add(mut out, space, .Text)
-        add(mut out, mark, .Keyword)
-    }
-    markdown_inline(line, mark, next, mut out)
+    add(mut out, line.len(), .Text)
 }
 
 /// The line that closes the front matter or fence opened before line `from`.
@@ -110,50 +28,32 @@ priv fn closing_line(lines: [str], from: u64, mark: str) -> Option<u64> {
 priv fn scan_markdown(lines: [str]) -> Vec<Vec<Piece>> {
     let all: Vec<Vec<Piece>> = []
     let in_comment = false
-    let in_code = false
     if lines.len() > 0 && lines[0] == "---" && closing_line(lines, 1, "---") is .Some(end) {
         all = scan_yaml(lines[..end + 1])
     }
     while all.len() < lines.len() {
         let i = all.len()
         let line: view str = lines[i]
-        let next: view str = if i + 1 < lines.len() { lines[i + 1] } else { "" }
-        let out: Vec<Piece> = []
-        if in_code {
-            let close = end_of_mark(line, "`", 0) ?? line.len()
-            add(mut out, close, .String)
-            in_code = markdown_inline(line, close, next, mut out)
-            all.push(move out)
-            continue
-        }
         let indent = skip_space(line, 0)
         if !in_comment && line.matches_at(indent, "```")
             && closing_line(lines, i + 1, "${line[..indent]}```") is .Some(end) {
-            if indent > 0 {
-                // A fence inside a list is one string: its code has no colors of its own.
-                for n in i..end + 1 { all.push(whole(lines[n], .String)) }
-                continue
-            }
-            let name: view str = line[3..word_end(line, 3)]
-            let language: Language = if name.is_empty() { .Plain } else { language_named(name) }
+            let name: view str = line[indent + 3..word_end(line, indent + 3)]
             all.push(whole(line, .String))
+            let language: Language = if name.is_empty() { .Plain } else { language_named(name) }
             all.append_move(scan(language, lines[i + 1..end]))
             all.push(whole(lines[end], .String))
             continue
         }
-        if !in_comment && line.matches_at(indent, "<!--") {
-            add(mut out, indent, .Text)
-            in_comment = true
-        }
+        let out: Vec<Piece> = []
+        in_comment = in_comment || line.matches_at(indent, "<!--")
+        let start: u64 = 0
         if in_comment {
             let close = end_of_mark(line, "-->", 0)
             in_comment = close.is_none()
-            let start = close ?? line.len()
+            start = close ?? line.len()
             add(mut out, start, .Comment)
-            in_code = markdown_inline(line, start, next, mut out)
-        } else {
-            in_code = markdown_line(line, next, mut out)
         }
+        markdown_line(line, start, mut out)
         all.push(move out)
     }
     all

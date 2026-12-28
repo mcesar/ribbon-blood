@@ -7,30 +7,19 @@ pub enum Kind {
     Comment
     Preproc
     Keyword
-    KeywordConstant
-    KeywordDeclaration
-    KeywordType
+    Constant
+    Type
     Name
     Attribute
-    Builtin
-    /// A name the language gives a value to, such as `self`.
-    Pseudo
-    Class
-    Constant
-    Decorator
-    Entity
     Function
     Tag
     Variable
-    Literal
     String
     Number
     Operator
     Punctuation
     Heading
     Subheading
-    Emphasis
-    Strong
     Inserted
     Deleted
 }

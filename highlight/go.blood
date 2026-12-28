@@ -1,27 +1,12 @@
 namespace ribbon.highlight
 
-priv fn go_kind(word: str, next: u8, calls: bool) -> Kind {
+priv fn go_kind(word: str) -> Kind {
     match word {
-        "import" | "package" | "break" | "default" | "select" | "case" | "defer" | "go" | "else" | "goto" | "switch" | "fallthrough" | "if" | "range" | "continue" | "for" | "return" => .Keyword,
-        "var" | "func" | "struct" | "map" | "chan" | "type" | "interface" | "const" => .KeywordDeclaration,
-        "true" | "false" | "iota" | "nil" => .KeywordConstant,
-        "uint" | "uint8" | "uint16" | "uint32" | "uint64" | "int" | "int8" | "int16" | "int32" | "int64" | "float" | "float32" | "float64" | "complex64" | "complex128" | "byte" | "rune" | "string" | "bool" | "error" | "uintptr" => if next == '(' { .Builtin } else { .KeywordType },
-        "any" => .KeywordType,
-        "print" | "println" | "panic" | "recover" | "close" | "complex" | "real" | "imag" | "len" | "cap" | "append" | "copy" | "delete" | "new" | "make" | "clear" | "min" | "max" if next == '(' => .Builtin,
-        _ => if calls { .Function } else { .Name },
+        "break" | "case" | "chan" | "const" | "continue" | "default" | "defer" | "else" | "fallthrough" | "for" | "func" | "go" | "goto" | "if" | "import" | "interface" | "map" | "package" | "range" | "return" | "select" | "struct" | "switch" | "type" | "var" => .Keyword,
+        "true" | "false" | "iota" | "nil" => .Constant,
+        "any" | "bool" | "byte" | "error" | "float32" | "float64" | "int" | "int8" | "int16" | "int32" | "int64" | "rune" | "string" | "uint" | "uint8" | "uint16" | "uint32" | "uint64" | "uintptr" => .Type,
+        _ => .Name,
     }
-}
-
-priv fn number_end(line: str, start: u64) -> u64 {
-    let end = start
-    while end < line.len() {
-        let c = line.byte(end)
-        let sign = c is '+' | '-' && end > start && line.byte(end - 1) is 'e' | 'E'
-            && !line.matches_at(start, "0x")
-        if !is_word(c) && c != '.' && !sign { break }
-        end += 1
-    }
-    end
 }
 
 /// What is open at the end of a line of Go.
@@ -54,17 +39,12 @@ priv fn go_piece(mut state: GoState, line: str, at: u64) -> (u64, Kind) {
             (at + 1, .String)
         }
         '"' | '\'' => (quoted_end(line, at), .String),
-        _ if is_digit(c) || (c == '.' && is_digit(next)) => (number_end(line, at), .Number),
+        _ if is_digit(c) => (word_end(line, at), .Number),
         _ if is_word(c) => {
             let end = word_end(line, at)
-            let calls = byte_at(line, skip_space(line, end)) == '('
-            (end, go_kind(line[at..end], byte_at(line, end), calls))
+            (end, go_kind(line[at..end]))
         }
-        _ if is_space(c) => (skip_space(line, at), .Text),
-        _ => {
-            let is_mark = "|^<>=!()[]{}.,;:~".contains(line[at..at + 1])
-            (at + 1, if is_mark { .Punctuation } else { .Operator })
-        }
+        _ => (char_end(line, at), .Text),
     }
 }
 

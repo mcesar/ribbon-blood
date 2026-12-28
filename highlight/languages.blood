@@ -5,17 +5,16 @@ pub enum Language {
     Plain
     TypeScript
     JavaScript
-    /// JavaScript with tags in it.
-    Jsx
     Json
     Yaml
+    /// TOML, and languages with `#` comments that have no lexer of their own.
     Toml
     Rust
     Python
     Shell
     Sql
+    /// C, C++, and languages with their comments and strings that have no lexer of their own.
     C
-    Cpp
     Swift
     Kotlin
     Diff
@@ -25,10 +24,6 @@ pub enum Language {
     Html
     Handlebars
     Markdown
-    /// Languages with C comments and strings that have no lexer of their own.
-    CLike
-    /// Languages with `#` comments that have no lexer of their own.
-    Hash
 }
 
 /// The part after the last slash.
@@ -40,18 +35,17 @@ priv fn base_name(path: str) -> view str {
 pub fn language_of_path(path: str) -> Language {
     let base = base_name(path)
     match base {
-        "Makefile" | "makefile" | "GNUmakefile" | "Dockerfile" | "Gemfile" | "Rakefile" | "CMakeLists.txt" | ".gitconfig" | ".editorconfig" | ".gitignore" | ".env" => return .Hash,
+        "Makefile" | "makefile" | "GNUmakefile" | "Dockerfile" | "Gemfile" | "Rakefile" | "CMakeLists.txt" | ".gitconfig" | ".editorconfig" | ".gitignore" | ".env" => return .Toml,
         "Pipfile" | "poetry.lock" | "uv.lock" => return .Toml,
         "PKGBUILD" | "APKBUILD" | "bashrc" | ".bashrc" | "zshrc" | ".zshrc" | "kshrc" | ".kshrc" => return .Shell,
         "BUILD" | "BUILD.bazel" | "WORKSPACE" | "WORKSPACE.bazel" | "MODULE.bazel" | "SConstruct" | "SConscript" => return .Python,
         _ => (),
     }
     if base.starts_with(".bash_") || base.starts_with("bash_") { return .Shell }
-    if base.starts_with(".env.") || base.starts_with("Dockerfile.") { return .Hash }
+    if base.starts_with(".env.") || base.starts_with("Dockerfile.") { return .Toml }
     let .Some(dot) = std.bytes.rfind(base, b".") else { return .Plain }
     match base[dot + 1..].lower() {
-        "ts" | "tsx" | "mts" | "cts" => .TypeScript,
-        "jsx" | "react" => .Jsx,
+        "ts" | "tsx" | "mts" | "cts" | "jsx" | "react" => .TypeScript,
         "js" | "mjs" | "cjs" | "jsm" => .JavaScript,
         "json" | "jsonc" | "json5" | "jsonl" | "avsc" => .Json,
         "yaml" | "yml" => .Yaml,
@@ -61,7 +55,7 @@ pub fn language_of_path(path: str) -> Language {
         "sh" | "bash" | "zsh" | "ksh" | "fish" | "ebuild" | "eclass" => .Shell,
         "sql" => .Sql,
         "c" | "h" | "m" | "idc" => .C,
-        "cc" | "cpp" | "cxx" | "c++" | "hh" | "hpp" | "hxx" | "h++" | "tpp" | "mm" => .Cpp,
+        "cc" | "cpp" | "cxx" | "c++" | "hh" | "hpp" | "hxx" | "h++" | "tpp" | "mm" => .C,
         "swift" => .Swift,
         "kt" | "kts" => .Kotlin,
         "diff" | "patch" => .Diff,
@@ -71,8 +65,8 @@ pub fn language_of_path(path: str) -> Language {
         "html" | "htm" | "xhtml" | "xslt" | "xml" | "xsl" | "xsd" | "svg" | "vue" | "svelte" | "rss" | "wsdl" | "csproj" | "vcxproj" => .Html,
         "hbs" | "handlebars" => .Handlebars,
         "md" | "mkd" | "markdown" => .Markdown,
-        "java" | "cs" | "scala" | "dart" | "groovy" | "gradle" | "php" | "proto" | "zig" | "glsl" | "frag" | "vert" | "hlsl" | "metal" | "wgsl" | "tf" | "hcl" | "sol" | "thrift" => .CLike,
-        "rb" | "pl" | "pm" | "r" | "ex" | "exs" | "nix" | "cmake" | "mk" | "mak" | "graphql" | "gql" | "ini" | "cfg" | "conf" | "env" | "properties" | "service" | "tcl" | "jl" | "ps1" | "awk" => .Hash,
+        "java" | "cs" | "scala" | "dart" | "groovy" | "gradle" | "php" | "proto" | "zig" | "glsl" | "frag" | "vert" | "hlsl" | "metal" | "wgsl" | "tf" | "hcl" | "sol" | "thrift" => .C,
+        "rb" | "pl" | "pm" | "r" | "ex" | "exs" | "nix" | "cmake" | "mk" | "mak" | "graphql" | "gql" | "ini" | "cfg" | "conf" | "env" | "properties" | "service" | "tcl" | "jl" | "ps1" | "awk" => .Toml,
         _ => .Plain,
     }
 }
@@ -91,8 +85,8 @@ pub fn language_named(name: str) -> Language {
         "objective-c" | "objc" => .C,
         "udiff" => .Diff,
         "mysql" | "postgres" | "postgresql" => .Sql,
-        "ruby" | "perl" | "make" | "makefile" | "docker" | "dockerfile" | "elixir" => .Hash,
-        "csharp" | "c#" | "terraform" | "protobuf" => .CLike,
+        "ruby" | "perl" | "make" | "makefile" | "docker" | "dockerfile" | "elixir" => .Toml,
+        "csharp" | "c#" | "terraform" | "protobuf" => .C,
         _ => language_of_path("x.$lower"),
     }
 }
