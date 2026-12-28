@@ -1,5 +1,4 @@
-/// Splits code into pieces. The `syntax` package reads most languages; this file turns its tones
-/// into kinds, with the words around each one.
+/// Splits code into pieces with the `syntax` package, for the languages it reads.
 namespace ribbon.highlight
 
 priv fn lexer_name(language: Language) -> str {
@@ -14,55 +13,16 @@ priv fn lexer_name(language: Language) -> str {
         .Sql => "sql",
         .C | .Cpp | .CLike => "c",
         .Swift => "swift",
+        .Diff => "diff",
         .Kotlin => "kotlin",
         _ => "",
     }
-}
-
-/// What the lines before tell about the next one.
-priv struct Context {
-    priv language: Language
-    /// The brackets still open in a Rust `#[...]` attribute.
-    priv attribute: u64 = 0
-    /// Inside a Rust `/** */` comment.
-    priv doc_block: bool = false
-    /// Inside a C `#define` that a backslash continues.
-    priv directive: bool = false
-    /// For each open JSX tag, the braces still open in it.
-    priv tags: Vec<u64> = []
-    /// Whether a double quote is open in shell code, for each `$(` around it.
-    priv quotes: Vec<bool> = [false]
-}
-
-/// What the words before tell about the next one, in one line.
-@derive(Copy)
-priv struct Before {
-    /// The word before was `fn`, `def` and so on: the next word names a function.
-    priv names_function: bool = false
-    /// The next word names a class, or a type in Rust.
-    priv names_type: bool = false
-    /// Up to here, everything is the kind in `run_kind`.
-    priv run_end: u64 = 0
-    priv run_kind: Kind = .Text
-    /// The word before was a plain name, for `name: Type`.
-    priv plain_name: bool = false
-}
-
-/// The most JSX tags followed inside each other.
-priv const MAX_TAGS: u64 = 32
-
-/// Colors everything up to `end` as `kind`, whatever the words are. Gives the kind back.
-priv fn Before.run_to(mut before: Before, end: u64, kind: Kind) -> Kind {
-    before.run_end = end
-    before.run_kind = kind
-    kind
 }
 
 /// Pieces of every line, which cover its text. Each call starts afresh, as at the start of a file.
 pub fn scan(language: Language, lines: [str]) -> Vec<Vec<Piece>> {
     match language {
         .Plain => [whole(line, .Text) for line in lines],
-        .Diff => [whole(line, diff_kind(line)) for line in lines],
         .Go => scan_go(lines),
         .Yaml => scan_yaml(lines),
         .Css => scan_css(lines, false),
@@ -74,401 +34,70 @@ pub fn scan(language: Language, lines: [str]) -> Vec<Vec<Piece>> {
     }
 }
 
-/// The languages that the `syntax` package reads.
 priv fn scan_code(language: Language, lines: [str]) -> Vec<Vec<Piece>> {
     let lexer = syntax.start(lexer_name(language))
-    let context = Context { language }
     let spans: Vec<syntax.Span> = []
+    let in_docs = false
     let all = Vec.with_capacity<Vec<Piece>>(lines.len())
     for line in lines {
-        if all.is_empty() && line.starts_with("#!") && !(language is .Rust | .C | .Cpp) {
+        if all.is_empty() && line.starts_with("#!") && !(language is .Rust) {
+            // A shell script's interpreter is no comment to ignore.
             all.push(whole(line, if language is .Shell { .Preproc } else { .Comment }))
             continue
         }
         let out: Vec<Piece> = []
+        let continued = lexer.state() is .BlockComment
         spans.clear()
-        if language is .Json {
-            json_line(mut lexer, line, mut spans, mut out)
-        } else {
-            let continued = !(lexer.state() is .Normal)
-            syntax.lex_line(mut lexer, line, mut spans)
-            refine(mut context, line, spans, continued, mut out)
+        // The package does not know the comments of files such as tsconfig.json.
+        let end = if language is .Json { json_comment(line) } else { line.len() }
+        syntax.lex_line(mut lexer, line[..end], mut spans)
+        for s in spans {
+            let kind = kind_of(s.tone, language)
+            if language is .Rust && kind is .Comment {
+                // Rust's doc comments are documentation, so they are not comments to ignore.
+                if s.start > 0 || !continued { in_docs = is_rust_doc(line[s.start..s.end]) }
+                if in_docs { kind = .String }
+            }
+            add(mut out, s.end, kind)
         }
-        add(mut out, line.len(), .Text)
+        add(mut out, line.len(), if end < line.len() { .Comment } else { .Text })
         all.push(move out)
     }
     all
 }
 
-priv fn diff_kind(line: str) -> Kind {
-    match byte_at(line, 0) {
-        '+' | '>' => .Inserted,
-        '-' if line == "---" => .Strong,
-        '-' | '<' => .Deleted,
-        '@' => .Subheading,
-        '!' => .Strong,
-        '=' => .Heading,
-        _ => {
-            let is_header = ribbon.text.starts_with_any(line, ["diff", "index", "Index"])
-            if is_header { .Heading } else { .Text }
-        }
-    }
-}
-
-/// JSON files such as tsconfig.json hold `//` comments, which the `syntax` package does not know.
-priv fn json_line(mut lexer: syntax.Lexer, line: str, mut spans: Vec<syntax.Span>, mut out: Vec<Piece>) {
-    let end: u64 = 0
-    while end < line.len() && !line.matches_at(end, "//") {
-        end = if line.byte(end) == '"' { quoted_end(line, end) } else { end + 1 }
-    }
-    syntax.lex_line(mut lexer, line[..end], mut spans)
-    for s in spans {
-        let kind: Kind = match s.tone {
-            .Property => .Tag,
-            .StringLit => .String,
-            .Number => .Number,
-            .Constant => .KeywordConstant,
-            .Punctuation => .Punctuation,
-            _ => .Text,
-        }
-        add(mut out, s.end, kind)
-    }
-    add(mut out, line.len(), .Comment)
-}
-
-/// Turns the spans of one line into pieces. `continued` tells that a string or comment was open at
-/// its start.
-priv fn refine(mut context: Context, line: str, spans: [syntax.Span], continued: bool, mut out: Vec<Piece>) {
-    let language = context.language
-    let before = Before {}
-    let first = skip_space(line, 0)
-    if (language is .C | .Cpp | .CLike) && !continued && byte_at(line, first) == '#' { context.directive = true }
-    if !continued { context.quotes = [false] }
-    if language is .Python && !continued && byte_at(line, first) == '@' {
-        let _ = before.run_to(dotted_end(line, first + 1), .Decorator)
-    }
-    for s in spans {
-        match s.tone {
-            .Space => add(mut out, s.end, .Text),
-            .Comment => {
-                let comment: view str = line[s.start..s.end]
-                add(mut out, s.end, comment_kind(mut context, comment, s.start == 0 && continued))
-            }
-            .StringLit => {
-                before.names_type = false
-                before.plain_name = false
-                refine_string(language, line, s, mut out)
-            }
-            _ => {
-                refine_code(mut context, line, s, mut before, mut out)
-                track_tags(mut context, line, s)
-            }
-        }
-    }
-    if !line.ends_with("\\") { context.directive = false }
-}
-
-priv fn refine_code(mut context: Context, line: str, s: syntax.Span, mut before: Before, mut out: Vec<Piece>) {
-    let language = context.language
-    let c = line.byte(s.start)
-    if s.start < before.run_end {
-        add(mut out, std.num.min(s.end, before.run_end), before.run_kind)
-        if s.end <= before.run_end { return }
-    }
-    if context.directive || (language is .Rust && rust_attribute(mut context, line, s)) {
-        add(mut out, s.end, .Preproc)
-    } else if language is .Shell && (word_end(line, s.start) < s.end || context.quotes[context.quotes.len() - 1]) {
-        shell_code(line, s.start, s.end, mut context.quotes, mut out)
-    } else if s.tone is .Number && !(language is .Shell) {
-        add(mut out, s.end, if typed_after_colon(language, line, s.start, before.plain_name) { .KeywordType } else { .Number })
-        before.plain_name = false
-    } else if is_word(c) || c == '$' {
-        let kind = refine_word(mut context, line, s, mut before)
-        add(mut out, s.end, kind)
-        before.plain_name = kind is .Name
-    } else {
-        refine_mark(context, line, s, mut before, mut out)
-    }
-}
-
-priv fn comment_kind(mut context: Context, text: str, continued: bool) -> Kind {
-    if !(context.language is .Rust) { return .Comment }
-    if continued {
-        let kind: Kind = if context.doc_block { .String } else { .Comment }
-        if text.contains("*/") { context.doc_block = false }
-        return kind
-    }
-    // Rust's doc comments are documentation, so they are not comments to ignore.
-    let line_doc = text.starts_with("//!") || (text.starts_with("///") && !text.starts_with("////"))
-    let block_doc = text.starts_with("/*!")
-        || (text.starts_with("/**") && !ribbon.text.starts_with_any(text, ["/***", "/**/"]))
-    context.doc_block = block_doc && !text.ends_with("*/")
-    if line_doc || block_doc { .String } else { .Comment }
-}
-
-/// Follows `#[...]`. True for text inside one, with its brackets.
-priv fn rust_attribute(mut context: Context, line: str, s: syntax.Span) -> bool {
-    let c = line.byte(s.start)
-    if context.attribute == 0 {
-        if line.matches_at(s.start, "#[") || line.matches_at(s.start, "#![") {
-            if s.end == s.start + 1 { return true }
-        } else if c == '!' {
-            return s.start > 0 && line.byte(s.start - 1) == '#' && byte_at(line, s.end) == '['
-        } else if c != '[' || !(line[..s.start].ends_with("#") || line[..s.start].ends_with("#!")) {
-            return false
-        }
-    }
-    for i in s.start..s.end {
-        match line.byte(i) {
-            '[' => context.attribute += 1,
-            ']' if context.attribute > 0 => context.attribute -= 1,
-            _ => (),
-        }
-    }
-    true
-}
-
-/// True for `Type` in TypeScript's `name: Type`, and for the value of `name: value`.
-priv fn typed_after_colon(language: Language, line: str, start: u64, plain_name: bool) -> bool {
-    if !(language is .TypeScript) || !plain_name { return false }
-    let after_colon = line.rskip_bytes(start, is_space)
-    if after_colon == 0 || line.byte(after_colon - 1) != ':' { return false }
-    let name_end = line.rskip_bytes(after_colon - 1, is_space)
-    name_end > 0 && (is_word(line.byte(name_end - 1)) || line.byte(name_end - 1) == '?')
-}
-
-priv fn refine_word(mut context: Context, line: str, s: syntax.Span, mut before: Before) -> Kind {
-    let language = context.language
-    let word: view str = line[s.start..s.end]
-    let next = byte_at(line, s.end)
-    let previous: u8 = if s.start > 0 { line.byte(s.start - 1) } else { 0 }
-    if before.names_function {
-        before.names_function = false
-        return .Function
-    }
-    if language is .TypeScript | .Jsx {
-        if typed_after_colon(language, line, s.start, before.plain_name) {
-            let end = skip_while(line, s.end) { c => is_word(c) || c is '.' | '?' | '$' }
-            return before.run_to(end, .KeywordType)
-        }
-        if previous == '<' || (previous == '/' && s.start > 1 && line.byte(s.start - 2) == '<') {
-            return before.run_to(dotted_end(line, s.end), .Tag)
-        }
-        if language is .TypeScript && previous == '@' { return .KeywordDeclaration }
-        if !context.tags.is_empty() && context.tags[context.tags.len() - 1] == 0 {
-            return before.run_to(dashed_end(line, s.end), .Attribute)
-        }
-    }
-    if language is .Rust && next == '!' && byte_at(line, s.end + 1) is '(' | '[' | '{' {
-        return before.run_to(s.end + 1, .Function)
-    }
-    if before.names_type {
-        before.names_type = false
-        if language is .Rust && rust_primitive(word) { return .KeywordType }
-        return if language is .Rust && rust_builtin(word) { .Builtin } else { .Class }
-    }
-    if language is .Python && next is '"' | '\'' && word.len() <= 2 { return .String }
-    let kind = word_kind(language, word, s.tone, next, previous == '.')
-    if kind is .Keyword {
-        match word {
-            "def" => before.names_function = language is .Python,
-            "fn" => before.names_function = language is .Rust,
-            "func" => before.names_function = language is .Swift,
-            "fun" => before.names_function = language is .Kotlin,
-            "struct" | "enum" => before.names_type = language is .Rust | .Swift,
-            "type" | "union" => before.names_type = language is .Rust,
-            "class" => before.names_type = language is .Python | .Swift | .Kotlin | .Cpp | .CLike,
-            "interface" | "object" => before.names_type = language is .Kotlin | .CLike,
-            "protocol" | "extension" | "import" => before.names_type = language is .Swift,
-            _ => (),
-        }
-    }
-    kind
-}
-
-/// Operators, brackets and other text that is no word.
-priv fn refine_mark(context: Context, line: str, s: syntax.Span, mut before: Before, mut out: Vec<Piece>) {
-    let language = context.language
-    let word: view str = line[s.start..s.end]
-    let so_far: view str = line[..s.end]
-    before.names_function = false
-    // `name: Type` keeps its name until after the colon.
-    if !word.contains(":") { before.plain_name = false }
-    let kind: Kind = match s.tone {
+priv fn kind_of(tone: syntax.Tone, language: Language) -> Kind {
+    match tone {
+        .Keyword => .Keyword,
+        .StringLit => .String,
+        .Comment => .Comment,
+        .Number => .Number,
+        .Type => .KeywordType,
+        .Function => .Function,
+        .Property if language is .Json | .Toml | .Hash => .Tag,
+        .Property | .Parameter => .Name,
+        .Variable => .Variable,
+        .Constant => .KeywordConstant,
         .Operator => .Operator,
         .Punctuation => .Punctuation,
-        _ => .Text,
-    }
-    if language is .Rust {
-        if word.starts_with("'") {
-            kind = .Attribute
-        } else if so_far.ends_with("->") || (so_far.ends_with(":") && !so_far.ends_with("::") && byte_at(line, s.end) != ':') {
-            before.names_type = true
-        } else if before.names_type && word == "&" {
-            kind = .Keyword
-        } else {
-            before.names_type = false
-        }
-    } else {
-        before.names_type = false
-        if word.starts_with("@") && is_word(byte_at(line, s.start + 1)) {
-            match language {
-                .Kotlin | .CLike => kind = .Decorator,
-                .Swift => kind = .Keyword,
-                .TypeScript => kind = .KeywordDeclaration,
-                _ => (),
-            }
-        }
-    }
-    add(mut out, s.end, kind)
-}
-
-/// Follows JSX tags, whose words are names of attributes. A `<` right before a name opens one.
-priv fn track_tags(mut context: Context, line: str, s: syntax.Span) {
-    if !(context.language is .TypeScript | .Jsx) { return }
-    for i in s.start..s.end {
-        let c = line.byte(i)
-        let depth = context.tags.len()
-        if c == '<' && is_word(byte_at(line, i + 1)) {
-            if depth < MAX_TAGS { context.tags.push(0) }
-            continue
-        }
-        if depth == 0 { continue }
-        let open = context.tags[depth - 1]
-        if c == '{' {
-            context.tags[depth - 1] = open + 1
-        } else if c == '}' && open > 0 {
-            context.tags[depth - 1] = open - 1
-        } else if open == 0 && (c == '}' || (c == '>' && !ends_closing_tag(line, i))) {
-            context.tags.truncate(depth - 1)
-        } else if open == 0 && c == ';' {
-            context.tags.clear()
-        }
+        .Addition => .Inserted,
+        .Deletion => .Deleted,
+        .Info => .Subheading,
+        .Plain | .Space => .Text,
     }
 }
 
-/// Whether the `>` at `at` ends a tag such as `</View>`.
-priv fn ends_closing_tag(line: str, at: u64) -> bool {
-    let start = line.rskip_bytes(at) { c => is_word(c) || c == '.' }
-    start >= 2 && line.matches_at(start - 2, "</")
+/// Where a `//` comment starts in a line of JSON, or the end of the line.
+priv fn json_comment(line: str) -> u64 {
+    let at: u64 = 0
+    while at < line.len() && !line.matches_at(at, "//") {
+        at = if line.byte(at) == '"' { quoted_end(line, at) } else { at + 1 }
+    }
+    at
 }
 
-/// Splits the code out of a string: `${...}` of a template, `{...}` of an f-string, and what the
-/// shell reads inside double quotes.
-priv fn refine_string(language: Language, line: str, s: syntax.Span, mut out: Vec<Piece>) {
-    let first = line.byte(s.start)
-    if language is .Shell {
-        if first == '\'' {
-            add(mut out, s.end, .String)
-        } else {
-            let quotes: Vec<bool> = [!(first is '"' | '$' | '`')]
-            shell_code(line, s.start, s.end, mut quotes, mut out)
-        }
-        return
-    }
-    let open = if language is .TypeScript | .JavaScript | .Jsx && !(first is '"' | '\'') {
-        "$${"
-    } else if language is .Python && s.start > 0 && line.byte(s.start - 1) is 'f' | 'F' {
-        "{"
-    } else {
-        ""
-    }
-    let at = s.start
-    while !open.is_empty() && index_from(line, open, at) is .Some(found) && found < s.end {
-        let start = found + open.len()
-        if open == "{" && byte_at(line, start) == '{' {
-            at = start + 1
-            continue
-        }
-        let end = code_end(line, start, s.end)
-        add(mut out, start, .String)
-        if end > start {
-            // The code is shorter than the string each time, so this ends.
-            let code = [line[start..end].clone()]
-            for piece in scan(language, code)[0] { add(mut out, start + piece.end, piece.kind) }
-        }
-        at = end
-    }
-    add(mut out, s.end, .String)
-}
-
-/// Where the brace that closes the code at `start` is, or `limit`.
-priv fn code_end(line: str, start: u64, limit: u64) -> u64 {
-    let depth: u64 = 0
-    let at = start
-    while at < limit {
-        match line.byte(at) {
-            '{' => depth += 1,
-            '}' if depth == 0 => return at,
-            '}' => depth -= 1,
-            '"' | '\'' => {
-                at = quoted_end(line, at)
-                continue
-            }
-            _ => (),
-        }
-        at += 1
-    }
-    limit
-}
-
-/// Splits shell code with quotes in it. `quotes` tells whether a double quote is open, for each
-/// `$(` the code is in.
-priv fn shell_code(line: str, start: u64, end: u64, mut quotes: Vec<bool>, mut out: Vec<Piece>) {
-    let at = start
-    while at < end {
-        let (stop, kind) = shell_piece(line, at, end, mut quotes, mut out)
-        at = std.num.min(stop, end)
-        add(mut out, at, kind)
-    }
-}
-
-/// The end and the kind of the piece at `at`. The end can be past `end`.
-priv fn shell_piece(
-    line: str, at: u64, end: u64, mut quotes: Vec<bool>, mut out: Vec<Piece>,
-) -> (u64, Kind) {
-    let top = quotes.len() - 1
-    let quoted = quotes[top]
-    let c = line.byte(at)
-    let next: u8 = if at + 1 < end { line.byte(at + 1) } else { 0 }
-    match c {
-        '\\' => (if next != 0 { char_end(line, at + 1) } else { at + 1 }, .String),
-        '"' => {
-            quotes[top] = !quoted
-            (at + 1, .String)
-        }
-        '\'' if !quoted => (end_of_mark(line, "'", at + 1) ?? end, .String),
-        '$' if next == '(' => {
-            quotes.push(false)
-            (at + 2, .Keyword)
-        }
-        ')' if top > 0 && !quoted => {
-            quotes.truncate(top)
-            (at + 1, .Keyword)
-        }
-        '$' if next == '{' => shell_parameter(line, at, end, mut out),
-        '$' if is_word(next) && !is_digit(next) => (word_end(line, at + 1), .Variable),
-        '$' if is_word(next) || next is '#' | '?' | '!' | '*' | '@' | '-' | '$' => {
-            (at + 2, .Variable)
-        }
-        _ if quoted => (char_end(line, at), .String),
-        _ if is_word(c) => {
-            let close = std.num.min(word_end(line, at), end)
-            (close, shell_word(line[at..close], byte_at(line, close)))
-        }
-        _ => (char_end(line, at), .Text),
-    }
-}
-
-/// Like `shell_piece`, for the `${...}` at `at`.
-priv fn shell_parameter(line: str, at: u64, end: u64, mut out: Vec<Piece>) -> (u64, Kind) {
-    let name_end = std.num.min(word_end(line, at + 2), end)
-    add(mut out, at + 2, .String)
-    add(mut out, name_end, .Variable)
-    let close = index_from(line, "}", name_end) ?? end
-    let rest: view str = line[name_end..close]
-    // The rest, such as `[0]` or `:-default`, unless it holds more code.
-    if close >= end || rest.contains("$$") || rest.contains("\"") { return (name_end, .Text) }
-    add(mut out, close, .Punctuation)
-    (close + 1, .String)
+priv fn is_rust_doc(comment: str) -> bool {
+    ribbon.text.starts_with_any(comment, ["//!", "/*!"])
+        || (comment.starts_with("///") && !comment.starts_with("////"))
+        || (comment.starts_with("/**") && !ribbon.text.starts_with_any(comment, ["/***", "/**/"]))
 }

@@ -81,11 +81,6 @@ priv fn dashed_end(s: str, start: u64) -> u64 {
     skip_while(s, start) { c => is_word(c) || c == '-' }
 }
 
-/// The end of a name such as `pytest.mark.skip`.
-priv fn dotted_end(s: str, start: u64) -> u64 {
-    skip_while(s, start) { c => is_word(c) || c == '.' }
-}
-
 priv fn skip_space(s: str, start: u64) -> u64 { skip_while(s, start, is_space) }
 
 /// The end of the character at `at`, so that no piece splits one.

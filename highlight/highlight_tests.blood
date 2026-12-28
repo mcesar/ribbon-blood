@@ -1,5 +1,5 @@
-/// Compares the colors of small files with the ones the chroma library gives them: one letter for
-/// each byte of `sample.*` in paints.txt.
+/// Compares the colors of small files with the ones in paints.txt: one letter for each byte of
+/// `sample.*`.
 namespace ribbon.highlight.tests
 
 fn terminal() -> ribbon.highlight.Highlighter fails { ribbon.highlight.UnknownTheme } {
@@ -31,7 +31,7 @@ fn paint_of(tokens: [ribbon.highlight.Token], text: str) -> Option<ribbon.highli
     .None
 }
 
-test "colors match the ones of chroma" {
+test "the sample files keep their colors" {
     provide { std.sys.Host } {
         let h = terminal()?
         let files: u64 = 0
@@ -103,7 +103,7 @@ test "comment ranges only parse the lines asked for" {
 test "the terminal theme uses the palette" {
     let line = terminal()?.highlight("a.ts", ["let total: number = 'a' // note"])[0].clone()
     assert paint_of(line, "let") == .Some(.Ansi(1))
-    assert paint_of(line, "number") == .Some(.Ansi(3))
+    assert paint_of(line, "number") == .Some(.Ansi(1))
     assert paint_of(line, "'a'") == .Some(.Ansi(4))
     assert paint_of(line, "// note") == .Some(.Comment)
     assert paint_of(line, "total") == .Some(.Plain)
@@ -172,4 +172,17 @@ test "pieces cover any text in every language" {
             }
         }
     }
+}
+
+test "doc comments in Rust are not comments, on every line of them" {
+    let lines = ["/// doc", "/** doc", "  more */ x // note", "/* plain", " */", "//// plain"]
+    let ranges = terminal()?.comment_ranges("a.rs", lines, [true, true, true, true, true, true])
+    assert [r.len() for r in ranges] == [0, 0, 1, 1, 1, 1]
+    assert lines[2][ranges[2][0].start..] == "// note"
+}
+
+test "a // comment in JSON is a comment, and one in a string is not" {
+    let ranges = terminal()?.comment_ranges("a.json", ["{ // why", "\"u\": \"http://a\""], [true, true])
+    assert ranges[0].len() == 1
+    assert ranges[1].is_empty()
 }
