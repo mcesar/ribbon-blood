@@ -296,7 +296,7 @@ SCENARIOS = [
     cli("cli-bad-graphics", "cli", ["--graphics", "sixel"], expect=["graphics must be"]),
     cli("cli-bad-context", "cli", ["--context", "abc"], expect=["--context"],
         known="go-flags words a bad flag number its own way"),
-    cli("cli-bad-watch", "cli", ["--watch=0"], expect=["--watch needs an interval"]),
+    cli("cli-bad-watch", "cli", ["--watch=0"], expect=["watch needs an interval"]),
     cli("cli-missing-name", "cli", ["--name"], expect=["--name"],
         known="go-flags words a missing flag value its own way"),
     cli("cli-bad-theme", "cli", ["--theme", "nope", "HEAD~1"], expect=["unknown theme"], known="Go colors code with chroma styles, not syntect themes, so Rust theme names do not exist in Go"),

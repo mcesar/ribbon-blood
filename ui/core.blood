@@ -312,7 +312,7 @@ pub fn App.rebuild_rows(mut a: App) {
 
 /// Shows a new set of changed files (from `--watch`) and stays on the same file and line. Returns
 /// false when nothing is shown differently.
-pub fn App.reload(mut a: App, move diffs: Vec<FileDiff>) -> bool {
+pub fn App.reload(mut a: App, move diffs: Vec<FileDiff>) -> bool needs { std.sys.Fs } {
     // Files and lines may have moved.
     a.clicked = .None
     if diffs.is_empty() {
@@ -330,6 +330,8 @@ pub fn App.reload(mut a: App, move diffs: Vec<FileDiff>) -> bool {
     a.set_files(move diffs)
     a.add_labels()
     a.mark_reviewed()
+    a.ask_blame()
+    a.mark_coverage()
     let wrap = a.stream.wrap
     a.replace_stream(wrap)
     a.dragging = false

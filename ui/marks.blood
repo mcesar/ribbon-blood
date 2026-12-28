@@ -9,6 +9,8 @@ priv fn written_ns(path: str) -> Option<i64> needs { std.sys.Fs } {
 /// Reads the coverage file and marks the changed lines no test ran.
 pub fn App.mark_coverage(mut a: App) needs { std.sys.Fs } {
     let .Some(path) = a.coverage_file.clone() else { return }
+    a.coverage_error = .None
+    a.coverage_stale = false
     let coverage = ribbon.coverage.load(path) catch {
         e => {
             a.coverage_error = .Some(e.message)
