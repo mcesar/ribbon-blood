@@ -64,10 +64,8 @@ test "reads lcov and matches paths" {
 }
 
 test "finds and loads the file" {
-    provide { std.sys.Host } {
-        let dir = std.r#test.TempDir.with_prefix("ribbon-coverage")?
-        let top = dir.path().clone()
-        defer std.r#test.TempDir.close(move dir)?
+    provide { std.sys.MemFs } {
+        let top = "/repo"
         assert ribbon.coverage.find(.None, top) == .None
         assert ribbon.coverage.find(.Some("x.info"), top) == .Some("x.info")
         // A folder with the name is not the file.

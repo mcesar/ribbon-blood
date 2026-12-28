@@ -81,7 +81,7 @@ priv fn absolute(path: str) -> str needs { std.sys.Fs } {
 
 /// The key after `y` without a selection.
 pub fn App.apply_copy_menu(mut a: App, key: Key) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    a.copy_menu = false
+    a.open = .Nothing
     let focus = a.focus()
     let file = focus.map({ move at => at.0 }) ?? a.current_file()
     if file >= a.files.len() { return }
@@ -115,14 +115,14 @@ pub fn App.request_edit(mut a: App) needs { std.sys.Fs } {
 
 /// Typing after `:`.
 pub fn App.apply_goto_key(mut a: App, key: Key) {
-    let .Some(text) = std.mem.take(mut a.goto_text) else { return }
+    let .Goto(text) = a.take_open() else { return }
     if key.cancels() || (key.code == ui.tokens.KEY_BACKSPACE && text.is_empty()) { return }
     if key.code == ui.tokens.KEY_ENTER {
         a.go_to_lines(text) catch { Refused { message } => a.fail(message) }
         return
     }
     type_at_end(mut text, key)
-    a.goto_text = .Some(move text)
+    a.open = .Goto(move text)
 }
 
 /// `:` then `42`, `40-52`, `o42` (old side), or `PATH:42`: selects those lines of the current file

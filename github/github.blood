@@ -269,19 +269,19 @@ priv struct ListItem {
     draft: bool
 }
 
+/// A pull request as the list shows it.
+priv fn list_line(pr: ListItem) -> str {
+    let draft = if pr.draft { " (draft)" } else { "" }
+    let login = if pr.author is .Some(author) { author.login.clone() } else { "?" }
+    "#${pr.number}  ${pr.title}$draft  ·  $login  ·  ${pr.head}"
+}
+
 /// Reads what `gh pr list` sent.
 pub fn parse_list(text: str) -> Vec<OpenPullRequest> fails { Error } {
     let list = std.json.decode<Vec<ListItem>>(text) catch {
         e => fail Error { message: "gh pr list did not send JSON: ${e.format_in(text)}" }
     }
-    let open: Vec<OpenPullRequest> = []
-    for pr in list {
-        let draft = if pr.draft { " (draft)" } else { "" }
-        let login = pr.author.clone().map { move a => a.login } ?? "?"
-        let line = "#${pr.number}  ${pr.title}$draft  ·  $login  ·  ${pr.head}"
-        open.push(OpenPullRequest { number: pr.number, line })
-    }
-    open
+    [OpenPullRequest { number: pr.number, line: list_line(pr) } for pr in list]
 }
 
 /// Lists the open pull requests, newest first.

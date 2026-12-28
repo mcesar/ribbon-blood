@@ -145,3 +145,25 @@ test "moves the cursor by rows" {
     assert !area.is_blank()
     assert typed(" \n ").is_blank()
 }
+
+test "any typing keeps the cursor in the text and shows every word" {
+    let ops = [
+        "insert", "insert_str", "backspace", "delete", "delete_word", "delete_word_forward", "word_left", "word_right",
+        "left", "right", "home", "end", "up", "down",
+    ]
+    verify.property(seed: 3, trials: 300) { mut t =>
+        let columns = t.pick(12) + 1
+        let area = ribbon.textarea.TextArea.new()
+        let right = true
+        for _ in 0..t.pick(30) {
+            let arg = ["a", " ", "\n", "long word", "é界"][t.pick(5)].clone()
+            let op = ops[t.pick(ops.len())].clone()
+            apply(mut area, Step { op, arg, rows: [], rows_text: [], place: [], blank: false }, columns)
+            let rows = area.rows(columns)
+            let shown = std.text.join([area.row_text(r) for r in rows], "")
+            right = right && area.cursor <= area.chars.len() && area.cursor_place(columns).row < rows.len()
+            right = right && shown == area.text().replace("\n", "")
+        }
+        right
+    }
+}

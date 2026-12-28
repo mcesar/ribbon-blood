@@ -17,14 +17,13 @@ pub fn draw_status(mut buf: Buffer, a: App, area: Rect, file: u64) {
 /// What takes the whole line, with its style: a question, what is being typed, or a message.
 priv fn App.status_message(a: App, panel: Style) -> Option<(Style, str)> {
     let asking = a.theme.asking()
-    if a.review is .Some(review) { return .Some((asking, a.review_question(review))) }
-    if a.explain_menu { return .Some((asking, " explain with:  p pseudo code  d diagram   Esc cancel")) }
-    if a.copy_menu {
-        return .Some((asking, " copy:  p path  a absolute path  f file name  l path:line  c change   Esc cancel"))
-    }
-    if a.note_draft is .Some(_) { return .Some((panel, " typing a note")) }
-    if a.goto_text is .Some(text) {
-        return .Some((panel, " :$text█   line: 42  lines: 40-52  old side: o42  other file: main.rs:42   Enter go  Esc cancel"))
+    match a.open {
+        .Review(review) => return .Some((asking, a.review_question(review))),
+        .ExplainMenu => return .Some((asking, " explain with:  p pseudo code  d diagram   Esc cancel")),
+        .CopyMenu => return .Some((asking, " copy:  p path  a absolute path  f file name  l path:line  c change   Esc cancel")),
+        .Draft(_) => return .Some((panel, " typing a note")),
+        .Goto(text) => return .Some((panel, " :$text█   line: 42  lines: 40-52  old side: o42  other file: main.rs:42   Enter go  Esc cancel")),
+        .Nothing | .Files { .. } | .Help { .. } | .Repeats(_) | .History(_) | .Notes(_) => (),
     }
     if a.job is .Some(job) { return .Some((panel, " ${a.spinner()} ${job.label}…   Esc stop waiting")) }
     if a.notice is .Some(n) {

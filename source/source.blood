@@ -240,17 +240,16 @@ priv fn model_for(pair: Pair, options: Options, highlighter: ribbon.highlight.Hi
 priv fn line_keys(lines: [str], name: str, near: [bool], options: Options, highlighter: ribbon.highlight.Highlighter) -> Vec<str> {
     let comments: Vec<Vec<ribbon.edits.Range>> = if options.ignore_comments { highlighter.comment_ranges(name, lines, near) } else { [] }
     let imports: Vec<bool> = if options.ignore_imports { ribbon.imports.import_lines(lines) } else { [] }
-    let keys: Vec<str> = []
-    for i in 0..lines.len() {
-        keys.push(if i < imports.len() && imports[i] {
+    [
+        if i < imports.len() && imports[i] {
             ""
         } else if i < comments.len() {
             ribbon.model.line_key(lines[i], comments[i], options.ignore_whitespace)
         } else {
             ribbon.model.line_key(lines[i], [], options.ignore_whitespace)
-        })
-    }
-    keys
+        }
+        for i in 0..lines.len()
+    ]
 }
 
 /// The name to match with `exclude`: the new one, or the old one of a deleted file.

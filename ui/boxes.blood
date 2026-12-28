@@ -9,25 +9,30 @@ pub fn centered_box(area: Rect, max_width: u64, height: u64, min_height: u64) ->
     Rect { x: area.width.saturating_sub(width) / 2, y: area.height.saturating_sub(tall) / 2, width, height: tall }
 }
 
-/// Draws the open box, if there is one. Later boxes cover earlier ones.
+/// Draws the open boxes. Later ones cover earlier ones.
 pub fn draw_boxes(mut buf: Buffer, a: App, area: Rect) {
-    if a.note_list is .Some(selected) { draw_note_list(mut buf, a, area, selected) }
-    if a.repeat_list is .Some(list) { draw_repeat_list(mut buf, a, area, list) }
-    if a.history_list is .Some(list) { draw_history_list(mut buf, a, area, list) }
-    if a.picker is .Some(selected) { draw_picker(mut buf, a, area, selected) }
+    match a.open {
+        .Notes(selected) => draw_note_list(mut buf, a, area, selected),
+        .Repeats(list) => draw_repeat_list(mut buf, a, area, list),
+        .History(list) => draw_history_list(mut buf, a, area, list),
+        .Files { selected, filter } => draw_picker(mut buf, a, area, selected, filter),
+        _ => (),
+    }
     if a.pane_choice is .Some(choice) {
         let rows = [plain_row(" ${pad_right(p.place, 40)}  ${p.cwd}") for p in choice.panes]
         draw_list(mut buf, a, area, " Which Claude gets the request?  (Enter pick, Esc leave it open)", rows, choice.selected)
     }
-    if a.note_draft is .Some(draft) { draw_note_editor(mut buf, a, area, draft) }
+    if a.open is .Draft(draft) { draw_note_editor(mut buf, a, area, draft) }
     if a.definition is .Some(view) { draw_definition(mut buf, a, area, view) }
-    if a.help is .Some(first) { draw_help(mut buf, a, area, first) }
+    if a.open is .Help { first, filter } { draw_help(mut buf, a, area, first, filter) }
 }
 
 /// Whether a box covers the ribbon column, so its image must come down.
 pub fn App.covers_ribbons(a: App) -> bool {
-    a.note_list.is_some() || a.repeat_list.is_some() || a.history_list.is_some() || a.picker.is_some()
-        || a.pane_choice.is_some() || a.note_draft.is_some() || a.definition.is_some() || a.help.is_some()
+    a.definition.is_some() || a.pane_choice.is_some() || match a.open {
+        .Files { .. } | .Help { .. } | .Repeats(_) | .History(_) | .Notes(_) | .Draft(_) => true,
+        .Nothing | .CopyMenu | .ExplainMenu | .Goto(_) | .Review(_) => false,
+    }
 }
 
 const LIST_WIDTH: u64 = 110
@@ -72,58 +77,59 @@ priv fn one_line(text: str) -> str { text.replace("\n", " ") }
 
 priv fn draw_note_list(mut buf: Buffer, a: App, area: Rect, selected: u64) {
     let placed = a.note_rows()
-    let rows: Vec<Vec<Span>> = []
-    for i in 0..a.label_start {
-        let note = a.notes[i].clone()
-        let author = if note.author.is_empty() { "note" } else { note.author.clone() }
-        let who = if note.state() is .Some(state) { "$author $state" } else { author.clone() }
-        let place = if placed.find({ p => p.note == i }) is .Some(p) {
-            "${note.path}:${p.line + 1}"
-        } else {
-            "${note.path} (not in this diff)"
-        }
-        rows.push(plain_row(" ${pad_right(who, 12)} $place  ${one_line(note.summary)}"))
-    }
+    let rows = [
+        plain_row(note_text(a.notes[i], placed.find({ p => p.note == i }).map { move p => p.line }))
+        for i in 0..a.label_start
+    ]
     let title = " ${a.label_start} notes  (Enter go to, x delete, F/D fix/dismiss a finding, Esc close)"
     draw_list(mut buf, a, area, title, rows, selected)
 }
 
+/// One place of a repeated edit, as the list shows it.
+priv fn App.place_text(a: App, p: ribbon.repeats.Place) -> str {
+    let diff = a.files[p.file].diff_view()
+    let b = diff.model.blocks[p.block]
+    let old_side = b.b1 == b.b0
+    let line = if old_side { b.a0 } else { b.b0 }
+    let text = diff.lines(old_side)[line].trim_view()
+    " ${pad_right("${diff.new_name}:${line + 1}", 40)} $text"
+}
+
+/// A commit and the lines it wrote, as the list shows them.
+priv fn history_text(r: HistoryRow, now: i64) -> str {
+    let c = r.commit
+    if !c.is_committed() { return " not committed yet  (${r.lines})" }
+    let age = ribbon.history.age(c.time, now)
+    " ${c.short_id()}  ${pad_right(age, 14)} ${pad_right(c.author, 18)} ${c.summary}  (${r.lines})"
+}
+
+/// A note as the list shows it. `line` is its zero-based line, when it is in the diff.
+priv fn note_text(note: ribbon.notes.Note, line: Option<u64>) -> str {
+    let author = if note.author.is_empty() { "note" } else { note.author.clone() }
+    let who = if note.state() is .Some(state) { "$author $state" } else { author.clone() }
+    let place = if line is .Some(l) { "${note.path}:${l + 1}" } else { "${note.path} (not in this diff)" }
+    " ${pad_right(who, 12)} $place  ${one_line(note.summary)}"
+}
+
 priv fn draw_repeat_list(mut buf: Buffer, a: App, area: Rect, list: RepeatList) {
-    let rows: Vec<Vec<Span>> = []
-    for p in a.repeats[list.group].places {
-        let diff = a.files[p.file].diff_view()
-        let b = diff.model.blocks[p.block]
-        let old_side = b.b1 == b.b0
-        let line = if old_side { b.a0 } else { b.b0 }
-        let text = diff.lines(old_side)[line].trim_view()
-        rows.push(plain_row(" ${pad_right("${diff.new_name}:${line + 1}", 40)} $text"))
-    }
+    let rows = [plain_row(a.place_text(p)) for p in a.repeats[list.group].places]
     let title = " ${a.repeats[list.group].what} in ${rows.len()} places  (Enter go to, Esc close)"
     draw_list(mut buf, a, area, title, rows, list.selected)
 }
 
 priv fn draw_history_list(mut buf: Buffer, a: App, area: Rect, list: HistoryList) {
-    let rows: Vec<Vec<Span>> = []
-    for r in list.rows {
-        let c = r.commit.clone()
-        let text = if c.is_committed() {
-            " ${c.short_id()}  ${pad_right(ribbon.history.age(c.time, a.now), 14)} ${pad_right(c.author, 18)} ${c.summary}  (${r.lines})"
-        } else {
-            " not committed yet  (${r.lines})"
-        }
-        rows.push(plain_row(text))
-    }
+    let rows = [plain_row(history_text(r, a.now)) for r in list.rows]
     draw_list(mut buf, a, area, " who wrote the removed lines  (Enter copies the commit id, Esc close)", rows, list.selected)
 }
 
-priv fn draw_picker(mut buf: Buffer, a: App, area: Rect, selected: u64) {
+priv fn draw_picker(mut buf: Buffer, a: App, area: Rect, selected: u64, filter: str) {
     let theme = a.theme
     let muted = Style {}.with_fg(theme.muted())
     let green = Style {}.with_fg(theme.change_color(false))
     let red = Style {}.with_fg(theme.change_color(true))
     let count = a.files.len()
     let width = centered_box(area, LIST_WIDTH, 0, 0).width
-    let shown = a.picker_files()
+    let shown = a.picker_files(filter)
     // Totals of the files listed: every file, or the ones the filter keeps.
     let changes: u64 = 0
     let added: u64 = 0
@@ -142,9 +148,9 @@ priv fn draw_picker(mut buf: Buffer, a: App, area: Rect, selected: u64) {
             styled(fit_path(file.diff.new_name, width.saturating_sub(27)), Style {}),
         ])
     }
-    let filtered = !a.picker_filter.is_empty()
+    let filtered = !filter.is_empty()
     let counted = if filtered { "${shown.len()}/$count" } else { "$count" }
-    let tail = if filtered { "  filter: ${a.picker_filter}█   (Esc clears)" } else { "  (type to filter, ↑/↓ move, Enter open, Esc close)" }
+    let tail = if filtered { "  filter: $filter█   (Esc clears)" } else { "  (type to filter, ↑/↓ move, Enter open, Esc close)" }
     // As tall as the whole list, so the box stays while the filter changes.
     let place = draw_box(mut buf, a, area, [
         styled(" $counted ${plural(count, "changed file")}  ", Style {}),
@@ -214,23 +220,22 @@ priv fn draw_definition(mut buf: Buffer, a: App, area: Rect, view: DefinitionVie
     buf.put_line(place.x, place.bottom() - 1, [styled(" ${std.text.join(keys, "   ")}", muted)], place.width)
 }
 
-priv fn draw_help(mut buf: Buffer, a: App, area: Rect, first: u64) {
-    let keys = ribbon.status.help_rows(a.help_filter)
-    let title = if a.help_filter.is_empty() { " keys  (type to filter, ↑/↓ scroll, Esc close)" } else { " keys  filter: ${a.help_filter}█   (Esc clears)" }
+priv fn draw_help(mut buf: Buffer, a: App, area: Rect, first: u64, filter: str) {
+    let keys = ribbon.status.help_rows(filter)
+    let title = if filter.is_empty() { " keys  (type to filter, ↑/↓ scroll, Esc close)" } else { " keys  filter: $filter█   (Esc clears)" }
     let place = draw_box(mut buf, a, area, plain_row(title), keys.len())
     let key_width: u64 = 0
     for k in keys {
         if k is .Key { key, .. } { key_width = std.num.max(key_width, key.str_width()) }
     }
-    let rows: Vec<Vec<Span>> = []
-    for k in keys {
-        rows.push(match k {
-            .Title(text) => [styled(" $text", Style {}.with_fg(a.theme.change_color(false)).with(BOLD))],
-            .Key { key, text } => {
-                [styled("   ${pad_right(key, key_width)}  ", Style {}.with(BOLD)), styled(text, Style {})]
-            }
-        })
-    }
+    let title_style = Style {}.with_fg(a.theme.change_color(false)).with(BOLD)
+    let rows: Vec<Vec<Span>> = [
+        match k {
+            .Title(text) => [styled(" $text", title_style)],
+            .Key { key, text } => [styled("   ${pad_right(key, key_width)}  ", Style {}.with(BOLD)), styled(text, Style {})],
+        }
+        for k in keys
+    ]
     if rows.is_empty() { rows.push([styled("  no key matches", Style {}.with_fg(a.theme.muted()))]) }
     draw_rows(mut buf, place, rows, first)
 }
@@ -245,8 +250,7 @@ priv fn draw_note_editor(mut buf: Buffer, a: App, area: Rect, draft: Draft) {
     let lines = if draft.first == draft.last { "${draft.first}" } else { "${draft.first}–${draft.last}" }
     let side = if draft.old_side { " (old side)" } else { "" }
     let post = if a.pull_request.is_some() { " · Ctrl-P post now" } else { "" }
-    let follow_up = draft.follow_up.is_some()
-    let what = if follow_up { "follow-up" } else if draft.question { "question" } else { "note" }
+    let what = draft.kind.name()
     draw_border(mut buf, place, frame.with_fg(YELLOW))
     let inside = place.width.saturating_sub(2)
     buf.put(place.x + 1, place.y, " $what on ${draft.path}:$lines$side ", inside, frame.with(BOLD))
@@ -259,9 +263,11 @@ priv fn draw_note_editor(mut buf: Buffer, a: App, area: Rect, draft: Draft) {
         buf.put(x, place.y + 1 + i - first, draft.text.row_text(rows[i]), columns, frame)
     }
     if draft.text.is_blank() && cursor.row == 0 {
-        let hint = if follow_up { "Ask more. The same session answers in the thread." }
-            else if draft.question { "What do you want to know? The session that wrote this code answers." }
-            else { "What should change here?" }
+        let hint = match draft.kind {
+            .Note => "What should change here?",
+            .Question => "What do you want to know? The session that wrote this code answers.",
+            .FollowUp(_) => "Ask more. The same session answers in the thread.",
+        }
         buf.put(x + 1, place.y + 1, hint, columns.saturating_sub(1), muted.with(ITALIC))
     }
     // The cursor: the cell under it reversed.

@@ -207,14 +207,19 @@ priv fn FileState.is_already_read(f: FileState, block: u64) -> bool {
 /// edges when it adds lines no test ran or removes recent code of someone else.
 pub fn App.ribbon_emphasis(a: App) -> Vec<ribbon.ribbons.Emphasis> {
     let out: Vec<ribbon.ribbons.Emphasis> = []
-    for state in a.files {
-        for i in 0..state.diff.model.blocks.len() {
-            let risky = state.block_recent[i] || state.block_uncovered(state.diff.model.blocks[i])
-            let quiet = state.is_already_read(i)
-            out.push(if risky { .Risky } else if quiet { .Quiet } else { .Normal })
-        }
-    }
+    for state in a.files { out.append_move([state.emphasis(i) for i in 0..state.diff.model.blocks.len()]) }
     out
+}
+
+/// How strongly the ribbon of a change is drawn.
+priv fn FileState.emphasis(f: FileState, block: u64) -> ribbon.ribbons.Emphasis {
+    if f.block_recent[block] || f.block_uncovered(f.diff.model.blocks[block]) {
+        .Risky
+    } else if f.is_already_read(block) {
+        .Quiet
+    } else {
+        .Normal
+    }
 }
 
 pub fn App.build_stream(a: App, wrap: Option<u64>) -> Stream {
@@ -336,8 +341,8 @@ pub fn App.reload(mut a: App, move diffs: Vec<FileDiff>) -> bool needs { std.sys
     a.replace_stream(wrap)
     a.dragging = false
     a.picked_change = .None
-    a.repeat_list = .None
-    if a.picker.is_some() { a.picker = .Some(0) }
+    if a.open is .Repeats(_) { a.open = .Nothing }
+    if a.open is .Files { filter, .. } { a.open = .Files { selected: 0, filter: filter.clone() } }
     if top is .Some((row, offset)) && a.file_index(name, false) is .Some(file) {
         let at = a.header_row(file, false)
         if row is .Line { line, .. } {

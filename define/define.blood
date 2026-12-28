@@ -312,12 +312,11 @@ pub fn find(top: str, revision: Option<str>, name: str, near: str, in_diff: str 
     if revision.is_none() { args.push("--untracked") }
     args.append_move(["-e", name.clone()])
     if revision is .Some(r) { args.push(r.clone()) }
-    let all: Vec<Found> = []
-    for m in parse(git(top, args)?, revision) {
-        if rank(m.text, name) is .Some(kind) {
-            all.push(Found { kind, far: m.path != near, outside: !in_diff(m.path), in_test: is_test(m.path), path: m.path.clone(), line: m.line })
-        }
-    }
+    let all = [
+        Found { kind, far: m.path != near, outside: !in_diff(m.path), in_test: is_test(m.path), path: m.path.clone(), line: m.line }
+        for m in parse(git(top, args)?, revision)
+        if rank(m.text, name) is .Some(kind)
+    ]
     all.sort()
     all.truncate(MAX_RESULTS)
     let files: Map<str, Vec<str>> = Map.new()

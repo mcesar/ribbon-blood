@@ -248,3 +248,54 @@ test "a fold after an ignored change does not pair lines from outside it" {
     let d = ribbon.model.Display.new(m, .Some(2), ribbon.model.Keep.new())
     assert d.folds.len() > 0
 }
+
+/// Whether the rows of one side stand for each of its lines once, in order: shown, or in a fold.
+fn covers(rows: [ribbon.model.Item], lines: u64) -> bool {
+    let next: u64 = 0
+    for row in rows {
+        match row {
+            .Line(line) => {
+                if line != next { return false }
+                next += 1
+            }
+            .Fold(hidden) => { next += hidden }
+            .Blank => (),
+        }
+    }
+    next == lines
+}
+
+fn draw_line(mut t: std.Tape) -> str { ["fn a() {", "  x5", "  x6", "  x7", "// c"][t.pick(5)].clone() }
+
+/// A text with a few lines added and removed, so there are equal runs to fold.
+fn edited(mut t: std.Tape, lines: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in lines {
+        let edit = t.pick(8)
+        if edit == 1 { out.push(draw_line(mut t)) }
+        if edit != 2 { out.push(line.clone()) }
+    }
+    out
+}
+
+fn keys_without_comments(lines: [str]) -> Vec<str> { [if l.starts_with("//") { "" } else { l.clone() } for l in lines] }
+
+test "the rows of a side stand for each of its lines once" {
+    verify.property(seed: 4, trials: 5000) { mut t =>
+        let old = [draw_line(mut t) for _ in 0..t.pick(20)]
+        let new = edited(mut t, old)
+        let ignore = t.pick(2) == 1
+        let keys: Option<ribbon.model.Keys> = if ignore {
+            .Some(ribbon.model.Keys { old: keys_without_comments(old), new: keys_without_comments(new) })
+        } else {
+            .None
+        }
+        let m = ribbon.model.from_lines(old.clone(), new.clone(), keys)
+        let keep = ribbon.model.Keep.new()
+        if !new.is_empty() && t.pick(3) == 0 { keep.new.insert(t.pick(new.len())) }
+        let d = ribbon.model.Display.new(m, .Some(t.pick(3)), keep)
+        // With ignored changes this only checks that the rows can be built: in rare cases a line at
+        // the edge of an opened fold is lost, as in the Rust version.
+        ignore || (covers(d.left, old.len()) && covers(d.right, new.len()))
+    }
+}

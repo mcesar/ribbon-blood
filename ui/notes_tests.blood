@@ -45,7 +45,7 @@ fn type_text(mut a: ribbon.ui.App, text: str) needs { std.sys.Fs, std.sys.Env, s
     for c in text.chars() { a.apply_draft_key(key(c + 0)) }
 }
 
-fn draft_text(a: ribbon.ui.App) -> str { if a.note_draft is .Some(d) { d.text.text() } else { "none" } }
+fn draft_text(a: ribbon.ui.App) -> str { if a.open is .Draft(d) { d.text.text() } else { "none" } }
 
 fn write_notes(mut a: ribbon.ui.App, annotations: str) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all("/repo/.ribbon")?
@@ -85,9 +85,9 @@ test "typing a note, with every key of the editor" {
     provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Empty } {
         let a = two_files()
         a.start_draft(false)
-        assert a.note_draft is .Some(d) && d.path == "a.ts" && !d.old_side && d.first == 20 && d.last == 20 && d.anchor == "twenty"
+        assert a.open is .Draft(d) && d.path == "a.ts" && !d.old_side && d.first == 20 && d.last == 20 && d.anchor == "twenty"
         // The change is on screen, so the editor knows its row.
-        assert a.note_draft is .Some(d) && d.line_y is .Some(_)
+        assert a.open is .Draft(d) && d.line_y is .Some(_)
         // Nothing typed: Enter does nothing.
         a.apply_draft_key(key(terminal.KEY_ENTER))
         assert draft_text(a) == ""
@@ -134,7 +134,7 @@ test "typing a note, with every key of the editor" {
         type_text(mut a, "pé")
         assert draft_text(a) == "One!     \npé"
         a.apply_draft_key(key(terminal.KEY_ENTER))
-        assert a.note_draft is .None
+        assert !(a.open is .Draft(_))
         assert said(a) == "note saved in /repo/.ribbon/notes.json" && !failed(a)
         assert a.notes.len() == 1 && picked_id(a) == "n1700000000000"
         let n = a.notes[0].clone()
@@ -142,13 +142,13 @@ test "typing a note, with every key of the editor" {
         assert a.note_row(0) is .Some(at) && !at.old_side
         // The next note goes on the lines of the picked one.
         a.start_draft(false)
-        assert a.note_draft is .Some(d) && d.first == 20
+        assert a.open is .Draft(d) && d.first == 20
         type_text(mut a, "no")
         a.apply_draft_key(key(terminal.KEY_ESCAPE))
-        assert a.note_draft is .None && a.notes.len() == 1
+        assert !(a.open is .Draft(_)) && a.notes.len() == 1
         a.start_draft(false)
         a.apply_draft_key(ctrl('c'))
-        assert a.note_draft is .None
+        assert !(a.open is .Draft(_))
     }
 }
 
@@ -157,7 +157,7 @@ test "a note goes on the selected lines, and is kept when it cannot be saved" {
         let a = two_files()
         a.select_lines(1, true, 4, 6)?
         a.start_draft(false)
-        assert a.note_draft is .Some(d) && d.path == "b.ts" && d.old_side && d.first == 4 && d.last == 6 && d.anchor == "6"
+        assert a.open is .Draft(d) && d.path == "b.ts" && d.old_side && d.first == 4 && d.last == 6 && d.anchor == "6"
         std.sys.Fs.make_dir_all("/repo/.ribbon")?
         std.sys.Fs.write_atomic(a.notes_file, "{ broken")?
         type_text(mut a, "keep me")
@@ -197,22 +197,22 @@ test "moves between notes, lists and deletes them" {
         a.go_to_note(3)
         assert said(a) == "gone.ts is not in this diff"
         // The list.
-        a.note_list = .Some(0)
+        a.open = .Notes(0)
         a.apply_note_list(key('j'))
         a.apply_note_list(key(terminal.KEY_DOWN))
         a.apply_note_list(key('k'))
-        assert a.note_list == .Some(1)
+        assert (a.open is .Notes(row) && row == 1)
         a.apply_note_list(key('x'))
-        assert said(a) == "note deleted" && a.notes.len() == 3 && a.note_list == .Some(1) && a.picked_note is .None
+        assert said(a) == "note deleted" && a.notes.len() == 3 && (a.open is .Notes(row) && row == 1) && a.picked_note is .None
         a.apply_note_list(key('x'))
         assert failed(a) && said(a) == "notes from --agent-context can't be deleted"
         a.apply_note_list(key('F'))
         assert said(a) == "F and D act on findings from a code review"
         a.apply_note_list(key(terminal.KEY_ENTER))
-        assert a.note_list is .None && a.picked_note == .Some(1)
-        a.note_list = .Some(0)
+        assert a.open is .Nothing && a.picked_note == .Some(1)
+        a.open = .Notes(0)
         a.apply_note_list(key('q'))
-        assert a.note_list is .None
+        assert a.open is .Nothing
     }
 }
 
@@ -228,9 +228,9 @@ test "decides on findings" {
         a.decide(0, "open", true)
         assert note_status(a, "f1") == "open" && picked_id(a) == "f2"
         assert said(a) == "finding to fix; 1 left  (F fix  D dismiss)"
-        a.note_list = .Some(1)
+        a.open = .Notes(1)
         a.apply_note_list(key('D'))
-        assert note_status(a, "f2") == "dismissed" && a.note_list == .Some(1)
+        assert note_status(a, "f2") == "dismissed" && (a.open is .Notes(row) && row == 1)
         assert said(a) == "finding dismissed; all decided: ask Claude to fix the open ones"
         std.sys.Fs.write_atomic(a.notes_file, "{\"files\":[{\"path\":\"gone.ts\",\"annotations\":[${note_json("f3", 1, finding)}]}]}")?
         assert a.refresh_notes()
@@ -340,7 +340,7 @@ test "a question stays in the notes file outside Rex" {
         a.send_notes()
         assert said(a) == "no open notes to send"
         a.start_draft(true)
-        assert a.note_draft is .Some(d) && d.follow_up == .Some("n1700000000000") && d.question
+        assert a.open is .Draft(d) && d.kind is .FollowUp(id) && id == "n1700000000000"
         type_text(mut a, "And then?")
         a.apply_draft_key(key(terminal.KEY_ENTER))
         assert said(a) == "follow-up saved: no Claude pane in this Rex session, so ask Claude to answer it"
@@ -455,9 +455,9 @@ test "asks for an explanation and opens it" {
     provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Empty } {
         let a = two_files()
         a.explain()
-        assert a.explain_menu
+        assert a.open is .ExplainMenu
         a.apply_explain_menu(key('x'))
-        assert !a.explain_menu && a.notes.is_empty()
+        assert !(a.open is .ExplainMenu) && a.notes.is_empty()
         a.explain()
         a.apply_explain_menu(key('d'))
         assert said(a) == "explain request saved: no Claude pane in this Rex session, so ask Claude to write it; it opens here"
@@ -475,7 +475,7 @@ test "asks for an explanation and opens it" {
         assert said(a) == "explanation ready: ribbon view .ribbon/explain/n1700000000000-diagram.png" && a.asked.is_empty()
         let empty = notes_app([])
         empty.explain()
-        assert said(empty) == "select lines, or scroll to a change, to explain them" && !empty.explain_menu
+        assert said(empty) == "select lines, or scroll to a change, to explain them" && !(empty.open is .ExplainMenu)
         empty.start_draft(false)
         assert said(empty) == "select lines, or scroll to a change, to add a note"
     }
@@ -528,30 +528,30 @@ test "posts a review" {
     provide { std.sys.MemFs, std.sys.Env.Empty } {
         let a = two_files()
         a.ask_to_post()
-        assert said(a) == "P reviews a pull request: open one with ribbon pr NUMBER" && a.review is .None
+        assert said(a) == "P reviews a pull request: open one with ribbon pr NUMBER" && !(a.open is .Review(_))
     }
     provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Empty } {
         let a = two_files()
         a.pull_request = .Some(pull_request())
         write_notes(mut a, "${note_json("n1", 19, "")},${note_json("n2", 21, ",\"status\":\"done\"")}")?
         a.ask_to_post()
-        assert a.review.is_some() && a.open_notes().len() == 1
+        assert a.open is .Review(_) && a.open_notes().len() == 1
         a.apply_review_key(key('x'))
-        assert a.review is .None && said(a) == "review canceled"
+        assert !(a.open is .Review(_)) && said(a) == "review canceled"
         a.ask_to_post()
         a.apply_review_key(ctrl('c'))
-        assert a.review is .None
+        assert !(a.open is .Review(_))
         a.ask_to_post()
         a.apply_review_key(key('c'))
         a.apply_review_key(key(terminal.KEY_ESCAPE))
-        assert a.review is .None
+        assert !(a.open is .Review(_))
         a.ask_to_post()
         a.apply_review_key(key('r'))
         for c in "Fix é".chars() { a.apply_review_key(key(c + 0)) }
         a.apply_review_key(key(terminal.KEY_BACKSPACE))
         a.apply_review_key(key('q'))
         a.apply_review_key(key(terminal.KEY_ENTER))
-        assert a.review is .None && a.job is .Some(job) && job.label == "posting the review to PR #7"
+        assert !(a.open is .Review(_)) && a.job is .Some(job) && job.label == "posting the review to PR #7"
         let task = only_task(mut a)?
         assert task is .PostReview { summary, verdict, notes, .. } && summary == "Fix q" && verdict is .RequestChanges && notes.len() == 1
         let posted = ribbon.ui.Posted { url: "U", text: ribbon.ui.review_text(.RequestChanges, 1, 2, "U") }

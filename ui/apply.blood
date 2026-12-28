@@ -18,11 +18,10 @@ pub fn App.last_position(a: App) -> u64 { a.stream.scroll.max_position(a.body_ro
 
 /// Pasted text goes to the note being typed, when no box is open over it.
 priv fn App.paste(mut a: App, text: str) {
-    if a.definition.is_some() || a.picker.is_some() { return }
-    if std.mem.take(mut a.note_draft) is .Some(draft) {
-        draft.text.insert_str(text)
-        a.note_draft = .Some(move draft)
-    }
+    if a.definition.is_some() || !(a.open is .Draft(_)) { return }
+    let .Draft(draft) = a.take_open() else { return }
+    draft.text.insert_str(text)
+    a.open = .Draft(move draft)
 }
 
 /// The rows one turn of the wheel scrolls.
@@ -39,7 +38,7 @@ priv fn App.apply_mouse(mut a: App, mouse: Mouse) needs { std.sys.Env, std.sys.P
         }
         return
     }
-    if a.picker.is_some() || a.note_draft.is_some() || a.goto_text.is_some() || a.is_typing_search() { return }
+    if a.open is .Files { .. } | .Draft(_) | .Goto(_) || a.is_typing_search() { return }
     if a.select_with_mouse(mouse) { return }
     if a.wheel_sideways(mouse) is .Some(columns) { return a.set_hscroll(columns) }
     if mouse.kind is .WheelDown { a.scroll_by(WHEEL_ROWS) }
@@ -61,34 +60,21 @@ priv fn App.apply_key(mut a: App, key: Key) -> Option<Outcome> needs { std.sys.C
         return .None
     }
     a.notice = .None
-    if a.help is .Some(first) {
-        a.apply_help_key(key, first)
-    } else if a.definition.is_some() {
-        a.apply_definition_key(key)
-    } else if a.picker is .Some(selected) {
-        a.apply_picker(key, selected)
-    } else if a.review.is_some() {
-        a.apply_review_key(key)
-    } else if a.copy_menu {
-        a.apply_copy_menu(key)
-    } else if a.explain_menu {
-        a.apply_explain_menu(key)
-    } else if a.history_list.is_some() {
-        a.apply_history_list(key)
-    } else if a.pane_choice.is_some() {
-        a.apply_pane_choice(key)
-    } else if a.repeat_list is .Some(list) {
-        a.apply_repeat_list(key, list)
-    } else if a.note_list.is_some() {
-        a.apply_note_list(key)
-    } else if a.note_draft.is_some() {
-        a.apply_draft_key(key)
-    } else if a.is_typing_search() {
-        a.apply_search_key(key)
-    } else if a.goto_text.is_some() {
-        a.apply_goto_key(key)
-    } else {
-        return a.apply_diff_key(a.remap(key))
+    match a.open {
+        .Help { .. } => a.apply_help_key(key),
+        _ if a.definition.is_some() => a.apply_definition_key(key),
+        .Files { .. } => a.apply_picker(key),
+        .Review(_) => a.apply_review_key(key),
+        .CopyMenu => a.apply_copy_menu(key),
+        .ExplainMenu => a.apply_explain_menu(key),
+        .History(_) => a.apply_history_list(key),
+        _ if a.pane_choice.is_some() => a.apply_pane_choice(key),
+        .Repeats(_) => a.apply_repeat_list(key),
+        .Notes(_) => a.apply_note_list(key),
+        .Draft(_) => a.apply_draft_key(key),
+        .Goto(_) => a.apply_goto_key(key),
+        .Nothing if a.is_typing_search() => a.apply_search_key(key),
+        .Nothing => return a.apply_diff_key(a.remap(key)),
     }
     .None
 }
@@ -162,7 +148,7 @@ priv fn App.run_action(mut a: App, key: Key) needs { std.sys.Clock, std.sys.Env,
     if code == ui.tokens.KEY_F1 { return a.open_help() }
     if key.is_tab() { return a.open_picker() }
     match code {
-        'y' => { if a.selection.is_some() { a.copy_selection() } else { a.copy_menu = true } }
+        'y' => { if a.selection.is_some() { a.copy_selection() } else { a.open = .CopyMenu } }
         'E' => a.explain(),
         'n' => a.step_change(true),
         'N' | 'p' => a.step_change(false),
@@ -181,7 +167,7 @@ priv fn App.run_action(mut a: App, key: Key) needs { std.sys.Clock, std.sys.Env,
         'B' => a.open_history(),
         'R' => a.toggle_reviewed(),
         'm' => a.jump_to_other_end(),
-        ':' => { a.goto_text = .Some("") }
+        ':' => { a.open = .Goto("") }
         'K' => a.open_help(),
         '}' => a.step_note(true),
         '{' => a.step_note(false),
@@ -224,14 +210,12 @@ priv fn App.escape(mut a: App) -> Option<Outcome> {
 }
 
 priv fn App.open_help(mut a: App) {
-    a.help = .Some(0)
-    a.help_filter = ""
+    a.open = .Help { first: 0, filter: "" }
 }
 
 /// Opens the file list on the current file, unfiltered.
 priv fn App.open_picker(mut a: App) {
-    a.picker_filter = ""
-    a.picker = .Some(a.current_file())
+    a.open = .Files { selected: a.current_file(), filter: "" }
 }
 
 priv fn App.delete_picked_note(mut a: App) needs { std.sys.Env, std.sys.Fs } {
@@ -253,7 +237,7 @@ priv fn App.decide_picked(mut a: App, status: str) needs { std.sys.Env, std.sys.
 
 priv fn App.open_note_list(mut a: App) {
     if a.label_start == 0 { return a.say("no notes (a adds one)") }
-    a.note_list = .Some(a.picked_note ?? 0)
+    a.open = .Notes(a.picked_note ?? 0)
 }
 
 priv fn App.close_folds(mut a: App) {

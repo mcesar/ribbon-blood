@@ -76,10 +76,38 @@ pub struct Draft {
     pub text: ribbon.textarea.TextArea
     /// The screen row of the note's last line when typing started, to keep it in sight.
     pub line_y: Option<u64> = .None
-    /// A question to the session that wrote the code (`?`), not a note.
-    pub question: bool = false
-    /// The question whose thread this draft goes on (`?` on a picked, answered question).
-    pub follow_up: Option<str> = .None
+    pub kind: DraftKind = .Note
+}
+
+/// What a draft becomes when it is saved.
+@derive(Eq)
+pub enum DraftKind {
+    Note
+    /// `?`: a question to the session that wrote the code.
+    Question
+    /// `?` on a picked, answered question: goes on in the thread of the question with this id.
+    FollowUp { id: str }
+}
+
+/// The menu, the list or the text that takes the keys. Only one can be open.
+pub enum Open {
+    Nothing
+    /// After `y` without a selection: the next key picks what to copy.
+    CopyMenu
+    /// After `E`: the next key picks pseudo code or a diagram.
+    ExplainMenu
+    /// What was typed after `:`.
+    Goto { text: str }
+    /// The file list: the selected row, and what was typed to filter it.
+    Files { selected: u64, filter: str }
+    /// The key list: the first row shown, and what was typed to filter it.
+    Help { first: u64, filter: str }
+    Repeats { list: RepeatList }
+    History { list: HistoryList }
+    /// The selected row of the list of notes.
+    Notes { selected: u64 }
+    Draft { draft: Draft }
+    Review { draft: ReviewDraft }
 }
 
 /// The definition box: where a name is defined.
@@ -163,25 +191,9 @@ pub struct App {
     pub picked_change: Option<u64> = .None
     pub pending_edit: Option<PendingEdit> = .None
 
-    // Menus and boxes. Each takes the keys while it is open.
-    /// After `y` without a selection, the next key picks what to copy.
-    pub copy_menu: bool = false
-    /// After `E`, the next key picks pseudo code or a diagram.
-    pub explain_menu: bool = false
-    /// What was typed after `:`.
-    pub goto_text: Option<str> = .None
-    /// The selected row of the file list, and what was typed to filter it.
-    pub picker: Option<u64> = .None
-    pub picker_filter: str = ""
-    /// The first row shown of the key list, and what was typed to filter it.
-    pub help: Option<u64> = .None
-    pub help_filter: str = ""
-    pub repeat_list: Option<RepeatList> = .None
-    pub history_list: Option<HistoryList> = .None
-    /// The selected row of the list of notes.
-    pub note_list: Option<u64> = .None
-    pub note_draft: Option<Draft> = .None
-    pub review: Option<ReviewDraft> = .None
+    pub open: Open = .Nothing
+    // Background work opens these two, so they can come up over what is open, such as a note being
+    // typed.
     pub pane_choice: Option<PaneChoice> = .None
     pub definition: Option<DefinitionView> = .None
     /// The boxes a click in the definition box went on from, for Backspace.
@@ -260,6 +272,9 @@ pub struct App {
     pub binary: str = ""
     pub binary_stamp: str = ""
 }
+
+/// Closes what is open, and gives it.
+pub fn App.take_open(mut a: App) -> Open { std.mem.replace(mut a.open, .Nothing) }
 
 pub fn App.say(mut a: App, move text: str) { a.notice = .Some(Notice { text: move text, failed: false }) }
 

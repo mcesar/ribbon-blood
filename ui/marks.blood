@@ -107,26 +107,27 @@ pub fn App.open_history(mut a: App) {
     }
     if found.is_empty() { return a.say("no history for these lines") }
     found.sort_by { x, y => y.0.time.cmp(x.0.time) }
-    let rows: Vec<HistoryRow> = []
-    for (commit, lines) in move found {
-        let text = match lines.len() {
-            1 => "line ${lines[0]}",
-            n => "$n lines, ${lines[0]}–${lines[n - 1]}",
-        }
-        rows.push(HistoryRow { commit, lines: text })
+    let rows = [HistoryRow { commit: commit.clone(), lines: lines_text(lines) } for (commit, lines) in found]
+    a.open = .History(HistoryList { rows, selected: 0 })
+}
+
+/// "line 4", or "3 lines, 4–9".
+priv fn lines_text(lines: [u64]) -> str {
+    match lines.len() {
+        1 => "line ${lines[0]}",
+        n => "$n lines, ${lines[0]}–${lines[n - 1]}",
     }
-    a.history_list = .Some(HistoryList { rows, selected: 0 })
 }
 
 /// A key in the history list.
 pub fn App.apply_history_list(mut a: App, key: Key) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
-    let .Some(list) = std.mem.take(mut a.history_list) else { return }
+    let .History(list) = a.take_open() else { return }
     if key.code == ui.tokens.KEY_ENTER {
         return a.copy_text(list.rows[list.selected].commit.id, "commit id")
     }
     if key.closes_list('B') { return }
     list.selected = list_move(key, list.selected, list.rows.len(), false) ?? list.selected
-    a.history_list = .Some(move list)
+    a.open = .History(move list)
 }
 
 /// Sets each block's reviewed flag, and its lines', from the hashes marked reviewed.
@@ -214,7 +215,7 @@ pub fn App.toggle_reviewed(mut a: App) needs { std.sys.Fs, std.sys.Clock } {
 /// `r`: lists the places of the repeated edit at the current change.
 pub fn App.open_repeat_list(mut a: App) {
     if a.current_change_at() is .Some(at) && a.files[at.0].block_repeat[at.1] is .Some(here) {
-        a.repeat_list = .Some(RepeatList { group: here.group, selected: here.place })
+        a.open = .Repeats(RepeatList { group: here.group, selected: here.place })
     } else if a.repeats.is_empty() {
         a.say("no edit is repeated in this diff")
     } else {
@@ -223,17 +224,19 @@ pub fn App.open_repeat_list(mut a: App) {
 }
 
 /// A key in the repeat list.
-pub fn App.apply_repeat_list(mut a: App, key: Key, list: RepeatList) {
+pub fn App.apply_repeat_list(mut a: App, key: Key) {
+    let .Repeats(list) = a.take_open() else { return }
     let places = a.repeats[list.group].places.view_of()
     if list_move(key, list.selected, places.len(), false) is .Some(selected) {
-        a.repeat_list = .Some(RepeatList { selected, ..list })
+        a.open = .Repeats(RepeatList { selected, ..list })
         return
     }
     if key.code == ui.tokens.KEY_ENTER {
         let p = places[list.selected]
         a.go_to_change(a.change_index(p.file, p.block))
+    } else if !key.closes_list('r') {
+        a.open = .Repeats(move list)
     }
-    if key.code == ui.tokens.KEY_ENTER || key.closes_list('r') { a.repeat_list = .None }
 }
 
 /// A moved block, by its index in the app's moves, and which end of it was found.

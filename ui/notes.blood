@@ -57,7 +57,9 @@ pub fn App.load_notes(mut a: App) needs { std.sys.Fs, std.sys.Env } {
     // There can be fewer notes now.
     let count = a.label_start
     a.picked_note = a.picked_note.filter { n => n < count }
-    a.note_list = a.note_list.filter({ _ => count > 0 }).map { move n => std.num.min(n, count - 1) }
+    if a.open is .Notes(selected) {
+        a.open = if count == 0 { .Nothing } else { .Notes(std.num.min(selected, count - 1)) }
+    }
 }
 
 /// Reads the tour file. A new tour starts before its first stop.
@@ -244,11 +246,10 @@ priv fn App.note_position(a: App, note: u64) -> Option<u64> {
 /// The scroll position and the index of each shown note from the notes files, in the order of the
 /// stream; with `undecided`, only of the findings that wait for a decision.
 priv fn App.note_places(a: App, undecided: bool) -> Vec<(u64, u64)> {
-    let order: Vec<(u64, u64)> = []
-    for note in 0..a.label_start {
-        if undecided && !a.notes[note].is_undecided() { continue }
-        if a.note_position(note) is .Some(position) { order.push((position, note)) }
-    }
+    let order = [
+        (position, note) for note in 0..a.label_start
+        if (!undecided || a.notes[note].is_undecided()) && a.note_position(note) is .Some(position)
+    ]
     order.sort()
     order
 }
@@ -369,14 +370,13 @@ pub fn App.start_draft(mut a: App, question: bool) {
     if question && a.selection is .None && a.picked_on_screen() is .Some(picked) {
         let n = a.notes[picked].clone()
         if n.is_ask() && n.editable && !n.id.is_empty() && (!n.reply.is_empty() || !n.thread.is_empty()) {
-            a.note_draft = .Some(Draft {
+            a.open = .Draft(Draft {
                 path: n.path.clone(),
                 old_side: n.old_side,
                 first: n.first,
                 last: n.last,
                 text: ribbon.textarea.TextArea.new(),
-                question: true,
-                follow_up: .Some(n.id.clone()),
+                kind: .FollowUp(n.id.clone()),
             })
             return
         }
@@ -385,7 +385,7 @@ pub fn App.start_draft(mut a: App, question: bool) {
         a.say("select lines, or scroll to a change, to add a note")
         return
     }
-    a.note_draft = .Some(Draft { question, ..draft })
+    a.open = .Draft(Draft { kind: if question { .Question } else { .Note }, ..draft })
 }
 
 /// Lines of one version of a file: zero-based, inclusive.
@@ -471,9 +471,9 @@ pub fn App.draft_target(a: App) -> Option<Draft> {
 /// don't tell Shift-Enter apart) starts a new line; Ctrl-P saves and posts it at once in
 /// `ribbon pr`; Esc cancels.
 pub fn App.apply_draft_key(mut a: App, key: Key) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
-    let .Some(draft) = a.note_draft else { return }
+    let .Draft(draft) = a.open else { return }
     if key.cancels() {
-        a.note_draft = .None
+        a.open = .Nothing
         return
     }
     let enter = key.code == ui.tokens.KEY_ENTER
@@ -490,7 +490,7 @@ pub fn App.apply_draft_key(mut a: App, key: Key) needs { std.sys.Fs, std.sys.Env
     } else {
         edit_text(mut text, key, note_editor_columns(a.screen))
     }
-    a.note_draft = .Some(Draft { text: move text, ..draft.clone() })
+    a.open = .Draft(Draft { text: move text, ..draft.clone() })
 }
 
 /// The keys that move in the text, delete, or type.
@@ -522,6 +522,15 @@ priv fn edit_text(mut text: ribbon.textarea.TextArea, key: Key, columns: u64) {
     }
 }
 
+/// What a draft is called on screen.
+pub fn DraftKind.name(k: DraftKind) -> str {
+    match k {
+        .Note => "note",
+        .Question => "question",
+        .FollowUp(_) => "follow-up",
+    }
+}
+
 /// The draft as a new note from the person.
 pub fn Draft.note(d: Draft, move id: str, move summary: str, move kind: str) -> ribbon.notes.Note {
     ribbon.notes.Note {
@@ -542,27 +551,26 @@ pub fn Draft.note(d: Draft, move id: str, move summary: str, move kind: str) -> 
 /// Saves the note being typed, or adds it to its question's thread; with `post_now` posts it to
 /// the pull request too.
 priv fn App.save_draft(mut a: App, post_now: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
-    let .Some(draft) = std.mem.take(mut a.note_draft) else { return }
+    let .Draft(draft) = a.take_open() else { return }
     let text = draft.text.text().trim_view().to_owned()
-    let id = draft.follow_up ?? a.new_note_id()
-    let edit = if draft.follow_up.is_some() {
-        NotesEdit.FollowUp { id: id.clone(), text }
-    } else {
-        NotesEdit.Add(draft.note(id.clone(), text, if draft.question { "question" } else { "" }))
+    let id = if draft.kind is .FollowUp(asked) { asked.clone() } else { a.new_note_id() }
+    let edit: NotesEdit = match draft.kind {
+        .Note => .Add(draft.note(id.clone(), text, "")),
+        .Question => .Add(draft.note(id.clone(), text, "question")),
+        .FollowUp(_) => .FollowUp { id: id.clone(), text },
     }
     if !a.save_note(edit, id) {
         // Keep the text, so nothing typed is lost.
-        a.note_draft = .Some(move draft)
+        a.open = .Draft(move draft)
         return
     }
-    if draft.question {
-        let what = if draft.follow_up.is_some() { "follow-up" } else { "question" }
+    if draft.kind is .Note {
+        a.say("note saved in ${a.notes_file}")
+    } else {
         // An explain request's file opens again once Claude writes it.
         if a.picked_note is .Some(n) && a.notes[n].is_explain() { a.asked.insert(id.clone()) }
-        let no_pane = "$what saved: $NO_PANE, so ask Claude to answer it"
+        let no_pane = "${draft.kind.name()} saved: $NO_PANE, so ask Claude to answer it"
         a.hand_off(id, Notice { text: no_pane, failed: false })
-    } else {
-        a.say("note saved in ${a.notes_file}")
     }
     if post_now && a.picked_note is .Some(n) { a.post_now(n) }
 }
@@ -595,16 +603,16 @@ pub fn App.mark_posted(mut a: App, ids: [str]) needs { std.sys.Fs, std.sys.Env }
 
 /// A key in the note list.
 pub fn App.apply_note_list(mut a: App, key: Key) needs { std.sys.Fs, std.sys.Env } {
-    let .Some(selected) = a.note_list else { return }
+    let .Notes(selected) = a.open else { return }
     if list_move(key, selected, a.label_start, false) is .Some(row) {
-        a.note_list = .Some(row)
+        a.open = .Notes(row)
         return
     }
     match key.code {
-        _ if key.closes_list('A') => { a.note_list = .None }
+        _ if key.closes_list('A') => { a.open = .Nothing }
         ui.tokens.KEY_ENTER => {
             a.go_to_note(selected)
-            a.note_list = .None
+            a.open = .Nothing
         }
         'x' => a.delete_note(selected),
         'F' => a.decide(selected, "open", false),

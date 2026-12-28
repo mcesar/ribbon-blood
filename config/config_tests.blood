@@ -147,10 +147,8 @@ fn load_in(variable: str, home: str) -> ribbon.config.Loaded needs { std.sys.Fs 
 }
 
 test "loads the file under the home or config folder" {
-    provide { std.sys.Host } {
-        let dir = std.r#test.TempDir.with_prefix("ribbon-config")?
-        defer std.r#test.TempDir.close_quiet(move dir)
-        let home = dir.path()
+    provide { std.sys.MemFs } {
+        let home = "/home/ann"
         assert load_in("HOME", home)?.values.len() == 0
         std.sys.Fs.make_dir_all("$home/.config/ribbon")?
         std.sys.write_text("$home/.config/ribbon/config.toml", "context = 7\n")?

@@ -20,7 +20,7 @@ test "copies the selection and says how much" {
         assert selected(a) == "new 10-12"
         keys(mut a, "KK")
         assert selected(a) == "new 8-10"
-        assert a.help.is_none()
+        assert !(a.open is .Help { .. })
         keys(mut a, "y")
         assert copied()? == "8\n9\nten"
         assert notice(a) == "copied 3 lines (7 characters)"
@@ -51,9 +51,9 @@ test "the copy menu" {
         d.path = .Some("/repo/x/../src/code.ts")
         let a = test_app([move d])
         keys(mut a, "y")
-        assert a.copy_menu
+        assert a.open is .CopyMenu
         keys(mut a, "p")
-        assert !a.copy_menu && notice(a) == "copied path: src/code.ts" && copied()? == "src/code.ts"
+        assert !(a.open is .CopyMenu) && notice(a) == "copied path: src/code.ts" && copied()? == "src/code.ts"
         keys(mut a, "ya")
         assert notice(a) == "copied absolute path: /repo/src/code.ts"
         keys(mut a, "yf")
@@ -65,7 +65,7 @@ test "the copy menu" {
         assert notice(a) == "copied change (5 lines)" && copied()? == patch
         // Another key only closes the menu.
         assert keys(mut a, "yq").is_none()
-        assert !a.copy_menu && notice(a) == ""
+        assert !(a.open is .CopyMenu) && notice(a) == ""
     }
 }
 
@@ -118,9 +118,9 @@ fn picked_row(a: ribbon.ui.App) -> u64 { if a.selection is .Some(s) { s.anchor.r
 
 fn go(mut a: ribbon.ui.App, text: str) needs { Machine } {
     keys(mut a, ":$text")
-    assert a.goto_text == .Some(text.clone())
+    assert a.open is .Goto(typed) && typed == text.clone()
     press(mut a, terminal.KEY_ENTER)
-    assert a.goto_text.is_none()
+    assert !(a.open is .Goto(_))
 }
 
 test "goes to the lines typed after the colon" {
@@ -155,15 +155,15 @@ test "goes to the lines typed after the colon" {
         // Leaving without going.
         keys(mut a, ":12")
         press(mut a, terminal.KEY_BACKSPACE)
-        assert a.goto_text == .Some("1")
+        assert a.open is .Goto(typed) && typed == "1"
         press(mut a, terminal.KEY_BACKSPACE)
         press(mut a, terminal.KEY_BACKSPACE)
-        assert a.goto_text.is_none()
+        assert !(a.open is .Goto(_))
         keys(mut a, ":1")
         press(mut a, terminal.KEY_ESCAPE)
-        assert a.goto_text.is_none()
+        assert !(a.open is .Goto(_))
         keys(mut a, ":")
-        assert press_with(mut a, 'c', terminal.MOD_CTRL).is_none() && a.goto_text.is_none()
+        assert press_with(mut a, 'c', terminal.MOD_CTRL).is_none() && !(a.open is .Goto(_))
     }
 }
 

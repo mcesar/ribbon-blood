@@ -7,7 +7,7 @@ pub fn App.ask_to_post(mut a: App) {
         a.say("P reviews a pull request: open one with ribbon pr NUMBER")
         return
     }
-    a.review = .Some(ReviewDraft { verdict: .None, summary: "" })
+    a.open = .Review(ReviewDraft { verdict: .None, summary: "" })
 }
 
 /// The notes a review posts.
@@ -17,7 +17,7 @@ pub fn App.open_notes(a: App) -> Vec<ribbon.notes.Note> {
 
 /// A key while making a review: c/a/r pick the verdict, then the summary is typed.
 pub fn App.apply_review_key(mut a: App, key: Key) {
-    let .Some(review) = std.mem.take(mut a.review) else { return }
+    let .Review(review) = a.take_open() else { return }
     if key.cancels() {
         a.say("review canceled")
         return
@@ -32,7 +32,7 @@ pub fn App.apply_review_key(mut a: App, key: Key) {
         if picked is .None {
             a.say("review canceled")
         } else {
-            a.review = .Some(ReviewDraft { verdict: picked, ..review })
+            a.open = .Review(ReviewDraft { verdict: picked, ..review })
         }
         return
     }
@@ -41,7 +41,7 @@ pub fn App.apply_review_key(mut a: App, key: Key) {
         return
     }
     type_at_end(mut review.summary, key)
-    a.review = .Some(move review)
+    a.open = .Review(move review)
 }
 
 /// Posts notes as one review. The answer marks them "posted", so they are not posted again and are no

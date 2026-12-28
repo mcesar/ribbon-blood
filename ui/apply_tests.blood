@@ -1,5 +1,15 @@
 namespace ribbon.ui.key_tests
 
+/// The key list's first row and filter, when it is open.
+fn help_at(a: ribbon.ui.App) -> Option<(u64, str)> {
+    if a.open is .Help { first, filter } { .Some((first, filter.clone())) } else { .None }
+}
+
+/// The file list's selected row, its filter and the files it shows, when it is open.
+fn files_at(a: ribbon.ui.App) -> Option<(u64, str, Vec<u64>)> {
+    if a.open is .Files { selected, filter } { .Some((selected, filter.clone(), a.picker_files(filter))) } else { .None }
+}
+
 test "keys and the wheel scroll" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
         let settings = ribbon.ui.tests.test_settings()
@@ -26,7 +36,7 @@ test "keys and the wheel scroll" {
         press(mut a, terminal.KEY_PAGE_UP)
         assert a.position == 0
         press_with(mut a, 'f', terminal.MOD_CTRL)
-        assert a.position == page && a.picker.is_none()
+        assert a.position == page && !(a.open is .Files { .. })
         press_with(mut a, 'b', terminal.MOD_CTRL)
         assert a.position == 0
         keys(mut a, "dd")
@@ -179,7 +189,7 @@ test "Escape stops waiting for a job, even under a box" {
         keys(mut a, "K")
         assert press(mut a, terminal.KEY_ESCAPE).is_none()
         assert notice(a) == "stopped waiting: looking up Foo"
-        assert a.job.is_none() && a.help.is_some()
+        assert a.job.is_none() && a.open is .Help { .. }
         assert !a.finish_job(1)
     }
 }
@@ -193,7 +203,7 @@ test "a key from the config file acts as another" {
         ]
         let a = app_with([long_file("a.ts"), long_file("b.ts")], settings)
         keys(mut a, "K")
-        assert a.position == 1 && a.help.is_none()
+        assert a.position == 1 && !(a.open is .Help { .. })
         press_with(mut a, 'd', terminal.MOD_CTRL)
         assert a.position == a.stream.scroll.max_position(a.body_rows)
     }
@@ -227,35 +237,35 @@ test "the key list filters and scrolls" {
         press(mut a, terminal.KEY_DOWN)
         press_with(mut a, 'n', terminal.MOD_CTRL)
         press_with(mut a, 'j', terminal.MOD_CTRL)
-        assert a.help == .Some(3)
+        assert help_at(a) == .Some((3, ""))
         press(mut a, terminal.KEY_UP)
         press_with(mut a, 'p', terminal.MOD_CTRL)
         press_with(mut a, 'k', terminal.MOD_CTRL)
         press(mut a, terminal.KEY_UP)
-        assert a.help == .Some(0)
+        assert help_at(a) == .Some((0, ""))
         press(mut a, terminal.KEY_PAGE_DOWN)
-        assert a.help == .Some(std.num.min(height, last))
+        assert help_at(a) == .Some((std.num.min(height, last), ""))
         press(mut a, terminal.KEY_PAGE_UP)
-        assert a.help == .Some(0)
+        assert help_at(a) == .Some((0, ""))
         for _ in 0..200 { press(mut a, terminal.KEY_DOWN) }
-        assert a.help == .Some(last)
+        assert help_at(a) == .Some((last, ""))
         // Letters filter, also those that are keys in the diff.
         keys(mut a, "quit")
-        assert a.help_filter == "quit" && a.help == .Some(0)
+        assert help_at(a) == .Some((0, "quit"))
         press(mut a, terminal.KEY_BACKSPACE)
-        assert a.help_filter == "qui"
+        assert help_at(a) is .Some((_, filter)) && filter == "qui"
         press(mut a, terminal.KEY_ESCAPE)
-        assert a.help_filter == "" && a.help == .Some(0)
+        assert help_at(a) == .Some((0, ""))
         press(mut a, terminal.KEY_ESCAPE)
-        assert a.help.is_none()
+        assert !(a.open is .Help { .. })
         for close in [terminal.KEY_ENTER, terminal.KEY_F1] {
             press(mut a, terminal.KEY_F1)
-            assert a.help.is_some()
+            assert a.open is .Help { .. }
             press(mut a, close)
-            assert a.help.is_none()
+            assert !(a.open is .Help { .. })
         }
         keys(mut a, "K")
-        assert press_with(mut a, 'c', terminal.MOD_CTRL).is_none() && a.help.is_none()
+        assert press_with(mut a, 'c', terminal.MOD_CTRL).is_none() && !(a.open is .Help { .. })
     }
 }
 
@@ -263,42 +273,42 @@ test "the file list filters by words and goes to a file" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
         let a = test_app([long_file("src/a.ts"), long_file("lib/B.rs"), long_file("src/c.rs")])
         keys(mut a, "f")
-        assert a.picker == .Some(0) && a.picker_files() == [0, 1, 2]
+        assert files_at(a) is .Some((row, _, shown)) && row == 0 && shown == [0, 1, 2]
         press(mut a, terminal.KEY_DOWN)
         press_with(mut a, 'n', terminal.MOD_CTRL)
         press_with(mut a, 'j', terminal.MOD_CTRL)
-        assert a.picker == .Some(2)
+        assert files_at(a) is .Some((row, _, _)) && row == 2
         press(mut a, terminal.KEY_UP)
         press_with(mut a, 'p', terminal.MOD_CTRL)
         press_with(mut a, 'k', terminal.MOD_CTRL)
-        assert a.picker == .Some(0)
+        assert files_at(a) is .Some((row, _, _)) && row == 0
         press(mut a, terminal.KEY_END)
-        assert a.picker == .Some(2)
+        assert files_at(a) is .Some((row, _, _)) && row == 2
         press(mut a, terminal.KEY_HOME)
-        assert a.picker == .Some(0)
+        assert files_at(a) is .Some((row, _, _)) && row == 0
         press(mut a, terminal.KEY_DOWN)
         press(mut a, terminal.KEY_ENTER)
-        assert a.picker.is_none() && a.position == a.stream.header_position(1)
+        assert !(a.open is .Files { .. }) && a.position == a.stream.header_position(1)
         // Words match in any order and case. j and k are text here.
         press(mut a, terminal.KEY_TAB)
-        assert a.picker == .Some(1)
+        assert files_at(a) is .Some((row, _, _)) && row == 1
         keys(mut a, "RS b")
-        assert a.picker == .Some(0) && a.picker_files() == [1]
+        assert files_at(a) is .Some((row, _, shown)) && row == 0 && shown == [1]
         press(mut a, terminal.KEY_BACKSPACE)
-        assert a.picker_filter == "RS " && a.picker_files() == [1, 2]
+        assert files_at(a) is .Some((_, filter, shown)) && filter == "RS " && shown == [1, 2]
         keys(mut a, "jk")
-        assert a.picker_files().is_empty()
+        assert files_at(a) is .Some((_, _, shown)) && shown.is_empty()
         press(mut a, terminal.KEY_DOWN)
-        assert a.picker == .Some(0)
+        assert files_at(a) is .Some((row, _, _)) && row == 0
         press(mut a, terminal.KEY_ESCAPE)
-        assert a.picker == .Some(0) && a.picker_filter == ""
+        assert files_at(a) is .Some((row, filter, _)) && row == 0 && filter == ""
         press(mut a, terminal.KEY_ESCAPE)
-        assert a.picker.is_none()
+        assert !(a.open is .Files { .. })
         press(mut a, terminal.KEY_TAB)
         press(mut a, terminal.KEY_TAB)
-        assert a.picker.is_none()
+        assert !(a.open is .Files { .. })
         keys(mut a, "f")
-        assert press_with(mut a, 'c', terminal.MOD_CTRL).is_none() && a.picker.is_none()
+        assert press_with(mut a, 'c', terminal.MOD_CTRL).is_none() && !(a.open is .Files { .. })
         // The mouse stays out of the diff behind the list.
         keys(mut a, "f")
         let before = a.position
@@ -317,11 +327,11 @@ test "the keys for notes" {
         a.notes = [ribbon.notes.Note { path: "src/code.ts", first: 1, last: 1, summary: "one" }, ribbon.notes.Note { path: "src/code.ts", first: 2, last: 2, summary: "two" }]
         a.label_start = 2
         keys(mut a, "A")
-        assert a.note_list == .Some(0)
-        a.note_list = .None
+        assert (a.open is .Notes(row) && row == 0)
+        a.open = .Nothing
         a.picked_note = .Some(1)
         keys(mut a, "A")
-        assert a.note_list == .Some(1)
+        assert (a.open is .Notes(row) && row == 1)
     }
 }
 
@@ -329,9 +339,9 @@ test "a paste goes to the note being typed" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
         let a = test_app([code_file()])
         assert send(mut a, .Paste("lost")).is_none()
-        a.note_draft = .Some(ribbon.ui.Draft { path: "src/code.ts", old_side: false, first: 1, last: 1, anchor: "", text: ribbon.textarea.TextArea.new(), line_y: .None, question: false, follow_up: .None })
+        a.open = .Draft(ribbon.ui.Draft { path: "src/code.ts", old_side: false, first: 1, last: 1, anchor: "", text: ribbon.textarea.TextArea.new(), line_y: .None })
         send(mut a, .Paste("q\nkept"))
-        assert a.note_draft is .Some(d) && d.text.text() == "q\nkept"
+        assert a.open is .Draft(d) && d.text.text() == "q\nkept"
         // The mouse does nothing while a note is typed.
         click(mut a, 5, 5, 0)
         assert a.selection.is_none() && !a.dragging
@@ -342,16 +352,16 @@ test "the keys for notes, questions, reviews and the tour reach them" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
         let a = test_app([code_file()])
         keys(mut a, "va")
-        assert a.note_draft is .Some(note) && !note.question && note.first == 1
+        assert a.open is .Draft(note) && note.kind is .Note && note.first == 1
         // The lines stay selected under the note.
         assert a.is_visual()
         // The keys go to the note now.
         keys(mut a, "q")
-        assert a.note_draft is .Some(typed) && typed.text.text() == "q"
+        assert a.open is .Draft(typed) && typed.text.text() == "q"
         press(mut a, terminal.KEY_ESCAPE)
-        assert a.note_draft.is_none()
+        assert !(a.open is .Draft(_))
         keys(mut a, "?")
-        assert a.note_draft is .Some(asked) && asked.question
+        assert a.open is .Draft(asked) && asked.kind is .Question
         press(mut a, terminal.KEY_ESCAPE)
         for (key, expected) in [
             ("t", "no tour: ask Claude for one (it writes .ribbon/tour.json)"),

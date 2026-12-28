@@ -356,10 +356,8 @@ const REWRITTEN: str = r#"{
 "#
 
 test "adds and removes notes and keeps other fields" {
-    provide { std.sys.Host } {
-        let dir = std.test.TempDir.with_prefix("ribbon-notes")?
-        defer std.test.TempDir.close_quiet(move dir)
-        let path = ribbon.notes.notes_file(dir.path())
+    provide { std.sys.MemFs } {
+        let path = ribbon.notes.notes_file("/repo")
         ribbon.notes.add(path, sample("n1"))?
         // Claude marks it done and adds fields ribbon doesn't know, at each level.
         let text = std.sys.Fs.read_text(path)?
@@ -375,7 +373,7 @@ test "adds and removes notes and keeps other fields" {
         assert read.len() == 2
         assert read[0].status == "done" && read[0].reply == "Done."
         assert std.sys.Fs.read_text(path)? == REWRITTEN
-        assert std.sys.Fs.read_text(dir.join(".ribbon/.gitignore")?)? == "*\n"
+        assert std.sys.Fs.read_text("/repo/.ribbon/.gitignore")? == "*\n"
         ribbon.notes.remove(path, "n1")?
         let left = ribbon.notes.load(path, true)?
         assert left.len() == 1 && left[0].id == "n2"
@@ -384,7 +382,7 @@ test "adds and removes notes and keeps other fields" {
         assert !adds(path, "n3")
         assert std.sys.Fs.read_text(path)? == "{ broken"
         // The file and its .gitignore: no temporary file is left.
-        assert std.sys.Fs.list(dir.join(".ribbon")?)?.len() == 2
+        assert std.sys.Fs.list("/repo/.ribbon")?.len() == 2
     }
 }
 
@@ -402,10 +400,8 @@ test "places notes by their anchor text" {
 }
 
 test "explain requests keep their file only inside the explain folder" {
-    provide { std.sys.Host } {
-        let dir = std.test.TempDir.with_prefix("ribbon-notes")?
-        defer std.test.TempDir.close_quiet(move dir)
-        let path = ribbon.notes.notes_file(dir.path())
+    provide { std.sys.MemFs } {
+        let path = ribbon.notes.notes_file("/repo")
         ribbon.notes.add(path, ribbon.notes.Note {
             id: "n1", path: "a.go", first: 1, last: 2, summary: "Show a diagram of these lines.", author: "you", status: "open", kind: "explain",
             artifact: ribbon.notes.explain_file("n1", true), editable: true,
@@ -429,10 +425,8 @@ fn follows_up(path: str, id: str) -> bool needs { std.sys.Fs } {
 }
 
 test "follow-ups go in the thread and open the question again" {
-    provide { std.sys.Host } {
-        let dir = std.test.TempDir.with_prefix("ribbon-notes")?
-        defer std.test.TempDir.close_quiet(move dir)
-        let path = ribbon.notes.notes_file(dir.path())
+    provide { std.sys.MemFs } {
+        let path = ribbon.notes.notes_file("/repo")
         ribbon.notes.add(path, ribbon.notes.Note { id: "q1", path: "a.go", first: 3, last: 4, summary: "Why?", author: "you", status: "open", kind: "question" })?
         ribbon.notes.answer(path, "q1", "Because.")?
         assert ribbon.notes.load(path, true)?[0].state() == .Some("done")

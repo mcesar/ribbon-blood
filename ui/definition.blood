@@ -52,7 +52,7 @@ pub fn filter_key(mut filter: str, key: Key, selected: u64, count: u64, page: u6
 }
 
 /// The files the file list shows.
-pub fn App.picker_files(a: App) -> Vec<u64> { a.files_with_words(a.picker_filter, false) }
+pub fn App.picker_files(a: App, filter: str) -> Vec<u64> { a.files_with_words(filter, false) }
 
 /// A name to look up, and where it is.
 priv struct NameAt {
@@ -264,27 +264,26 @@ priv fn App.go_to_definition(mut a: App, in_diff: bool) needs { std.sys.Fs } {
 /// The rows that the key list and the file list can show.
 priv fn App.list_height(a: App) -> u64 { std.num.max(a.screen.height.saturating_sub(6), 1) }
 
-/// A key in the key list. `first` is the first row shown.
-pub fn App.apply_help_key(mut a: App, key: Key, first: u64) {
-    if key.code is ui.tokens.KEY_ENTER | ui.tokens.KEY_F1 {
-        a.help = .None
-        return
-    }
+/// A key in the key list.
+pub fn App.apply_help_key(mut a: App, key: Key) {
+    let .Help { first, filter } = a.take_open() else { return }
+    if key.code is ui.tokens.KEY_ENTER | ui.tokens.KEY_F1 { return }
     let height = a.list_height()
     // The last first row shows the end of the list at the bottom.
-    let last = ribbon.status.help_rows(a.help_filter).len().saturating_sub(height)
-    a.help = filter_key(mut a.help_filter, key, first, last + 1, height)
+    let last = ribbon.status.help_rows(filter).len().saturating_sub(height)
+    if filter_key(mut filter, key, first, last + 1, height) is .Some(row) { a.open = .Help { first: row, filter } }
 }
 
 /// A key in the file list.
-pub fn App.apply_picker(mut a: App, key: Key, selected: u64) {
-    let shown = a.picker_files()
-    if key.code == ui.tokens.KEY_ENTER && selected < shown.len() {
-        a.position = a.stream.header_position(shown[selected])
+pub fn App.apply_picker(mut a: App, key: Key) {
+    let .Files { selected, filter } = a.take_open() else { return }
+    let shown = a.picker_files(filter)
+    if key.code == ui.tokens.KEY_ENTER {
+        if selected < shown.len() { a.position = a.stream.header_position(shown[selected]) }
+        return
     }
-    a.picker = if key.code == ui.tokens.KEY_ENTER || key.is_tab() {
-        .None
-    } else {
-        filter_key(mut a.picker_filter, key, selected, shown.len(), a.list_height())
+    if key.is_tab() { return }
+    if filter_key(mut filter, key, selected, shown.len(), a.list_height()) is .Some(row) {
+        a.open = .Files { selected: row, filter }
     }
 }

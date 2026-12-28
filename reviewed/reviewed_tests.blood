@@ -150,10 +150,8 @@ test "marks survive by content" {
     assert a != ribbon.reviewed.hunk_hash("a.rs", ["x"], ["y2"])
     assert a != ribbon.reviewed.hunk_hash("b.rs", ["x"], ["y"])
     assert ribbon.reviewed.hunk_hash("a.rs", ["x", "y"], []) != a
-    provide { std.sys.Host } {
-        let dir = std.test.TempDir.with_prefix("ribbon-reviewed")?
-        defer std.test.TempDir.close_quiet(move dir)
-        let file = ribbon.reviewed.reviewed_file(ribbon.notes.notes_file(dir.path()))
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let file = ribbon.reviewed.reviewed_file(ribbon.notes.notes_file("/repo"))
         let first = ribbon.reviewed.Change { hash: a.clone(), path: "a.rs" }
         ribbon.reviewed.set(file, [first.clone(), ribbon.reviewed.Change { hash: "b", path: "b.rs" }], true)?
         let both = ribbon.reviewed.load(file)
