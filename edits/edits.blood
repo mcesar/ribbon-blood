@@ -1,4 +1,5 @@
-/// Finds the differences between two sequences with the Myers algorithm, and writes unified diffs.
+/// Finds the differences between two files with the official `diff` package, and between two short
+/// sequences, such as the words of a line, with the Myers algorithm.
 namespace ribbon.edits
 
 /// The indexes from `start` up to, not including, `end`.
@@ -24,12 +25,8 @@ priv fn Op.new(equal: bool, a0: u64, a1: u64, b0: u64, b1: u64) -> Op {
     Op { equal, old: Range { start: a0, end: a1 }, new: Range { start: b0, end: b1 } }
 }
 
-/// The most edits searched for in whole files: the trace grows with the square of the count.
-pub const MAX_EDITS: u64 = 4000
-
 /// Compares two sequences. When it needs `max_edits` edits or more, the part between the common
-/// start and end is one change. A limit on edits, unlike one on time, gives the same diff on
-/// every machine.
+/// start and end is one change: the trace grows with the square of the count.
 pub fn diff<T: std.Eq>(old: [T], new: [T], max_edits: u64) -> Vec<Op> {
     let prefix: u64 = 0
     while prefix < old.len() && prefix < new.len() && old[prefix] == new[prefix] {
@@ -140,14 +137,27 @@ pub fn ratio(ops: [Op], old_len: u64, new_len: u64) -> f32 {
     (2 * matches).to_f32() / (old_len + new_len).to_f32()
 }
 
-/// Splits text into lines that keep their "\n".
-pub fn lines(text: str) -> Vec<str> {
-    let out: Vec<str> = []
-    let start: u64 = 0
-    while start < text.len() {
-        let end = (text.find_from("\n", start) ?? text.len() - 1) + 1
-        out.push(text[start..end].clone())
-        start = end
+/// Compares two files by line, with the official `diff` package. No line may hold a "\n".
+pub fn diff_lines(old: [str], new: [str]) -> Vec<Op> {
+    let ops: Vec<Op> = []
+    for e in diff.diff_lines(terminated(old), terminated(new)) {
+        let equal = e.op is .Equal
+        let n = ops.len()
+        if n > 0 && ops[n - 1].equal == equal {
+            ops[n - 1].old.end = e.a_start + e.a_len
+            ops[n - 1].new.end = e.b_start + e.b_len
+        } else {
+            ops.push(Op.new(equal, e.a_start, e.a_start + e.a_len, e.b_start, e.b_start + e.b_len))
+        }
+    }
+    ops
+}
+
+priv fn terminated(lines: [str]) -> str {
+    let out = ""
+    for line in lines {
+        out.push(line)
+        out.push("\n")
     }
     out
 }
@@ -155,68 +165,5 @@ pub fn lines(text: str) -> Vec<str> {
 /// The unified diff of two texts, with `context` unchanged lines around each change. Empty when
 /// the texts are equal.
 pub fn unified(old: str, new: str, old_name: str, new_name: str, context: u64) -> str {
-    let a = lines(old)
-    let b = lines(new)
-    let out = ""
-    let groups = hunks(diff(a, b, MAX_EDITS), context)
-    if !groups.is_empty() { out.push("--- $old_name\n+++ $new_name\n") }
-    for hunk in groups {
-        let first = hunk[0]
-        let last = hunk[hunk.len() - 1]
-        out.push("@@ -${hunk_range(first.old.start, last.old.end)} +${hunk_range(first.new.start, last.new.end)} @@\n")
-        for op in hunk {
-            push_lines(mut out, if op.equal { " " } else { "-" }, a[op.old.start..op.old.end])
-            if !op.equal { push_lines(mut out, "+", b[op.new.start..op.new.end]) }
-        }
-    }
-    out
-}
-
-priv fn push_lines(mut out: str, mark: str, lines: [str]) {
-    for line in lines {
-        out.push(mark)
-        out.push(line)
-        if !line.ends_with("\n") { out.push("\n\\ No newline at end of file\n") }
-    }
-}
-
-/// "start,length" of a hunk header, 1-based. An empty range starts at the line before it, and a
-/// length of 1 is left out.
-priv fn hunk_range(start: u64, end: u64) -> str {
-    match end - start {
-        0 => "$start,0",
-        1 => "${start + 1}",
-        count => "${start + 1},$count",
-    }
-}
-
-priv fn equal_run(old: u64, new: u64, length: u64) -> Op {
-    Op.new(true, old, old + length, new, new + length)
-}
-
-/// Groups the changes with up to `n` equal items around each. Equal runs longer than `2n` split
-/// groups.
-priv fn hunks(ops: [Op], n: u64) -> Vec<Vec<Op>> {
-    let groups: Vec<Vec<Op>> = []
-    let group: Vec<Op> = []
-    for i in 0..ops.len() {
-        let op = ops[i]
-        let length = op.old.len()
-        let keep = std.num.min(length, n)
-        if !op.equal {
-            group.push(op)
-        } else if i == 0 {
-            group.push(equal_run(op.old.end - keep, op.new.end - keep, keep))
-        } else if i == ops.len() - 1 {
-            group.push(equal_run(op.old.start, op.new.start, keep))
-        } else if length > 2 * n {
-            group.push(equal_run(op.old.start, op.new.start, n))
-            groups.push(std.mem.take(mut group))
-            group.push(equal_run(op.old.end - n, op.new.end - n, n))
-        } else {
-            group.push(op)
-        }
-    }
-    if group.any({ op => !op.equal }) { groups.push(move group) }
-    groups
+    std.text.from_utf8_lossy(diff.format_unified(old, new, old_name, new_name, context))
 }

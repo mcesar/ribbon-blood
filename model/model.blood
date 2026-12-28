@@ -76,9 +76,9 @@ pub struct Keys {
 /// (whitespace or comments removed), and a change whose lines all have empty keys is quiet.
 pub fn from_lines(move old: Vec<str>, move new: Vec<str>, keys: Option<Keys>) -> Model {
     let ops = if keys is .Some(k) {
-        ribbon.edits.diff(k.old, k.new, ribbon.edits.MAX_EDITS)
+        ribbon.edits.diff_lines(k.old, k.new)
     } else {
-        ribbon.edits.diff(old, new, ribbon.edits.MAX_EDITS)
+        ribbon.edits.diff_lines(old, new)
     }
     let blocks: Vec<Block> = []
     let quiet: Vec<Block> = []
@@ -113,7 +113,7 @@ priv fn is_quiet(block: Block, keys: Option<Keys>) -> bool {
 pub fn near_changes(old: [str], new: [str], lookback: u64) -> (Vec<bool>, Vec<bool>) {
     let old_marks = Vec.filled<bool>(old.len(), false)
     let new_marks = Vec.filled<bool>(new.len(), false)
-    let ops = ribbon.edits.diff(old, new, ribbon.edits.MAX_EDITS)
+    let ops = ribbon.edits.diff_lines(old, new)
     for i in 0..ops.len() {
         let op = ops[i]
         if !op.equal {

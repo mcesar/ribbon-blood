@@ -2,28 +2,42 @@
 namespace ribbon.edits.tests
 
 /// A few short lines, so the two sides often share some.
-fn draw_lines(mut t: std.Tape) -> Vec<str> { t.vec(12) { mut t => ["a\n", "b\n", "c\n", "\n"][t.pick(4)].clone() } }
+fn draw_lines(mut t: std.Tape) -> Vec<str> { t.vec(12) { mut t => ["a", "b", "c", ""][t.pick(4)].clone() } }
+
+fn covers(ops: [ribbon.edits.Op], old: [str], new: [str]) -> bool {
+    let at_old: u64 = 0
+    let at_new: u64 = 0
+    let right = true
+    for op in ops {
+        right = right && op.old.start == at_old && op.new.start == at_new
+        right = right && (!op.equal || old[op.old.start..op.old.end].eq(new[op.new.start..op.new.end]))
+        at_old = op.old.end
+        at_new = op.new.end
+    }
+    right && at_old == old.len() && at_new == new.len()
+}
 
 test "the operations cover both sides in order, and equal runs are equal" {
     verify.property(seed: 1, trials: 500) { mut t =>
         let (old, new) = (draw_lines(mut t), draw_lines(mut t))
-        let at_old: u64 = 0
-        let at_new: u64 = 0
-        let right = true
-        for op in ribbon.edits.diff(old, new, ribbon.edits.MAX_EDITS) {
-            right = right && op.old.start == at_old && op.new.start == at_new
-            right = right && (!op.equal || old[op.old.start..op.old.end].eq(new[op.new.start..op.new.end]))
-            at_old = op.old.end
-            at_new = op.new.end
-        }
-        right && at_old == old.len() && at_new == new.len()
+        covers(ribbon.edits.diff(old, new, 100), old, new) && covers(ribbon.edits.diff_lines(old, new), old, new)
     }
+}
+
+/// The text as the patch reader gives it: always with a newline at the end.
+fn ended(text: str) -> str { if text.is_empty() || text.ends_with("\n") { text.clone() } else { "$text\n" } }
+
+/// Lines with or without a newline at the end.
+fn draw_text(mut t: std.Tape) -> str {
+    let text = std.text.join(draw_lines(mut t), "\n")
+    if t.pick(2) == 0 { text.push("\n") }
+    text
 }
 
 test "a unified diff with all the lines reads back as both texts" {
     verify.property(seed: 2, trials: 500) { mut t =>
-        let (old, new) = (std.text.join(draw_lines(mut t), ""), std.text.join(draw_lines(mut t), ""))
+        let (old, new) = (draw_text(mut t), draw_text(mut t))
         let files = ribbon.patch.parse(ribbon.edits.unified(old, new, "a/x", "b/x", 100))
-        if old == new { files.is_empty() } else { files.len() == 1 && files[0].sides() == (old, new) }
+        if old == new { files.is_empty() } else { files.len() == 1 && files[0].sides() == (ended(old), ended(new)) }
     }
 }
