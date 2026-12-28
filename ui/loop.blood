@@ -34,6 +34,8 @@ priv struct Viewer {
     graphics: Graphics
     /// `.None` when no ribbon image shows.
     image: Option<ImageKey>
+    /// The last commands sent for the image, so the same picture is not sent again.
+    image_commands: str = ""
     checked: u64
     spun: u64
     /// The age of the changes, as last drawn.
@@ -277,8 +279,12 @@ priv fn Viewer.place_image(mut v: Viewer, mut h: terminal.Host, area: Rect, view
             commands = ribbon.ribbons.kitty_place(canvas, area.x, area.y, view)
         }
     }
-    // The image moves the cursor: put it back where the frame left it.
-    let _ = h.write(std.bytes.of_str("\x1b7$commands\x1b8"))
+    // Notes, blame and coverage often change nothing in the picture on screen.
+    if v.image.is_none() || commands != v.image_commands {
+        // The image moves the cursor: put it back where the frame left it.
+        let _ = h.write(std.bytes.of_str("\x1b7$commands\x1b8"))
+    }
+    v.image_commands = move commands
     v.image = wanted
 }
 
