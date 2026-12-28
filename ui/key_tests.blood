@@ -45,16 +45,16 @@ fn click(mut a: ribbon.ui.App, x: u64, y: u64, mods: u8) needs { Machine } {
 }
 
 /// The screen row of a line (1-based), and the first column of its code.
-fn cell_of(a: ribbon.ui.App, file: u64, old_side: bool, line: u64) -> (u64, u64) {
-    let .Some(at) = a.line_row(file, old_side, line - 1) else {
+fn cell_of(a: ribbon.ui.App, file: u64, side: ribbon.model.Side, line: u64) -> (u64, u64) {
+    let .Some(at) = a.line_row(file, side, line - 1) else {
         assert false
         return (0, 0)
     }
-    let (x, _) = ribbon.ui.code_area(a.side_area(at.old_side), a.number_width, a.numbers_right(at.old_side))
-    let shown = a.shown_rows(at.old_side, a.side_top(at.old_side), a.body_rows)
+    let (x, _) = ribbon.ui.code_area(a.side_area(at.side), a.number_width, a.numbers_right(at.side))
+    let shown = a.shown_rows(at.side, a.side_top(at.side), a.body_rows)
     let y = shown.find_index({ row => row == at.row }) ?? 1000
     assert y < 1000
-    (x, a.side_area(at.old_side).y + y)
+    (x, a.side_area(at.side).y + y)
 }
 
 fn notice(a: ribbon.ui.App) -> str { if a.notice is .Some(n) { n.text.clone() } else { "" } }
@@ -65,9 +65,9 @@ fn failed(a: ribbon.ui.App) -> bool { if a.notice is .Some(n) { n.failed } else 
 fn selected(a: ribbon.ui.App) -> str {
     let .Some(s) = a.selection else { return "none" }
     let (start, end) = s.bounds()
-    let .Some(first) = a.line_of(s.old_side, start.row) else { return "no line" }
-    let .Some(last) = a.line_of(s.old_side, end.row) else { return "no line" }
-    "${if first.is_old { "old" } else { "new" }} ${first.line + 1}-${last.line + 1}"
+    let .Some(first) = a.line_of(s.side, start.row) else { return "no line" }
+    let .Some(last) = a.line_of(s.side, end.row) else { return "no line" }
+    "${if first.side is .Old { "old" } else { "new" }} ${first.line + 1}-${last.line + 1}"
 }
 
 /// What the app copied last, from the bytes for the terminal.

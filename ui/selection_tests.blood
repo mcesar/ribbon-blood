@@ -74,10 +74,10 @@ test "Y copies the change, or one side of it" {
         std.sys.Env.Test.set("SSH_TTY", "/dev/ttys001")
         let a = test_app([long_file("a.ts")])
         // The removed line 50 has no new lines: they would come after line 50 of the new file.
-        a.select_lines(0, true, 50, 50)?
+        a.select_lines(0, .Old, 50, 50)?
         keys(mut a, "Y")
         assert copied()? == "--- a/a.ts\n+++ b/a.ts\n@@ -50,1 +50,0 @@\n-50\n"
-        a.select_lines(0, false, 31, 31)?
+        a.select_lines(0, .New, 31, 31)?
         keys(mut a, "Y")
         assert copied()? == "--- a/a.ts\n+++ b/a.ts\n@@ -30,1 +30,2 @@\n-30\n+thirty\n+and more\n"
         keys(mut a, ">gnn")
@@ -108,7 +108,7 @@ test "e opens the line in the editor" {
         assert a.pending_edit.is_none()
         std.sys.write_text("/a.ts", "x")?
         a.files[0].diff.path = .Some("/a.ts")
-        a.select_lines(0, false, 31, 32)?
+        a.select_lines(0, .New, 31, 32)?
         keys(mut a, "e")
         assert a.pending_edit is .Some(p) && p.path == "/a.ts" && p.line == 30
     }
@@ -132,11 +132,11 @@ test "goes to the lines typed after the colon" {
         go(mut a, "o50")
         assert selected(a) == "old 50-50"
         go(mut a, "main.rs:31")
-        assert a.line_of(false, picked_row(a)) is .Some(l) && l.file == 1 && l.line == 30
+        assert a.line_of(.New, picked_row(a)) is .Some(l) && l.file == 1 && l.line == 30
         go(mut a, "WINDOW lib:10")
-        assert a.line_of(false, picked_row(a)) is .Some(m) && m.file == 2
+        assert a.line_of(.New, picked_row(a)) is .Some(m) && m.file == 2
         go(mut a, "./src/main.rs:31")
-        assert a.line_of(false, picked_row(a)) is .Some(n) && n.file == 1
+        assert a.line_of(.New, picked_row(a)) is .Some(n) && n.file == 1
         // More lines than any screen, across folds, on either side.
         go(mut a, "src/a.ts:o1-60")
         assert selected(a) == "old 1-60"
@@ -171,8 +171,8 @@ test "goes to the lines typed after the colon" {
 fn match_at(a: ribbon.ui.App) -> str {
     let .Some(s) = a.search else { return "none" }
     let .Some(m) = s.matches.get_cloned(s.current) else { return "no match" }
-    let .Some(l) = a.line_of(m.old_side, m.row) else { return "no line" }
-    "${if m.old_side { "old" } else { "new" }} ${l.line + 1} ${m.bytes.start}"
+    let .Some(l) = a.line_of(m.side, m.row) else { return "no line" }
+    "${if m.side is .Old { "old" } else { "new" }} ${l.line + 1} ${m.bytes.start}"
 }
 
 test "searches both sides in order" {
@@ -232,7 +232,7 @@ test "drags over text, and copies it" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
         std.sys.Env.Test.set("SSH_TTY", "/dev/ttys001")
         let a = test_app([code_file()])
-        let (x, y) = cell_of(a, 0, false, 1)
+        let (x, y) = cell_of(a, 0, .New, 1)
         mouse(mut a, .Press, x + 6, y, 0)
         assert a.dragging
         mouse(mut a, .Drag, x + 10, y, 0)
@@ -245,7 +245,7 @@ test "drags over text, and copies it" {
         mouse(mut a, .Release, x, y - 1, 0)
         assert copied()? == "src/code.ts\nconst"
         // A press outside both sides clears the selection.
-        mouse(mut a, .Press, a.side_area(true).right(), y, 0)
+        mouse(mut a, .Press, a.side_area(.Old).right(), y, 0)
         assert a.selection.is_none()
     }
 }
@@ -253,8 +253,8 @@ test "drags over text, and copies it" {
 test "clicks on line numbers pick lines" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
         let a = test_app([long_file("a.ts")])
-        let (_, y) = cell_of(a, 0, false, 8)
-        let x = a.side_area(false).x
+        let (_, y) = cell_of(a, 0, .New, 8)
+        let x = a.side_area(.New).x
         click(mut a, x, y, 0)
         assert selected(a) == "new 8-8" && a.is_visual()
         click(mut a, x, y + 2, terminal.MOD_SHIFT)
@@ -267,8 +267,8 @@ test "clicks on line numbers pick lines" {
         mouse(mut a, .Release, x, y, 0)
         assert selected(a) == "new 8-9"
         // The old side has its numbers beside the ribbons.
-        let (_, old_y) = cell_of(a, 0, true, 9)
-        click(mut a, a.side_area(true).right() - 1, old_y, 0)
+        let (_, old_y) = cell_of(a, 0, .Old, 9)
+        click(mut a, a.side_area(.Old).right() - 1, old_y, 0)
         assert selected(a) == "old 9-9"
     }
 }
@@ -276,10 +276,10 @@ test "clicks on line numbers pick lines" {
 test "dragging to the edge scrolls" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
         let a = test_app([long_file("a.ts"), long_file("b.ts")])
-        let x = a.side_area(false).x + 10
+        let x = a.side_area(.New).x + 10
         mouse(mut a, .Press, x, 5, 0)
-        mouse(mut a, .Drag, x, a.side_area(false).bottom() - 1, 0)
-        mouse(mut a, .Drag, x, a.side_area(false).bottom() - 1, 0)
+        mouse(mut a, .Drag, x, a.side_area(.New).bottom() - 1, 0)
+        mouse(mut a, .Drag, x, a.side_area(.New).bottom() - 1, 0)
         assert a.position == 2
         mouse(mut a, .Drag, x, 0, 0)
         assert a.position == 1
@@ -290,11 +290,11 @@ test "a click opens a fold or marks a word" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
         let a = test_app([long_file("a.ts")])
         assert a.stream.right[1] is .Fold { .. }
-        click(mut a, a.side_area(false).x + 5, 1, 0)
+        click(mut a, a.side_area(.New).x + 5, 1, 0)
         assert a.opened.len() == 1 && a.stream.right[1] is .Line { .. }
 
         let b = test_app([code_file()])
-        let (x, y) = cell_of(b, 0, false, 1)
+        let (x, y) = cell_of(b, 0, .New, 1)
         click(mut b, x + 7, y, 0)
         assert b.word is .Some(w) && w.word == "total" && w.old == 2 && w.new == 2
         assert b.selection.is_none()
@@ -313,7 +313,7 @@ test "columns count from the line start on wrapped lines" {
         settings.wrap = true
         let long = "ab".repeat(60)
         let a = app_with([ribbon.ui.tests.test_file("a.ts", "x\n", "$long needle\n")], settings)
-        let (x, y) = cell_of(a, 0, false, 1)
+        let (x, y) = cell_of(a, 0, .New, 1)
         let start = 121 - a.code_width
         click(mut a, x + start, y + 1, 0)
         assert a.word is .Some(w) && w.word == "needle"
@@ -330,13 +330,13 @@ test "columns count from the line start on wrapped lines" {
 // The app's namespace, for the private function.
 namespace ribbon.ui
 
-fn plain(first: u64, last: u64) -> Goto { Goto { path: .None, old_side: false, first, last } }
+fn plain(first: u64, last: u64) -> Goto { Goto { path: .None, side: .New, first, last } }
 
 test "reads what follows the colon" {
     assert parse_goto("42")? == plain(42, 42)
     assert parse_goto(" 40-52 ")? == plain(40, 52)
-    assert parse_goto("o7")? == Goto { path: .None, old_side: true, first: 7, last: 7 }
-    assert parse_goto("src/main.rs:3,5")? == Goto { path: .Some("src/main.rs"), old_side: false, first: 3, last: 5 }
-    assert parse_goto("main:o9")? == Goto { path: .Some("main"), old_side: true, first: 9, last: 9 }
+    assert parse_goto("o7")? == Goto { path: .None, side: .Old, first: 7, last: 7 }
+    assert parse_goto("src/main.rs:3,5")? == Goto { path: .Some("src/main.rs"), side: .New, first: 3, last: 5 }
+    assert parse_goto("main:o9")? == Goto { path: .Some("main"), side: .Old, first: 9, last: 9 }
     for text in ["9-3", "0", "main.rs", "", "3-", "-3"] { assert (try parse_goto(text)).is_err() }
 }

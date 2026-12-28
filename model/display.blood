@@ -292,9 +292,9 @@ pub fn ScrollMap.tops(s: ScrollMap, position: u64) -> (u64, u64) {
 }
 
 /// The scroll position that puts a row of one side at the top, or about there inside a change.
-pub fn ScrollMap.position_of_row(s: ScrollMap, row: u64, old_side: bool) -> u64 {
+pub fn ScrollMap.position_of_row(s: ScrollMap, row: u64, side: ribbon.model.Side) -> u64 {
     for seg in s.segments {
-        let (first, count) = if old_side { (seg.a0, seg.la) } else { (seg.b0, seg.lb) }
+        let (first, count) = if side is .Old { (seg.a0, seg.la) } else { (seg.b0, seg.lb) }
         if row >= first && row < first + count {
             // Rounded up, so `tops` at this position gives back this row.
             return seg.start + ((row - first) * seg.len + count - 1) / count

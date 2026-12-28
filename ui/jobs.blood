@@ -6,7 +6,7 @@ namespace ribbon.ui
 pub enum Task {
     /// Syntax colors for one side of a file. `load` is the load it was asked for: a reload makes
     /// older ones useless.
-    Highlight { load: u64, file: u64, old_side: bool, name: str, lines: Vec<str> }
+    Highlight { load: u64, file: u64, side: ribbon.model.Side, name: str, lines: Vec<str> }
     /// Who wrote these lines of the old version of a file.
     Blame { load: u64, name: str, text: str, revision: str, ranges: Vec<ribbon.edits.Range> }
     /// Where a name is defined. The person waits for it (see `Job`).
@@ -30,7 +30,7 @@ pub enum Task {
 }
 
 pub enum Answer {
-    Highlight { load: u64, file: u64, old_side: bool, tokens: Vec<Vec<ribbon.highlight.Token>> }
+    Highlight { load: u64, file: u64, side: ribbon.model.Side, tokens: Vec<Vec<ribbon.highlight.Token>> }
     Blame { load: u64, name: str, blame: ribbon.history.Blame }
     LookUp { job: u64, look_up: LookUp, found: Result<Vec<ribbon.define.Definition>, str>, tokens: Vec<Vec<ribbon.highlight.Token>> }
     Age { key: AgeKey, commit: Option<ribbon.history.Commit> }
@@ -68,7 +68,7 @@ pub struct LookUp {
     pub revision: Option<str>
     /// The file the name was in: its own definitions come first.
     pub near: str
-    pub old_side: bool
+    pub side: ribbon.model.Side
     /// The name was clicked in the definition box, which is kept for Backspace.
     pub nested: bool
     /// Every file of the diff.

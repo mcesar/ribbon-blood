@@ -89,9 +89,8 @@ priv fn draw_note_list(mut buf: Buffer, a: App, area: Rect, selected: u64) {
 priv fn App.place_text(a: App, p: ribbon.repeats.Place) -> str {
     let diff = a.files[p.file].diff_view()
     let b = diff.model.blocks[p.block]
-    let old_side = b.b1 == b.b0
-    let line = if old_side { b.a0 } else { b.b0 }
-    let text = diff.lines(old_side)[line].trim_view()
+    let (side, line): (ribbon.model.Side, u64) = if b.b1 == b.b0 { (.Old, b.a0) } else { (.New, b.b0) }
+    let text = diff.lines(side)[line].trim_view()
     " ${pad_right("${diff.new_name}:${line + 1}", 40)} $text"
 }
 
@@ -125,8 +124,8 @@ priv fn draw_history_list(mut buf: Buffer, a: App, area: Rect, list: HistoryList
 priv fn draw_picker(mut buf: Buffer, a: App, area: Rect, selected: u64, filter: str) {
     let theme = a.theme
     let muted = Style {}.with_fg(theme.muted())
-    let green = Style {}.with_fg(theme.change_color(false))
-    let red = Style {}.with_fg(theme.change_color(true))
+    let green = Style {}.with_fg(theme.change_color(.New))
+    let red = Style {}.with_fg(theme.change_color(.Old))
     let count = a.files.len()
     let width = centered_box(area, LIST_WIDTH, 0, 0).width
     let shown = a.picker_files(filter)
@@ -181,12 +180,12 @@ priv fn draw_definition(mut buf: Buffer, a: App, area: Rect, view: DefinitionVie
         styled("   (${view.source})", muted),
     ], place.width)
 
-    let changed = a.definition_in_diff(view.old_side, d)
+    let changed = a.definition_in_diff(view.side, d)
     let in_diff = changed.is_some()
     let lines = changed ?? []
     let info: Vec<Span> = []
     if !lines.is_empty() {
-        info.push(styled(" changed in this diff", bold.with_fg(theme.change_color(view.old_side))))
+        info.push(styled(" changed in this diff", bold.with_fg(theme.change_color(view.side))))
     } else if in_diff {
         info.push(styled(" in this diff, not changed", frame))
     }
@@ -205,7 +204,7 @@ priv fn draw_definition(mut buf: Buffer, a: App, area: Rect, view: DefinitionVie
         let i = view.scroll + row
         if i >= view.tokens.len() { break }
         let number = d.first + i
-        let style = if lines.contains(i) { bold.with_fg(theme.change_color(view.old_side)) } else if number == d.line { bold } else { muted }
+        let style = if lines.contains(i) { bold.with_fg(theme.change_color(view.side)) } else if number == d.line { bold } else { muted }
         let spans: Vec<Span> = [styled(" ${pad_left("$number", number_width)}  ", style)]
         spans.append_move(styled_tokens(view.tokens[i], [], frame, .None, theme))
         buf.put_line(place.x, place.y + DEFINITION_HEADER + row, spans, place.width)
@@ -228,7 +227,7 @@ priv fn draw_help(mut buf: Buffer, a: App, area: Rect, first: u64, filter: str) 
     for k in keys {
         if k is .Key { key, .. } { key_width = std.num.max(key_width, key.str_width()) }
     }
-    let title_style = Style {}.with_fg(a.theme.change_color(false)).with(BOLD)
+    let title_style = Style {}.with_fg(a.theme.change_color(.New)).with(BOLD)
     let rows: Vec<Vec<Span>> = [
         match k {
             .Title(text) => [styled(" $text", title_style)],
@@ -248,12 +247,12 @@ priv fn draw_note_editor(mut buf: Buffer, a: App, area: Rect, draft: Draft) {
     let muted = frame.with_fg(a.theme.muted())
     buf.clear(place, frame)
     let lines = if draft.first == draft.last { "${draft.first}" } else { "${draft.first}–${draft.last}" }
-    let side = if draft.old_side { " (old side)" } else { "" }
+    let version = if draft.side is .Old { " (old side)" } else { "" }
     let post = if a.pull_request.is_some() { " · Ctrl-P post now" } else { "" }
     let what = draft.kind.name()
     draw_border(mut buf, place, frame.with_fg(YELLOW))
     let inside = place.width.saturating_sub(2)
-    buf.put(place.x + 1, place.y, " $what on ${draft.path}:$lines$side ", inside, frame.with(BOLD))
+    buf.put(place.x + 1, place.y, " $what on ${draft.path}:$lines$version ", inside, frame.with(BOLD))
     buf.put(place.x + 1, place.bottom() - 1, " Enter save · Shift-Enter new line$post · Esc cancel ", inside, muted)
     let cursor = draft.text.cursor_place(columns)
     let visible = place.height.saturating_sub(2)

@@ -4,7 +4,7 @@ namespace ribbon.notes
 /// A note's lines as "12" or "12-14", with " (old side)" for the old version.
 pub fn lines(note: Note) -> str {
     let out = if note.first == note.last { "${note.first}" } else { "${note.first}-${note.last}" }
-    if note.old_side { out.push(" (old side)") }
+    if note.side is .Old { out.push(" (old side)") }
     out
 }
 

@@ -43,7 +43,7 @@ test "slices by columns with tabs and wide characters" {
 
 test "selection columns cover whole middle rows" {
     let s = ribbon.select.Selection {
-        old_side: true,
+        side: .Old,
         anchor: ribbon.select.Cell { row: 7, column: 4 },
         head: ribbon.select.Cell { row: 5, column: 2 },
     }

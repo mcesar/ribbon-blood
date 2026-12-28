@@ -231,8 +231,10 @@ pub fn review(notes: [ribbon.notes.Note], lines: Map<str, Sides>) -> (Vec<Review
 /// the last one shown.
 priv fn comment_on(note: ribbon.notes.Note, lines: Map<str, Sides>) -> Option<ReviewComment> {
     let .Some(sides) = lines.get_view(note.path) else { return .None }
-    let side = if note.old_side { "LEFT" } else { "RIGHT" }
-    let candidates: view Vec<u64> = if note.old_side { sides.old } else { sides.new }
+    let (side, candidates): (str, view Vec<u64>) = match note.side {
+        .Old => ("LEFT", sides.old),
+        .New => ("RIGHT", sides.new),
+    }
     let shown = [n for n in candidates if n >= note.first && n <= note.last]
     if shown.is_empty() { return .None }
     let comment = ReviewComment {

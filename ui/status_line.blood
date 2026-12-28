@@ -65,8 +65,8 @@ priv fn App.status_pieces(a: App, file: u64, style: Style) -> Vec<ribbon.status.
     let theme = a.theme
     let strong = style.with_fg(theme.base().fg ?? .Default).with(BOLD)
     let orange = style.with_fg(ORANGE)
-    let green = style.with_fg(theme.change_color(false))
-    let red = style.with_fg(theme.change_color(true))
+    let green = style.with_fg(theme.change_color(.New))
+    let red = style.with_fg(theme.change_color(.Old))
     let out: Vec<ribbon.status.Piece<Style>> = []
 
     // Where you are.

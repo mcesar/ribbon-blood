@@ -48,13 +48,13 @@ pub fn App.next_uncovered(mut a: App) {
         if a.coverage_error is .Some(text) { return a.fail(text.clone()) }
         return a.say("every changed line ran in the tests")
     }
-    let here = a.selection.and_then { move s => a.new_line_near(s.old_side, s.bounds().1.row) }
+    let here = a.selection.and_then { move s => a.new_line_near(s.side, s.bounds().1.row) }
     let next = here.and_then { move at => places.find_index { p => p > at } }
     let (file, first) = places[next ?? 0]
     // A run of uncovered lines is selected together.
     let last = first
     while last + 1 < a.files[file].new_uncovered.len() && a.files[file].new_uncovered[last + 1] { last += 1 }
-    a.select_lines(file, false, first + 1, last + 1) catch {
+    a.select_lines(file, .New, first + 1, last + 1) catch {
         Refused { message } => return a.fail(message)
     }
     let stale = if a.coverage_stale { "  (the coverage file is older than the changes)" } else { "" }
@@ -149,7 +149,7 @@ pub fn App.blocks_in_selection(a: App) -> Vec<(u64, u64)> {
     let found: Vec<(u64, u64)> = []
     for l in a.selected_lines() {
         let block = a.files[l.file].diff.model.blocks.find_index { b =>
-            let span = block_span(b, l.is_old)
+            let span = block_span(b, l.side)
             span.start <= l.line && l.line < span.end
         }
         if block is .Some(b) && !found.contains((l.file, b)) { found.push((l.file, b)) }
@@ -243,11 +243,11 @@ pub fn App.apply_repeat_list(mut a: App, key: Key) {
 @derive(Copy)
 priv struct MoveEnd {
     index: u64
-    old_end: bool
+    end: ribbon.model.Side
 }
 
 priv fn App.moved_at(a: App, l: LineRef) -> Option<MoveEnd> {
-    .Some(MoveEnd { index: a.files[l.file].side(l.is_old).moved[l.line]?, old_end: l.is_old })
+    .Some(MoveEnd { index: a.files[l.file].side(l.side).moved[l.line]?, end: l.side })
 }
 
 /// The moved block at the selection, or else the topmost one on screen, on either side.
@@ -255,11 +255,11 @@ priv fn App.move_here(a: App) -> Option<MoveEnd> {
     for l in a.selected_lines() {
         if a.moved_at(l) is .Some(end) { return .Some(end) }
     }
-    let sides: Vec<bool> = if a.panes is .Both { [true, false] } else { [a.panes is .Old] }
-    let shown = [(old_side, a.rows_on_screen(old_side)) for old_side in sides]
+    let sides: Vec<ribbon.model.Side> = if a.panes is .Both { [.Old, .New] } else { [a.main_side()] }
+    let shown = [(side, a.rows_on_screen(side)) for side in sides]
     for y in 0..a.body_rows {
-        for (old_side, rows) in shown {
-            if y < rows.len() && a.line_of(old_side, rows[y]) is .Some(l) && a.moved_at(l) is .Some(end) {
+        for (side, rows) in shown {
+            if y < rows.len() && a.line_of(side, rows[y]) is .Some(l) && a.moved_at(l) is .Some(end) {
                 return .Some(end)
             }
         }
@@ -279,8 +279,11 @@ pub fn App.jump_to_other_end(mut a: App) {
     let m = a.moves[here.index]
     let from = "${a.files[m.old_file].diff.old_name}:${m.old.start + 1}–${m.old.end}"
     let to = "${a.files[m.new_file].diff.new_name}:${m.new.start + 1}–${m.new.end}"
-    let (file, lines) = if here.old_end { (m.new_file, m.new) } else { (m.old_file, m.old) }
-    a.select_lines(file, !here.old_end, lines.start + 1, lines.end) catch {
+    let (file, side, lines): (u64, ribbon.model.Side, ribbon.edits.Range) = match here.end {
+        .Old => (m.new_file, .New, m.new),
+        .New => (m.old_file, .Old, m.old),
+    }
+    a.select_lines(file, side, lines.start + 1, lines.end) catch {
         Refused { message } => return a.fail(message)
     }
     a.say("moved from $from to $to  (m: back)")

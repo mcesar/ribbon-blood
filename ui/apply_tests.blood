@@ -168,7 +168,7 @@ test "q, Q, Ctrl-c and Escape leave" {
         assert keys(mut a, "Q") is .Some(.QuitAll)
         assert press_with(mut a, 'c', terminal.MOD_CTRL) is .Some(.QuitAll)
         // Escape clears the search, the word, then the selection, and quits when nothing is left.
-        let (x, y) = cell_of(a, 0, false, 1)
+        let (x, y) = cell_of(a, 0, .New, 1)
         click(mut a, x + 7, y, 0)
         assert a.word.is_some()
         keys(mut a, "v/keep")
@@ -339,7 +339,7 @@ test "a paste goes to the note being typed" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
         let a = test_app([code_file()])
         assert send(mut a, .Paste("lost")).is_none()
-        a.open = .Draft(ribbon.ui.Draft { path: "src/code.ts", old_side: false, first: 1, last: 1, anchor: "", text: ribbon.textarea.TextArea.new(), line_y: .None })
+        a.open = .Draft(ribbon.ui.Draft { path: "src/code.ts", side: .New, first: 1, last: 1, anchor: "", text: ribbon.textarea.TextArea.new(), line_y: .None })
         send(mut a, .Paste("q\nkept"))
         assert a.open is .Draft(d) && d.text.text() == "q\nkept"
         // The mouse does nothing while a note is typed.

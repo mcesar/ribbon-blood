@@ -62,6 +62,10 @@ pub fn split_lines(text: str) -> Vec<str> {
     out
 }
 
+/// One of the two versions a diff compares.
+@derive(Copy, Eq)
+pub enum Side { Old, New }
+
 /// The comparison keys of the old and new lines.
 pub struct Keys {
     pub old: Vec<str>

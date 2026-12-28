@@ -86,7 +86,7 @@ priv fn same_stops(x: ribbon.tour.Tour, y: ribbon.tour.Tour) -> bool {
     for i in 0..x.stops.len() {
         let a = x.stops[i]
         let b = y.stops[i]
-        if a.path != b.path || a.old_side != b.old_side || a.text != b.text { return false }
+        if a.path != b.path || a.side != b.side || a.text != b.text { return false }
     }
     true
 }
@@ -99,7 +99,7 @@ priv fn App.current_stop(a: App) -> Option<(ribbon.tour.Stop, u64, u64)> {
 }
 
 /// `t` and `T`: the next or previous stop of the tour, its lines and its text framed in yellow.
-pub fn App.step_tour(mut a: App, forward: bool) {
+pub fn App.step_tour(mut a: App, direction: Direction) {
     let .Some(tour) = a.tour.clone() else {
         a.say("no tour: ask Claude for one (it writes .ribbon/tour.json)")
         return
@@ -107,10 +107,10 @@ pub fn App.step_tour(mut a: App, forward: bool) {
     let count = tour.stops.len()
     let index = match a.tour_stop {
         .None => 0,
-        .Some(i) => if forward { i + 1 } else { i.wrapping_sub(1) },
+        .Some(i) => if direction is .Next { i + 1 } else { i.wrapping_sub(1) },
     }
     if index >= count {
-        a.say(if forward { "the tour is over (T goes back)" } else { "this is the first stop" })
+        a.say(if direction is .Next { "the tour is over (T goes back)" } else { "this is the first stop" })
         return
     }
     let stop = tour.stops[index].clone()
@@ -119,7 +119,7 @@ pub fn App.step_tour(mut a: App, forward: bool) {
     a.rebuild_rows()
     try {
         let (file, last) = a.stop_lines(stop, index)?
-        a.show_lines(file, stop.old_side, stop.first, last)?
+        a.show_lines(file, stop.side, stop.first, last)?
         let title = if tour.title is .Some(t) { "$t: " } else { "" }
         a.say("${title}stop ${index + 1}/$count  (t next, T back)")
     } catch {
@@ -129,8 +129,8 @@ pub fn App.step_tour(mut a: App, forward: bool) {
 
 /// The file of a stop and its last line, inside the file.
 priv fn App.stop_lines(a: App, stop: ribbon.tour.Stop, index: u64) -> (u64, u64) fails { Refused } {
-    let file = a.file_named(stop.path, stop.old_side)?
-    let last = std.num.min(stop.last, a.files[file].diff.lines(stop.old_side).len())
+    let file = a.file_named(stop.path, stop.side)?
+    let last = std.num.min(stop.last, a.files[file].diff.lines(stop.side).len())
     if stop.first > last {
         fail Refused { message: "stop ${index + 1} is past the end of ${stop.path}" }
     }
@@ -147,7 +147,7 @@ pub fn App.add_labels(mut a: App) {
         if stop.first > 1 {
             labels.push(ribbon.notes.Note {
                 path: stop.path.clone(),
-                old_side: stop.old_side,
+                side: stop.side,
                 first: stop.first - 1,
                 last: stop.first - 1,
                 summary: "",
@@ -156,7 +156,7 @@ pub fn App.add_labels(mut a: App) {
         }
         labels.push(ribbon.notes.Note {
             path: stop.path.clone(),
-            old_side: stop.old_side,
+            side: stop.side,
             first: stop.first,
             last: stop.last,
             summary: if stop.text.is_empty() { "(no text)" } else { stop.text.clone() },
@@ -212,10 +212,9 @@ priv fn label_note(
     move author: str,
     move summary: str,
 ) -> ribbon.notes.Note {
-    let old_side = b.b1 <= b.b0
-    let line = if old_side { b.a1 } else { b.b1 }
-    let path = d.name(old_side).to_owned()
-    ribbon.notes.Note { path, old_side, first: line, last: line, summary, author }
+    let (side, line): (ribbon.model.Side, u64) = if b.b1 <= b.b0 { (.Old, b.a1) } else { (.New, b.b1) }
+    let path = d.name(side).to_owned()
+    ribbon.notes.Note { path, side, first: line, last: line, summary, author }
 }
 
 /// Reads the notes again when a notes file changed. Returns true when it did.
@@ -231,16 +230,16 @@ pub fn App.go_to_note(mut a: App, note: u64) {
         a.say("${a.notes[note].path} is not in this diff")
         return
     }
-    let hidden = if at.old_side { a.panes is .New } else { a.panes is .Old }
+    let hidden = a.hides(at.side)
     if hidden { a.panes = .Both }
     a.picked_note = .Some(note)
-    let position = a.stream.scroll.position_of_row(at.row, at.old_side)
+    let position = a.stream.scroll.position_of_row(at.row, at.side)
     a.position = position.saturating_sub(a.scroll_off + 1)
 }
 
 /// A note's scroll position, when its file is in the diff.
 priv fn App.note_position(a: App, note: u64) -> Option<u64> {
-    a.note_row(note).map { move at => a.stream.scroll.position_of_row(at.row, at.old_side) }
+    a.note_row(note).map { move at => a.stream.scroll.position_of_row(at.row, at.side) }
 }
 
 /// The scroll position and the index of each shown note from the notes files, in the order of the
@@ -255,7 +254,7 @@ priv fn App.note_places(a: App, undecided: bool) -> Vec<(u64, u64)> {
 }
 
 /// `}` and `{`: the next or previous note in the stream.
-pub fn App.step_note(mut a: App, forward: bool) {
+pub fn App.step_note(mut a: App, direction: Direction) {
     let order = a.note_places(false)
     if order.is_empty() {
         a.say("no notes (a adds one)")
@@ -263,10 +262,10 @@ pub fn App.step_note(mut a: App, forward: bool) {
     }
     let picked = a.picked_on_screen().and_then { move n => order.find_index { p => p.1 == n } }
     let positions = [position for (position, _) in order]
-    if beside(positions, picked, a.position, forward) is .Some(i) {
+    if beside(positions, picked, a.position, direction) is .Some(i) {
         a.go_to_note(order[i].1)
     } else {
-        a.say(if forward { "no more notes below" } else { "no more notes above" })
+        a.say(if direction is .Next { "no more notes below" } else { "no more notes above" })
     }
 }
 
@@ -354,7 +353,7 @@ pub fn App.next_finding(mut a: App) {
     }
     let here = a.picked_on_screen().and_then({ move picked => a.note_position(picked) }) ?? a.position
     let positions = [position for (position, _) in order]
-    a.go_to_note(order[beside(positions, .None, here, true) ?? 0].1)
+    a.go_to_note(order[beside(positions, .None, here, .Next) ?? 0].1)
     a.say("finding:  F fix (Claude does it)  D dismiss")
 }
 
@@ -372,7 +371,7 @@ pub fn App.start_draft(mut a: App, question: bool) {
         if n.is_ask() && n.editable && !n.id.is_empty() && (!n.reply.is_empty() || !n.thread.is_empty()) {
             a.open = .Draft(Draft {
                 path: n.path.clone(),
-                old_side: n.old_side,
+                side: n.side,
                 first: n.first,
                 last: n.last,
                 text: ribbon.textarea.TextArea.new(),
@@ -392,7 +391,7 @@ pub fn App.start_draft(mut a: App, question: bool) {
 @derive(Copy)
 priv struct LineSpan {
     file: u64
-    old_side: bool
+    side: ribbon.model.Side
     first: u64
     last: u64
 }
@@ -403,43 +402,43 @@ priv fn App.selected_span(a: App) -> Option<LineSpan> {
     let lines = a.selected_lines()
     let last = lines.get_cloned(lines.len().saturating_sub(1))?
     // The first line of the same file and version; at the latest the last line itself.
-    let first = lines.find { l => l.is_old == last.is_old && l.file == last.file }?
-    .Some(LineSpan { file: last.file, old_side: last.is_old, first: first.line, last: last.line })
+    let first = lines.find { l => l.side == last.side && l.file == last.file }?
+    .Some(LineSpan { file: last.file, side: last.side, first: first.line, last: last.line })
 }
 
 /// The lines of the note picked with `}` and `{`, when it is on screen and its file is in the diff.
 priv fn App.picked_note_span(a: App) -> Option<LineSpan> {
     let n = a.notes[a.picked_on_screen()?]
-    let file = (try a.file_named(n.path, n.old_side)).ok()?
+    let file = (try a.file_named(n.path, n.side)).ok()?
     let (first, last) = (n.first.saturating_sub(1), n.last.saturating_sub(1))
-    .Some(LineSpan { file, old_side: n.old_side, first, last })
+    .Some(LineSpan { file, side: n.side, first, last })
 }
 
 /// The lines of the tour stop on screen, so `a`, `?` and `E` act on it with nothing selected.
 priv fn App.tour_span(a: App) -> Option<LineSpan> {
     let (stop, _, _) = a.current_stop()?
-    let file = (try a.file_named(stop.path, stop.old_side)).ok()?
-    let old_side = stop.old_side && !a.browse
-    let end = std.num.min(stop.last, a.files[file].diff.lines(old_side).len())
+    let file = (try a.file_named(stop.path, stop.side)).ok()?
+    let side = a.side_in_browse(stop.side)
+    let end = std.num.min(stop.last, a.files[file].diff.lines(side).len())
     if stop.first > end { return .None }
-    let from = a.line_row(file, old_side, stop.first - 1)?
-    let to = a.line_row(file, old_side, end - 1)?
+    let from = a.line_row(file, side, stop.first - 1)?
+    let to = a.line_row(file, side, end - 1)?
     // Any of its lines on screen: a long stop is taller than the screen.
-    let on_screen = a.rows_on_screen(from.old_side).any { row => from.row <= row && row <= to.row }
+    let on_screen = a.rows_on_screen(from.side).any { row => from.row <= row && row <= to.row }
     if !on_screen { return .None }
-    .Some(LineSpan { file, old_side, first: stop.first - 1, last: end - 1 })
+    .Some(LineSpan { file, side, first: stop.first - 1, last: end - 1 })
 }
 
 /// Whether a line (zero-based) is one of the lines of the tour stop on screen.
-pub fn App.in_tour_stop(a: App, path: str, old_side: bool, line: u64) -> bool {
+pub fn App.in_tour_stop(a: App, path: str, side: ribbon.model.Side, line: u64) -> bool {
     let .Some((stop, _, _)) = a.current_stop() else { return false }
-    stop.path == path && (stop.old_side && !a.browse) == old_side && stop.first <= line + 1 && line + 1 <= stop.last
+    stop.path == path && a.side_in_browse(stop.side) == side && stop.first <= line + 1 && line + 1 <= stop.last
 }
 
 /// The line `e` would open.
 priv fn App.focus_span(a: App) -> Option<LineSpan> {
     let (file, line) = a.focus()?
-    .Some(LineSpan { file, old_side: false, first: line, last: line })
+    .Some(LineSpan { file, side: .New, first: line, last: line })
 }
 
 /// Where a note goes: the selected lines; else the lines of the note picked with } / { (saving a note
@@ -450,15 +449,15 @@ pub fn App.draft_target(a: App) -> Option<Draft> {
     } else {
         a.picked_note_span() ?? (a.tour_span() ?? a.focus_span()?)
     }
-    let lines = a.files[s.file].diff.lines(s.old_side)
+    let lines = a.files[s.file].diff.lines(s.side)
     if s.last >= lines.len() { return .None }
     // The screen row of the last line, so the editor does not cover it.
-    let line_y = a.line_row(s.file, s.old_side, s.last).and_then { move at =>
-        a.rows_on_screen(at.old_side).find_index { row => row == at.row }
+    let line_y = a.line_row(s.file, s.side, s.last).and_then { move at =>
+        a.rows_on_screen(at.side).find_index { row => row == at.row }
     }
     .Some(Draft {
-        path: a.files[s.file].diff.name(s.old_side).to_owned(),
-        old_side: s.old_side,
+        path: a.files[s.file].diff.name(s.side).to_owned(),
+        side: s.side,
         first: s.first + 1,
         last: s.last + 1,
         anchor: lines[s.last].clone(),
@@ -536,7 +535,7 @@ pub fn Draft.note(d: Draft, move id: str, move summary: str, move kind: str) -> 
     ribbon.notes.Note {
         id,
         path: d.path.clone(),
-        old_side: d.old_side,
+        side: d.side,
         first: d.first,
         last: d.last,
         anchor: .Some(d.anchor.clone()),

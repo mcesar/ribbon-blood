@@ -56,7 +56,7 @@ pub fn fit_path(path: str, width: u64) -> str {
 @derive(Copy)
 priv struct Pane {
     area: Rect
-    old_side: bool
+    side: ribbon.model.Side
     code_x: u64
     code_width: u64
     number_x: u64
@@ -65,16 +65,16 @@ priv struct Pane {
 
 /// Draws one side from stream row `top`. Line numbers sit next to the ribbon column: at the right
 /// edge of the old side, the left edge of the new. A side alone has them on the left.
-pub fn draw_side(mut buf: Buffer, a: App, area: Rect, top: u64, old_side: bool) {
+pub fn draw_side(mut buf: Buffer, a: App, area: Rect, top: u64, side: ribbon.model.Side) {
     // A side that is not on screen. In the unified layout its rows hold new lines, which the old
     // side's data can't index.
     if area.width == 0 { return }
-    let numbers_right = a.numbers_right(old_side)
+    let numbers_right = a.numbers_right(side)
     let (code_x, code_width) = code_area(area, a.number_width, numbers_right)
     let number_x = if numbers_right { area.x + area.width.saturating_sub(a.number_width) } else { area.x }
-    let pane = Pane { area, old_side, code_x, code_width, number_x, numbers_right }
-    let shown = a.shown_rows(old_side, top, area.height)
-    let count = a.stream.side(old_side).len()
+    let pane = Pane { area, side, code_x, code_width, number_x, numbers_right }
+    let shown = a.shown_rows(side, top, area.height)
+    let count = a.stream.side(side).len()
     for i in 0..area.height {
         let row_area = Rect { x: area.x, y: area.y + i, width: area.width, height: 1 }
         if i >= shown.len() || shown[i] >= count {
@@ -82,9 +82,9 @@ pub fn draw_side(mut buf: Buffer, a: App, area: Rect, top: u64, old_side: bool) 
             continue
         }
         let at = shown[i]
-        match a.stream.side(old_side)[at] {
+        match a.stream.side(side)[at] {
             .Gap => buf.clear(row_area, a.theme.base()),
-            .Header { file } => draw_file_title(mut buf, a, row_area, file, old_side, a.is_selected(old_side, at)),
+            .Header { file } => draw_file_title(mut buf, a, row_area, file, side, a.is_selected(side, at)),
             .Note { note, part } => draw_note_row(mut buf, a, row_area, code_x, note, part),
             .Fold { hidden, .. } => {
                 let style = a.theme.base().with_fg(a.theme.muted()).with(ITALIC)
@@ -92,7 +92,7 @@ pub fn draw_side(mut buf: Buffer, a: App, area: Rect, top: u64, old_side: bool) 
                 buf.put(code_x, row_area.y, "⋯ $hidden unchanged lines (z or click to show)", code_width, style)
             }
             _ => {
-                if a.line_of(old_side, at) is .Some(l) { draw_line(mut buf, a, pane, row_area, at, l) }
+                if a.line_of(side, at) is .Some(l) { draw_line(mut buf, a, pane, row_area, at, l) }
             }
         }
     }
@@ -114,21 +114,21 @@ priv fn draw_line(mut buf: Buffer, a: App, pane: Pane, row_area: Rect, at: u64, 
     // Wrapped rows show the next slice of the line; otherwise the sideways scroll.
     let skip = if a.stream.wrap is .Some(w) { l.part * w } else { a.hscroll }
     let state = a.files.get_view(l.file) ?? return
-    let marks = state.side(l.is_old)
-    let line = state.diff.lines(l.is_old)[l.line].clone()
+    let marks = state.side(l.side)
+    let line = state.diff.lines(l.side)[l.line].clone()
     let changed = marks.changed[l.line]
     let moved = marks.moved[l.line] is .Some(_)
     let seen = marks.seen[l.line] || marks.reviewed[l.line]
     // Moved lines take one tint, with no word marks: their words did not change.
-    let tints: Option<Tints> = if !changed { .None } else if moved { theme.moved_tints() } else { theme.tints(l.is_old, seen) }
+    let tints: Option<Tints> = if !changed { .None } else if moved { theme.moved_tints() } else { theme.tints(l.side, seen) }
     let row_style = theme.base()
     if tints is .Some(t) { row_style = row_style.with_bg(t.row) }
     buf.clear(row_area, row_style)
 
-    let number_color = if moved { theme.moved_color() } else if changed { theme.change_color(l.is_old) } else { theme.muted() }
+    let number_color = if moved { theme.moved_color() } else if changed { theme.change_color(l.side) } else { theme.muted() }
     let number_style = row_style.with_fg(number_color)
     // Changed lines no test ran: their numbers on orange.
-    let uncovered = !l.is_old && state.new_uncovered[l.line]
+    let uncovered = l.side is .New && state.new_uncovered[l.line]
     if uncovered { number_style = number_style.with_bg(ORANGE).with_fg(BLACK) }
     if l.part == 0 {
         let number = "${l.line + 1}"
@@ -136,7 +136,7 @@ priv fn draw_line(mut buf: Buffer, a: App, pane: Pane, row_area: Rect, at: u64, 
             "${pad_left(number, a.number_width - 1)} "
         } else {
             // In the unified column, changed lines start with - or +, as in a patch.
-            let sign = if !a.unified || !changed { " " } else if l.is_old { "-" } else { "+" }
+            let sign = if !a.unified || !changed { " " } else if l.side is .Old { "-" } else { "+" }
             "$sign${pad_right(number, a.number_width - 1)}"
         }
         buf.put(pane.number_x, y, text, a.number_width, number_style)
@@ -144,7 +144,7 @@ priv fn draw_line(mut buf: Buffer, a: App, pane: Pane, row_area: Rect, at: u64, 
         buf.put(pane.number_x, y, " ".repeat(a.number_width), a.number_width, number_style)
     }
 
-    let words: Vec<ribbon.edits.Range> = if moved { [] } else if l.is_old { state.diff.model.old_inline[l.line].clone() } else { state.diff.model.new_inline[l.line].clone() }
+    let words: Vec<ribbon.edits.Range> = if moved { [] } else if l.side is .Old { state.diff.model.old_inline[l.line].clone() } else { state.diff.model.new_inline[l.line].clone() }
     // A whole-line change, or a modified line without word matches, is all changed.
     let change: Option<ChangeStyle> = if changed {
         .Some(ChangeStyle { color: number_color, tints, whole_line: words.is_empty() })
@@ -159,14 +159,14 @@ priv fn draw_line(mut buf: Buffer, a: App, pane: Pane, row_area: Rect, at: u64, 
     buf.put_line(pane.code_x, y, skip_columns(move spans, skip), pane.code_width)
 
     // The tour stop's lines: the left side of its yellow frame, in the gutter.
-    if pane.code_x > row_area.x && a.in_tour_stop(state.diff.name(l.is_old), l.is_old, l.line) {
+    if pane.code_x > row_area.x && a.in_tour_stop(state.diff.name(l.side), l.side, l.line) {
         buf.put(pane.code_x - 1, y, "┃", 1, row_style.with_fg(TOUR_COLOR))
     }
     let place = Painted { x: pane.code_x, y, width: pane.code_width, skip }
     if a.search is .Some(found) {
         for bytes in ribbon.search.find_all(line, found.query) {
             let current = found.matches.get_view(found.current) is .Some(m)
-                && m.old_side == pane.old_side && m.row + l.part == at && m.bytes == bytes
+                && m.side == pane.side && m.row + l.part == at && m.bytes == bytes
             // Yellow like most editors; the current match is orange.
             let bg = if current { terminal.Color.Palette { idx: 208 } } else { YELLOW }
             place.paint(mut buf, columns_of(line, bytes)) { mut cell => cell.patch(Style {}.with_bg(bg).with_fg(BLACK)) }
@@ -184,7 +184,7 @@ priv fn draw_line(mut buf: Buffer, a: App, pane: Pane, row_area: Rect, at: u64, 
             }
         }
     }
-    if a.selected_columns(pane.old_side, at) is .Some(columns) {
+    if a.selected_columns(pane.side, at) is .Some(columns) {
         // Selected text is lightened (or reversed), up to the end of the line.
         let end = std.num.min(columns.end, ribbon.select.line_width(line))
         place.paint(mut buf, ribbon.edits.Range { start: columns.start, end }) { mut cell =>
@@ -348,18 +348,18 @@ priv fn draw_tour_row(mut buf: Buffer, a: App, area: Rect, code_x: u64, below: b
 
 /// Draws one side of a file's title row: its path and its line count on that side. A selected
 /// title shows its path reversed; copying it copies the whole path.
-pub fn draw_file_title(mut buf: Buffer, a: App, area: Rect, index: u64, old_side: bool, selected: bool) {
+pub fn draw_file_title(mut buf: Buffer, a: App, area: Rect, index: u64, side: ribbon.model.Side, selected: bool) {
     let theme = a.theme
     let file = a.files.get_view(index) ?? return
     buf.clear(area, theme.panel())
-    let counts = if a.browse { "" } else if a.unified { "-${file.removed} +${file.added}" } else if old_side { "-${file.removed}" } else { "+${file.added}" }
+    let counts = if a.browse { "" } else if a.unified { "-${file.removed} +${file.added}" } else if side is .Old { "-${file.removed}" } else { "+${file.added}" }
     let room = area.width.saturating_sub(counts.len() + 3)
-    let name = file.diff.name(old_side).to_owned()
+    let name = file.diff.name(side).to_owned()
     let path = fit_path(name, room)
     let path_style = if selected { theme.file_title().with(REVERSED) } else { theme.file_title() }
     buf.put_line(area.x + 1, area.y, [
         styled(path, path_style),
         styled(" ", theme.panel()),
-        styled(counts, theme.panel().with_fg(theme.change_color(old_side))),
+        styled(counts, theme.panel().with_fg(theme.change_color(side))),
     ], area.width.saturating_sub(1))
 }

@@ -16,7 +16,7 @@ impl std.Show for Error {
 @derive(Eq)
 pub struct Stop {
     pub path: str
-    pub old_side: bool
+    pub side: ribbon.model.Side
     /// 1-based, inclusive.
     pub first: u64
     pub last: u64
@@ -61,7 +61,7 @@ priv fn read_stop(item: std.json.Value, name: str) -> Stop fails { Error, ribbon
         fail Error { message: "$name needs \"newRange\": [first, last] (1-based) or \"oldRange\"" }
     }
     let said = s.text("text")?.trim_view().to_owned()
-    Stop { path, old_side: new_range.is_none(), first, last, text: said }
+    Stop { path, side: if new_range.is_none() { .Old } else { .New }, first, last, text: said }
 }
 
 /// Reads the tour in a file: `.None` when there is no file.

@@ -18,7 +18,7 @@ pub struct Cell {
 /// stays on the same text when the view scrolls.
 @derive(Copy, Eq)
 pub struct Selection {
-    pub old_side: bool
+    pub side: ribbon.model.Side
     pub anchor: Cell
     pub head: Cell
 }

@@ -4,7 +4,7 @@ namespace ribbon.search
 /// One match: the side, the stream row, and the byte range in that row's line.
 @derive(Copy, Eq)
 pub struct Match {
-    pub old_side: bool
+    pub side: ribbon.model.Side
     pub row: u64
     pub bytes: ribbon.edits.Range
 }

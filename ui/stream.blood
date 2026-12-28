@@ -11,11 +11,11 @@ pub struct FileDiff {
 }
 
 /// The file's name on one side.
-pub fn FileDiff.name(d: FileDiff, old_side: bool) -> view str { if old_side { d.old_name } else { d.new_name } }
+pub fn FileDiff.name(d: FileDiff, side: ribbon.model.Side) -> view str { if side is .Old { d.old_name } else { d.new_name } }
 
 /// The file's lines on one side.
-pub fn FileDiff.lines(d: FileDiff, old_side: bool) -> [str] {
-    if old_side { d.model.old.view_of() } else { d.model.new.view_of() }
+pub fn FileDiff.lines(d: FileDiff, side: ribbon.model.Side) -> [str] {
+    if side is .Old { d.model.old.view_of() } else { d.model.new.view_of() }
 }
 
 /// One row of one side of the stream.
@@ -42,7 +42,7 @@ pub enum Row {
 @derive(Copy)
 pub struct NoteRows {
     pub file: u64
-    pub old_side: bool
+    pub side: ribbon.model.Side
     pub line: u64
     pub note: u64
     pub rows: u64
@@ -125,7 +125,7 @@ priv fn file_rows(file: FileDiff, index: u64, options: StreamOptions, opened: Se
     }
     let notes = [n for n in note_rows if n.file == index]
     for n in notes {
-        if n.old_side { keep.old.insert(n.line) } else { keep.new.insert(n.line) }
+        if n.side is .Old { keep.old.insert(n.line) } else { keep.new.insert(n.line) }
     }
     let display = ribbon.model.Display.new(file.model, options.context, keep)
     let rows = FileRows {
@@ -226,15 +226,15 @@ pub fn wrap_parts(text: str, width: u64) -> u64 {
 
 /// Adds the rows of one row: the row itself, and for a line a row for each wrapped piece after the
 /// first and the rows of the line's notes.
-priv fn push_line(mut out: Vec<Row>, file: FileDiff, wrap: Option<u64>, notes: [NoteRows], row: Row, old_side: bool) {
+priv fn push_line(mut out: Vec<Row>, file: FileDiff, wrap: Option<u64>, notes: [NoteRows], row: Row, side: ribbon.model.Side) {
     out.push(row)
-    let is_old = row is .Old { .. } || old_side
+    let shown = if row is .Old { .. } { ribbon.model.Side.Old } else { side }
     let (f, line) = match row {
         .Line { file: f, line } | .Old { file: f, line, .. } => (f, line),
         _ => return,
     }
     if wrap is .Some(width) {
-        for part in 1..wrap_parts(file.lines(is_old)[line], width) {
+        for part in 1..wrap_parts(file.lines(shown)[line], width) {
             out.push(match row {
                 .Old { .. } => .Old { file: f, line, part },
                 _ => .Wrap { file: f, line, part },
@@ -242,7 +242,7 @@ priv fn push_line(mut out: Vec<Row>, file: FileDiff, wrap: Option<u64>, notes: [
         }
     }
     for n in notes {
-        if n.old_side == is_old && n.line == line {
+        if n.side == shown && n.line == line {
             for part in 0..n.rows { out.push(.Note { note: n.note, part }) }
         }
     }
@@ -255,7 +255,7 @@ priv fn expand_unified(file: FileDiff, wrap: Option<u64>, notes: [NoteRows], mut
     let at: Vec<u64> = []
     for row in column.right {
         at.push(out.len())
-        push_line(mut out, file, wrap, notes, row, false)
+        push_line(mut out, file, wrap, notes, row, .New)
     }
     at.push(out.len())
     for b in mut column.blocks { b = moved(b, at, at) }
@@ -285,8 +285,8 @@ priv fn expand_rows(file: FileDiff, wrap: Option<u64>, notes: [NoteRows], rows: 
         while a < block.a0 && b < block.b0 {
             left_at.push(left.len())
             right_at.push(right.len())
-            push_line(mut left, file, wrap, notes, rows.left[a], true)
-            push_line(mut right, file, wrap, notes, rows.right[b], false)
+            push_line(mut left, file, wrap, notes, rows.left[a], .Old)
+            push_line(mut right, file, wrap, notes, rows.right[b], .New)
             let height = std.num.max(left.len() - left_at[a], right.len() - right_at[b])
             push_gaps(mut left, left_at[a] + height - left.len())
             push_gaps(mut right, right_at[b] + height - right.len())
@@ -296,12 +296,12 @@ priv fn expand_rows(file: FileDiff, wrap: Option<u64>, notes: [NoteRows], rows: 
         // Each side of a change grows on its own.
         while a < block.a1 {
             left_at.push(left.len())
-            push_line(mut left, file, wrap, notes, rows.left[a], true)
+            push_line(mut left, file, wrap, notes, rows.left[a], .Old)
             a += 1
         }
         while b < block.b1 {
             right_at.push(right.len())
-            push_line(mut right, file, wrap, notes, rows.right[b], false)
+            push_line(mut right, file, wrap, notes, rows.right[b], .New)
             b += 1
         }
     }
@@ -316,13 +316,13 @@ priv fn expand_rows(file: FileDiff, wrap: Option<u64>, notes: [NoteRows], rows: 
 }
 
 /// The rows of one side.
-pub fn Stream.side(s: Stream, old_side: bool) -> [Row] {
-    if old_side { s.left.view_of() } else { s.right.view_of() }
+pub fn Stream.side(s: Stream, side: ribbon.model.Side) -> [Row] {
+    if side is .Old { s.left.view_of() } else { s.right.view_of() }
 }
 
 /// A row of one side; `.None` past the end.
-pub fn Stream.row(s: Stream, old_side: bool, at: u64) -> Option<Row> {
-    if old_side { s.left.get_cloned(at) } else { s.right.get_cloned(at) }
+pub fn Stream.row(s: Stream, side: ribbon.model.Side, at: u64) -> Option<Row> {
+    if side is .Old { s.left.get_cloned(at) } else { s.right.get_cloned(at) }
 }
 
 /// The file title to pin at the top: the file at the top of the view, unless its own title row is
@@ -336,9 +336,8 @@ pub fn Stream.sticky_file(s: Stream, position: u64) -> Option<u64> {
 /// The scroll position that puts a change `scroll_off` rows below the top.
 pub fn Stream.change_start(s: Stream, change: ribbon.model.Block, scroll_off: u64) -> u64 {
     // A change that only removes lines has rows on the old side alone.
-    let old_side = change.b0 == change.b1
-    let row = if old_side { change.a0 } else { change.b0 }
-    s.scroll.position_of_row(row, old_side).saturating_sub(scroll_off)
+    let (side, row): (ribbon.model.Side, u64) = if change.b0 == change.b1 { (.Old, change.a0) } else { (.New, change.b0) }
+    s.scroll.position_of_row(row, side).saturating_sub(scroll_off)
 }
 
 /// The scroll position of each change, in order.
@@ -349,7 +348,7 @@ pub fn Stream.change_starts(s: Stream, scroll_off: u64) -> Vec<u64> {
 /// The scroll position that puts a file's header at the top.
 pub fn Stream.header_position(s: Stream, file: u64) -> u64 {
     if s.headers.is_empty() { return 0 }
-    s.scroll.position_of_row(s.headers[file], true)
+    s.scroll.position_of_row(s.headers[file], .Old)
 }
 
 /// The file whose rows are at the top of the view.

@@ -6,7 +6,7 @@ namespace ribbon.ui
 @derive(Eq)
 priv struct Goto {
     path: Option<str>
-    old_side: bool
+    side: ribbon.model.Side
     first: u64
     last: u64
 }
@@ -26,8 +26,11 @@ priv fn parse_goto(typed: str) -> Goto fails { Refused } {
         if !name.is_empty() { path = .Some(name.to_owned()) }
         lines = text[at + 1..].trim_view()
     }
-    let old_side = lines.starts_with("o")
-    if old_side { lines = lines[1..] }
+    let side = ribbon.model.Side.New
+    if lines.starts_with("o") {
+        side = .Old
+        lines = lines[1..]
+    }
     let ends = if lines.find_byte_from(0, { b => b == '-' || b == ',' }) is .Some(at) {
         (line_number(lines[..at]), line_number(lines[at + 1..]))
     } else {
@@ -38,7 +41,7 @@ priv fn parse_goto(typed: str) -> Goto fails { Refused } {
         fail Refused { message: "${std.text.fmt_quoted(text)}: $forms" }
     }
     if first > last { fail Refused { message: "the first line comes after the last" } }
-    Goto { path, old_side, first, last }
+    Goto { path, side, first, last }
 }
 
 /// Copies text and says so.
@@ -129,21 +132,21 @@ pub fn App.apply_goto_key(mut a: App, key: Key) {
 /// (or of the file whose path matches), opening their folds, as `v` would.
 priv fn App.go_to_lines(mut a: App, text: str) fails { Refused } {
     let to = parse_goto(text)?
-    let file = if to.path is .Some(path) { a.file_like(path, to.old_side)? } else { a.current_file() }
-    let count = a.files[file].diff.lines(to.old_side).len()
+    let file = if to.path is .Some(path) { a.file_like(path, to.side)? } else { a.current_file() }
+    let count = a.files[file].diff.lines(to.side).len()
     if to.last > count {
-        let side = if to.old_side { " on the old side" } else { "" }
-        fail Refused { message: "${a.files[file].diff.new_name} has $count lines$side" }
+        let version = if to.side is .Old { " on the old side" } else { "" }
+        fail Refused { message: "${a.files[file].diff.new_name} has $count lines$version" }
     }
-    a.select_lines(file, to.old_side, to.first, to.last)?
+    a.select_lines(file, to.side, to.first, to.last)?
 }
 
 /// The file a path names, or else the one file whose name holds the words of the path in any order,
 /// as the file list matches.
-priv fn App.file_like(a: App, path: str, old_side: bool) -> u64 fails { Refused } {
-    try { a.file_named(path, old_side)? } catch {
+priv fn App.file_like(a: App, path: str, side: ribbon.model.Side) -> u64 fails { Refused } {
+    try { a.file_named(path, side)? } catch {
         exact => {
-            let found = a.files_with_words(path.replace("/", " "), old_side)
+            let found = a.files_with_words(path.replace("/", " "), side)
             match found.len() {
                 0 => fail exact,
                 1 => found[0],
@@ -154,11 +157,11 @@ priv fn App.file_like(a: App, path: str, old_side: bool) -> u64 fails { Refused 
 }
 
 /// The files whose path holds every word of a text, in any order and case.
-pub fn App.files_with_words(a: App, text: str, old_side: bool) -> Vec<u64> {
+pub fn App.files_with_words(a: App, text: str, side: ribbon.model.Side) -> Vec<u64> {
     let words = std.text.split_whitespace(text.lower())
     [
         i for i in 0..a.files.len()
-        if ribbon.search.has_all_words(a.files[i].diff.name(old_side).lower(), words)
+        if ribbon.search.has_all_words(a.files[i].diff.name(side).lower(), words)
     ]
 }
 
@@ -167,11 +170,11 @@ pub fn App.files_with_words(a: App, text: str, old_side: bool) -> Vec<u64> {
 pub fn App.start_visual(mut a: App) {
     if a.selection is .Some(s) {
         let row = s.bounds().0.row
-        return a.select_rows(s.old_side, row, row)
+        return a.select_rows(s.side, row, row)
     }
-    let old_side = a.panes is .Old
-    let .Some(row) = a.first_shown_line(old_side) else { return a.say("no line on screen to select") }
-    a.select_rows(old_side, row, row)
+    let side = a.main_side()
+    let .Some(row) = a.first_shown_line(side) else { return a.say("no line on screen to select") }
+    a.select_rows(side, row, row)
 }
 
 /// A key of a keyboard selection: j/k (and arrows) move its end by one line, o swaps its two ends,
@@ -179,20 +182,20 @@ pub fn App.start_visual(mut a: App) {
 /// about the selection.
 pub fn App.apply_visual_key(mut a: App, key: Key) -> bool {
     let .Some(s) = a.selection else { return false }
-    let old_side = s.old_side
+    let side = s.side
     let (from, to) = (s.anchor.row, s.head.row)
     let (anchor, head) = match key.code {
-        'j' | ui.tokens.KEY_DOWN => (from, a.next_line_row(old_side, to, true)),
-        'k' | ui.tokens.KEY_UP => (from, a.next_line_row(old_side, to, false)),
+        'j' | ui.tokens.KEY_DOWN => (from, a.next_line_row(side, to, .Next)),
+        'k' | ui.tokens.KEY_UP => (from, a.next_line_row(side, to, .Previous)),
         'o' => (to, from),
-        'J' => (a.next_line_row(old_side, from, true), a.next_line_row(old_side, to, true)),
-        'K' => (a.next_line_row(old_side, from, false), a.next_line_row(old_side, to, false)),
+        'J' => (a.next_line_row(side, from, .Next), a.next_line_row(side, to, .Next)),
+        'K' => (a.next_line_row(side, from, .Previous), a.next_line_row(side, to, .Previous)),
         _ => return false,
     }
     // At an end of the stream, J and K don't shorten the selection.
     if key.code is 'J' | 'K' && (anchor == from || head == to) { return true }
-    a.select_rows(old_side, anchor, head)
-    a.follow_row(old_side, head)
+    a.select_rows(side, anchor, head)
+    a.follow_row(side, head)
     true
 }
 
@@ -202,16 +205,16 @@ pub fn App.update_matches(mut a: App, from: u64) {
     let .Some(search) = std.mem.take(mut a.search) else { return }
     // Each match with its scroll position.
     let ranked: Vec<(u64, ribbon.search.Match)> = []
-    for old_side in [true, false] {
+    for side in [ribbon.model.Side.Old, .New] {
         // The unified column is the same on both sides: search it once.
-        if old_side && a.stream.unified { continue }
-        for row in 0..a.stream.side(old_side).len() {
-            let .Some(line) = a.line_at(old_side, row) else { continue }
+        if side is .Old && a.stream.unified { continue }
+        for row in 0..a.stream.side(side).len() {
+            let .Some(line) = a.line_at(side, row) else { continue }
             let found = ribbon.search.find_all(line, search.query)
             if found.is_empty() { continue }
-            let position = a.stream.scroll.position_of_row(row, old_side)
+            let position = a.stream.scroll.position_of_row(row, side)
             for bytes in found {
-                ranked.push((position, ribbon.search.Match { old_side, row, bytes }))
+                ranked.push((position, ribbon.search.Match { side, row, bytes }))
             }
         }
     }
@@ -226,17 +229,17 @@ pub fn App.update_matches(mut a: App, from: u64) {
 priv fn App.show_match(mut a: App) {
     let .Some(search) = a.search else { return }
     let .Some(m) = search.matches.get_cloned(search.current) else { return }
-    let .Some(line) = a.line_at(m.old_side, m.row) else { return }
+    let .Some(line) = a.line_at(m.side, m.row) else { return }
     let from = ribbon.select.line_width(line[..m.bytes.start])
     let to = ribbon.select.line_width(line[..m.bytes.end])
     // A wrapped line shows the match on a later row.
     let row = m.row
     if a.stream.wrap is .Some(columns) { row += from / std.num.max(columns, 1) }
     // Keep `scroll_off` rows around the match (the first row can be under the pinned title).
-    let top = a.side_top(m.old_side)
+    let top = a.side_top(m.side)
     let off = std.num.min(a.scroll_off, a.body_rows.saturating_sub(1) / 2)
     if row <= top + off || row + off >= top + a.body_rows {
-        a.position = a.stream.scroll.position_of_row(row, m.old_side).saturating_sub(off)
+        a.position = a.stream.scroll.position_of_row(row, m.side).saturating_sub(off)
     }
     if a.wrap { return }
     // Prefer the line start; scroll sideways only for a match past the right edge.
@@ -248,11 +251,11 @@ priv fn App.show_match(mut a: App) {
 }
 
 /// Goes to the next or previous match.
-pub fn App.step_match(mut a: App, forward: bool) {
+pub fn App.step_match(mut a: App, direction: Direction) {
     let .Some(search) = std.mem.take(mut a.search) else { return }
     let count = search.matches.len()
     if count > 0 {
-        let step = if forward { 1 } else { count - 1 }
+        let step = if direction is .Next { 1 } else { count - 1 }
         search.current = (search.current + step) % count
     }
     a.search = .Some(move search)
@@ -288,26 +291,26 @@ pub fn App.apply_search_key(mut a: App, key: Key) {
 }
 
 /// The screen area of one side.
-pub fn App.side_area(a: App, old_side: bool) -> Rect {
+pub fn App.side_area(a: App, side: ribbon.model.Side) -> Rect {
     let parts = layout(a.screen, a.panes)
-    if old_side { parts.left } else { parts.right }
+    if side is .Old { parts.left } else { parts.right }
 }
 
 /// The stream row and text column under a screen cell on one side. Cells past an edge count as the
 /// nearest cell inside the side.
-priv fn App.cell_at(a: App, old_side: bool, x: u64, y: u64) -> ribbon.select.Cell {
-    let area = a.side_area(old_side)
-    let (code_x, code_width) = code_area(area, a.number_width, a.numbers_right(old_side))
+priv fn App.cell_at(a: App, side: ribbon.model.Side, x: u64, y: u64) -> ribbon.select.Cell {
+    let area = a.side_area(side)
+    let (code_x, code_width) = code_area(area, a.number_width, a.numbers_right(side))
     let row = std.num.min(y.saturating_sub(area.y), area.height.saturating_sub(1))
     let column = std.num.min(x.saturating_sub(code_x), code_width.saturating_sub(1))
     // The pinned title stands for the file's own title row.
     if row == 0 && a.sticky_file() is .Some(file) {
-        return ribbon.select.Cell { row: a.header_row(file, old_side), column: column + a.hscroll }
+        return ribbon.select.Cell { row: a.header_row(file, side), column: column + a.hscroll }
     }
-    let at = a.rows_on_screen(old_side).get_cloned(row) ?? a.stream.side(old_side).len()
+    let at = a.rows_on_screen(side).get_cloned(row) ?? a.stream.side(side).len()
     // On a wrapped line, the column counts from the line start.
     let skip = if a.stream.wrap is .Some(columns) {
-        a.line_of(old_side, at).map_or(0) { move l => l.part * columns }
+        a.line_of(side, at).map_or(0) { move l => l.part * columns }
     } else {
         a.hscroll
     }
@@ -315,8 +318,8 @@ priv fn App.cell_at(a: App, old_side: bool, x: u64, y: u64) -> ribbon.select.Cel
 }
 
 /// True when a screen column of a side is on its line numbers, not its code.
-priv fn App.on_line_number(a: App, old_side: bool, x: u64) -> bool {
-    let (code_x, code_width) = code_area(a.side_area(old_side), a.number_width, a.numbers_right(old_side))
+priv fn App.on_line_number(a: App, side: ribbon.model.Side, x: u64) -> bool {
+    let (code_x, code_width) = code_area(a.side_area(side), a.number_width, a.numbers_right(side))
     x < code_x || x >= code_x + code_width
 }
 
@@ -332,27 +335,27 @@ pub fn App.select_with_mouse(mut a: App, mouse: Mouse) -> bool needs { std.sys.E
 }
 
 priv fn App.press(mut a: App, mouse: Mouse) {
-    let old_side = a.side_area(true).contains(mouse.x, mouse.y)
-    if !old_side && !a.side_area(false).contains(mouse.x, mouse.y) {
+    let side: ribbon.model.Side = if a.side_area(.Old).contains(mouse.x, mouse.y) { .Old } else { .New }
+    if side is .New && !a.side_area(.New).contains(mouse.x, mouse.y) {
         a.selection = .None
         a.dragging = false
         return
     }
-    let cell = a.cell_at(old_side, mouse.x, mouse.y)
-    let line = a.line_of(old_side, cell.row)
+    let cell = a.cell_at(side, mouse.x, mouse.y)
+    let line = a.line_of(side, cell.row)
     // A click on a line number picks that whole line, as `v` does; Shift extends the lines picked
     // before, and a drag on the numbers picks more.
-    if line.is_some() && a.on_line_number(old_side, mouse.x) {
+    if line.is_some() && a.on_line_number(side, mouse.x) {
         let extend = (mouse.mods & terminal.MOD_SHIFT) != 0 && a.visual
-        let picked = a.selection.filter { s => extend && s.old_side == old_side }
-        a.select_rows(old_side, picked.map_or(cell.row) { move s => s.anchor.row }, cell.row)
+        let picked = a.selection.filter { s => extend && s.side == side }
+        a.select_rows(side, picked.map_or(cell.row) { move s => s.anchor.row }, cell.row)
         a.dragging = true
         return
     }
     // Remember the word clicked, for `i`; Ctrl-click or Alt-click looks it up at once.
     a.clicked = .None
     if line is .Some(l) {
-        a.clicked = .Some(ClickedPlace { old_side: l.is_old, file: l.file, line: l.line, column: cell.column })
+        a.clicked = .Some(ClickedPlace { side: l.side, file: l.file, line: l.line, column: cell.column })
         if (mouse.mods & (terminal.MOD_CTRL | terminal.MOD_ALT)) != 0 {
             a.selection = .None
             a.dragging = false
@@ -361,24 +364,24 @@ priv fn App.press(mut a: App, mouse: Mouse) {
     }
     a.visual = false
     a.dragging = true
-    a.selection = .Some(ribbon.select.Selection { old_side, anchor: cell, head: cell })
+    a.selection = .Some(ribbon.select.Selection { side, anchor: cell, head: cell })
 }
 
 priv fn App.drag(mut a: App, mouse: Mouse) {
     let .Some(s) = a.selection else { return }
-    let old_side = s.old_side
+    let side = s.side
     // Dragging onto the top or bottom row scrolls, to select more than one screen.
-    let area = a.side_area(old_side)
+    let area = a.side_area(side)
     if mouse.y <= area.y {
         a.position = a.position.saturating_sub(1)
     } else if mouse.y + 1 >= area.bottom() {
         a.position += 1
     }
-    let cell = a.cell_at(old_side, mouse.x, mouse.y)
+    let cell = a.cell_at(side, mouse.x, mouse.y)
     if !a.visual {
         a.selection = .Some(ribbon.select.Selection { head: cell, ..s })
-    } else if a.line_of(old_side, cell.row).is_some() {
-        a.select_rows(old_side, s.anchor.row, cell.row)
+    } else if a.line_of(side, cell.row).is_some() {
+        a.select_rows(side, s.anchor.row, cell.row)
     }
 }
 
@@ -391,7 +394,7 @@ priv fn App.release(mut a: App) needs { std.sys.Env, std.sys.Process, std.sys.St
     // A click on a fold opens it. A click without a drag clears the old selection, and highlights
     // the word clicked (again: no longer).
     a.selection = .None
-    if a.stream.row(s.old_side, row) is .Some(.Fold { file, start, .. }) {
+    if a.stream.row(s.side, row) is .Some(.Fold { file, start, .. }) {
         return a.open_fold(file, start)
     }
     a.highlight_clicked_word()
@@ -400,7 +403,7 @@ priv fn App.release(mut a: App) needs { std.sys.Env, std.sys.Process, std.sys.St
 /// The name under the last click, if there is one.
 pub fn App.clicked_word(a: App) -> Option<str> {
     let c = a.clicked?
-    let lines = a.files.get_view(c.file)?.diff.lines(c.old_side)
+    let lines = a.files.get_view(c.file)?.diff.lines(c.side)
     if c.line >= lines.len() { return .None }
     ribbon.define.word_at(lines[c.line], c.column)
 }
@@ -419,8 +422,8 @@ priv fn App.highlight_clicked_word(mut a: App) {
     let old: u64 = 0
     let new: u64 = 0
     for f in a.files {
-        old += count_word(f.diff.lines(true), word)
-        new += count_word(f.diff.lines(false), word)
+        old += count_word(f.diff.lines(.Old), word)
+        new += count_word(f.diff.lines(.New), word)
     }
     a.word = .Some(WordUses { word: move word, old, new })
 }
@@ -428,28 +431,28 @@ priv fn App.highlight_clicked_word(mut a: App) {
 /// The stream rows a selection covers.
 pub fn selection_rows(a: App, s: ribbon.select.Selection) -> ribbon.edits.Range {
     let (start, end) = s.bounds()
-    let count = a.stream.side(s.old_side).len()
+    let count = a.stream.side(s.side).len()
     ribbon.edits.Range { start: start.row, end: std.num.min(end.row + 1, count) }
 }
 
 /// The selected source text, one for each selected source line. A file title gives its whole path;
 /// folds and blank rows are skipped.
 priv fn App.selected_text(a: App, s: ribbon.select.Selection) -> Vec<str> {
-    let rows = a.stream.side(s.old_side)
+    let rows = a.stream.side(s.side)
     let covered = selection_rows(a, s)
     let lines: Vec<str> = []
     let last: Option<LineRef> = .None
     for row in covered.start..covered.end {
         if rows[row] is .Header { file } {
-            lines.push(a.files[file].diff.name(s.old_side).to_owned())
+            lines.push(a.files[file].diff.name(s.side).to_owned())
             continue
         }
-        let .Some(l) = a.whole_line(s.old_side, row) else { continue }
+        let .Some(l) = a.whole_line(s.side, row) else { continue }
         // A wrapped line counts once.
         if last == .Some(l) { continue }
         last = .Some(l)
-        if a.selected_columns(s.old_side, row) is .Some(columns) {
-            lines.push(ribbon.select.slice_columns(a.files[l.file].diff.lines(l.is_old)[l.line], columns.start, columns.end).to_owned())
+        if a.selected_columns(s.side, row) is .Some(columns) {
+            lines.push(ribbon.select.slice_columns(a.files[l.file].diff.lines(l.side)[l.line], columns.start, columns.end).to_owned())
         }
     }
     lines

@@ -40,7 +40,7 @@ test "wrapped lines keep both sides level" {
     }
     assert s.blocks[0] == ribbon.model.Block { a0: 6, a1: 7, b0: 6, b1: 10 }
     let right = place(s.right, line(0, 4))
-    let (l, r) = s.scroll.tops(s.scroll.position_of_row(right, false))
+    let (l, r) = s.scroll.tops(s.scroll.position_of_row(right, .New))
     assert l == place(s.left, line(0, 4))
     assert r == right
 }
@@ -48,8 +48,8 @@ test "wrapped lines keep both sides level" {
 test "notes keep both sides level, and folds stay around them" {
     let old = numbers(30)
     let notes: Vec<ribbon.ui.NoteRows> = [
-        ribbon.ui.NoteRows { file: 0, old_side: false, line: 4, note: 0, rows: 2 },
-        ribbon.ui.NoteRows { file: 0, old_side: true, line: 19, note: 1, rows: 3 },
+        ribbon.ui.NoteRows { file: 0, side: .New, line: 4, note: 0, rows: 2 },
+        ribbon.ui.NoteRows { file: 0, side: .Old, line: 19, note: 1, rows: 3 },
     ]
     let s = build([test_file("a.ts", old, old.replace("\n20\n", "\ntwenty\n"))], .Some(3), .None, false, notes)
     let at = place(s.right, line(0, 4))
@@ -64,7 +64,7 @@ test "notes keep both sides level, and folds stay around them" {
     // Inside the change only the old side grows, and the line after it is level by scrolling.
     let b = s.blocks[0]
     assert b.a1 - b.a0 == 4 && b.b1 - b.b0 == 1
-    let (l, r) = s.scroll.tops(s.scroll.position_of_row(place(s.right, line(0, 20)), false))
+    let (l, r) = s.scroll.tops(s.scroll.position_of_row(place(s.right, line(0, 20)), .New))
     assert l == place(s.left, line(0, 20)) && r == place(s.right, line(0, 20))
 }
 

@@ -42,7 +42,7 @@ fn check_review(c: Case, mut t: ribbon.fields.tests.Tally) fails { std.json.Bad 
     }
     let notes: Vec<ribbon.notes.Note> = []
     for n in c.notes.clone() ?? [] {
-        notes.push(ribbon.notes.Note { path: n.path.clone(), old_side: n.old_side, first: n.range[0], last: n.range[1], summary: n.summary.clone(), rationale: n.rationale.clone() ?? "", editable: true })
+        notes.push(ribbon.notes.Note { path: n.path.clone(), side: if n.old_side { .Old } else { .New }, first: n.range[0], last: n.range[1], summary: n.summary.clone(), rationale: n.rationale.clone() ?? "", editable: true })
     }
     let (comments, elsewhere) = ribbon.github.review(notes, lines)
     let want = c.comments.clone() ?? []
@@ -82,14 +82,14 @@ test "sums up checks" {
     assert ribbon.github.repo_of("mcesar/ribbon") == .None
 }
 
-fn note(path: str, old_side: bool, first: u64, last: u64) -> ribbon.notes.Note {
-    ribbon.notes.Note { id: "n", path: path.clone(), old_side, first, last, summary: "s", author: "you", status: "open", editable: true }
+fn note(path: str, side: ribbon.model.Side, first: u64, last: u64) -> ribbon.notes.Note {
+    ribbon.notes.Note { id: "n", path: path.clone(), side, first, last, summary: "s", author: "you", status: "open", editable: true }
 }
 
 test "puts notes on lines the diff shows" {
     let lines: Map<str, ribbon.github.Sides> = Map.new()
     lines.insert("a.rs", ribbon.github.Sides { old: [9, 10], new: [10, 11, 12, 20] })
-    let notes = [note("a.rs", false, 10, 12), note("a.rs", false, 12, 15), note("a.rs", false, 30, 31), note("a.rs", true, 9, 9), note("b.rs", false, 1, 1)]
+    let notes = [note("a.rs", .New, 10, 12), note("a.rs", .New, 12, 15), note("a.rs", .New, 30, 31), note("a.rs", .Old, 9, 9), note("b.rs", .New, 1, 1)]
     let (comments, elsewhere) = ribbon.github.review(notes, lines)
     assert comments.len() == 3
     assert comments[0].start_line == .Some(10) && comments[0].line == 12

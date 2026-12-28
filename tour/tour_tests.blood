@@ -20,7 +20,7 @@ fn stops_value(tour: ribbon.tour.Tour) -> std.json.Value {
     for s in tour.stops {
         stops.push(ribbon.fields.list_value([
             ribbon.fields.text_value(s.path),
-            std.json.Value.Bool(s.old_side),
+            std.json.Value.Bool(s.side is .Old),
             ribbon.fields.list_value([ribbon.fields.int_value(s.first.to_i64()), ribbon.fields.int_value(s.last.to_i64())]),
             ribbon.fields.text_value(s.text),
         ]))
@@ -58,8 +58,8 @@ test "matches the cases" {
 test "reads stops" {
     let tour = ribbon.tour.parse(r#"{"title":"T","stops":[{"path":"a.rs","newRange":[3,5],"text":" Start. "},{"path":"b.rs","oldRange":[1,1],"text":"Gone."}]}"#)?
     assert tour.title == .Some("T")
-    assert tour.stops[0] == ribbon.tour.Stop { path: "a.rs", old_side: false, first: 3, last: 5, text: "Start." }
-    assert tour.stops[1].old_side
+    assert tour.stops[0] == ribbon.tour.Stop { path: "a.rs", side: .New, first: 3, last: 5, text: "Start." }
+    assert tour.stops[1].side is .Old
     assert (try ribbon.tour.parse(r#"{"stops":[{"path":"a.rs"}]}"#)).is_err()
     assert (try ribbon.tour.parse(r#"{"stops":[{"path":"a.rs","newRange":[5,3]}]}"#)).is_err()
 }

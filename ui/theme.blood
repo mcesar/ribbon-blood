@@ -98,7 +98,7 @@ pub fn Theme.overlay(t: Theme) -> Style {
 }
 
 /// An error on the status line.
-pub fn Theme.failed(t: Theme) -> Style { theme_style(WHITE, t.change_color(true)).with(BOLD) }
+pub fn Theme.failed(t: Theme) -> Style { theme_style(WHITE, t.change_color(.Old)).with(BOLD) }
 
 /// A question on the status line, which waits for a key.
 pub fn Theme.asking(t: Theme) -> Style { theme_style(BLACK, YELLOW).with(BOLD) }
@@ -109,8 +109,8 @@ pub fn Theme.file_title(t: Theme) -> Style {
 }
 
 /// Red on the old side, green on the new side, whatever the change.
-priv fn Theme.side_rgb(t: Theme, old_side: bool) -> ribbon.highlight.Rgb {
-    if old_side { t.ribbons.delete } else { t.ribbons.insert }
+priv fn Theme.side_rgb(t: Theme, side: ribbon.model.Side) -> ribbon.highlight.Rgb {
+    if side is .Old { t.ribbons.delete } else { t.ribbons.insert }
 }
 
 /// Moved lines have one color on both sides, so a move does not read as a removal and an addition.
@@ -124,15 +124,15 @@ pub fn Theme.moved_tints(t: Theme) -> Option<Tints> {
 }
 
 /// Changed line numbers and, without tints, changed text.
-pub fn Theme.change_color(t: Theme, old_side: bool) -> terminal.Color {
-    if t.tint_base is .Some(_) { rgb(t.side_rgb(old_side)) } else if old_side { RED } else { GREEN }
+pub fn Theme.change_color(t: Theme, side: ribbon.model.Side) -> terminal.Color {
+    if t.tint_base is .Some(_) { rgb(t.side_rgb(side)) } else if side is .Old { RED } else { GREEN }
 }
 
 /// The tints of a changed line. `seen` is for a repeat of an edit already read: half as strong.
 /// `.None` when the terminal did not report its background: then changed text is colored instead.
-pub fn Theme.tints(t: Theme, old_side: bool, seen: bool) -> Option<Tints> {
+pub fn Theme.tints(t: Theme, side: ribbon.model.Side, seen: bool) -> Option<Tints> {
     let base = t.tint_base?
-    let color = t.side_rgb(old_side)
+    let color = t.side_rgb(side)
     let part: f32 = if seen { 0.5 } else { 1.0 }
     .Some(Tints {
         row: rgb(mix(color, base, ROW_TINT * part)),

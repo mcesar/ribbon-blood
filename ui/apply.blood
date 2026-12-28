@@ -143,15 +143,15 @@ priv fn needs_changes(code: u32) -> bool {
 /// The keys that run one action.
 priv fn App.run_action(mut a: App, key: Key) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let code = key.code
-    if a.search.is_some() && code is 'n' | 'N' | 'p' { return a.step_match(code == 'n') }
+    if a.search.is_some() && code is 'n' | 'N' | 'p' { return a.step_match(if code == 'n' { .Next } else { .Previous }) }
     if a.browse && needs_changes(code) { return a.say("no changes: browsing files") }
     if code == ui.tokens.KEY_F1 { return a.open_help() }
     if key.is_tab() { return a.open_picker() }
     match code {
         'y' => { if a.selection.is_some() { a.copy_selection() } else { a.open = .CopyMenu } }
         'E' => a.explain(),
-        'n' => a.step_change(true),
-        'N' | 'p' => a.step_change(false),
+        'n' => a.step_change(.Next),
+        'N' | 'p' => a.step_change(.Previous),
         '/' => { a.search = .Some(ribbon.search.Search { editing: true, origin: ribbon.search.Origin { position: a.position, hscroll: a.hscroll } }) }
         'Y' => a.copy_change(),
         'e' => a.request_edit(),
@@ -161,16 +161,16 @@ priv fn App.run_action(mut a: App, key: Key) needs { std.sys.Clock, std.sys.Env,
         'v' => a.start_visual(),
         'S' => a.send_notes(),
         'r' => a.open_repeat_list(),
-        't' => a.step_tour(true),
-        'T' => a.step_tour(false),
+        't' => a.step_tour(.Next),
+        'T' => a.step_tour(.Previous),
         'U' => a.next_uncovered(),
         'B' => a.open_history(),
         'R' => a.toggle_reviewed(),
         'm' => a.jump_to_other_end(),
         ':' => { a.open = .Goto("") }
         'K' => a.open_help(),
-        '}' => a.step_note(true),
-        '{' => a.step_note(false),
+        '}' => a.step_note(.Next),
+        '{' => a.step_note(.Previous),
         'x' => a.delete_picked_note(),
         'P' => a.ask_to_post(),
         'F' => a.decide_picked("open"),
@@ -267,14 +267,14 @@ priv fn App.previous_file(mut a: App) {
 
 /// Goes to the next or previous change, past those that are reviewed or repeat an edit already
 /// read.
-priv fn App.step_change(mut a: App, forward: bool) {
+priv fn App.step_change(mut a: App, direction: Direction) {
     let starts = a.stream.change_starts(a.scroll_off)
     let picked = a.picked_change.filter { p => a.change_on_screen(p) }
-    let index = beside(starts, picked, a.position, forward)
+    let index = beside(starts, picked, a.position, direction)
     let skipped: u64 = 0
     while index is .Some(i) && a.is_seen_repeat(i) {
         skipped += 1
-        index = beside(starts, .Some(i), 0, forward)
+        index = beside(starts, .Some(i), 0, direction)
     }
     if skipped > 0 {
         a.say("skipped $skipped ${plural(skipped, "change")} already reviewed or repeating an edit shown before")
@@ -282,12 +282,15 @@ priv fn App.step_change(mut a: App, forward: bool) {
     if index is .Some(i) { a.go_to_change(i) }
 }
 
+@derive(Copy)
+pub enum Direction { Next, Previous }
+
 /// The index after or before the picked one in a list of scroll positions, or with none picked,
 /// the one nearest below or above the scroll position `here`.
-pub fn beside(positions: [u64], picked: Option<u64>, here: u64, forward: bool) -> Option<u64> {
+pub fn beside(positions: [u64], picked: Option<u64>, here: u64, direction: Direction) -> Option<u64> {
     let index = match picked {
-        .Some(i) => if forward { i + 1 } else { i.wrapping_sub(1) },
-        .None if forward => positions.partition_point { p => p <= here },
+        .Some(i) => if direction is .Next { i + 1 } else { i.wrapping_sub(1) },
+        .None if direction is .Next => positions.partition_point { p => p <= here },
         .None => positions.partition_point({ p => p < here }).wrapping_sub(1),
     }
     if index < positions.len() { .Some(index) } else { .None }

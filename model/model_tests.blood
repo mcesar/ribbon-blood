@@ -180,7 +180,7 @@ fn run_cases(text: str) -> Tally fails { std.Malformed, std.Overflow } {
             "POS" => {
                 got = "POS"
                 for r in 0..std.num.max(d.left.len(), d.right.len()) + 2 {
-                    got.push(" ${scroll.position_of_row(r, true)},${scroll.position_of_row(r, false)}")
+                    got.push(" ${scroll.position_of_row(r, .Old)},${scroll.position_of_row(r, .New)}")
                 }
             }
             "CTX" => {

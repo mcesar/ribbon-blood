@@ -58,8 +58,8 @@ pub fn fill(mut marks: Vec<bool>, from: u64, to: u64, value: bool) {
 }
 
 /// A block's lines on one side.
-pub fn block_span(b: ribbon.model.Block, old_side: bool) -> ribbon.edits.Range {
-    if old_side { ribbon.edits.Range { start: b.a0, end: b.a1 } } else { ribbon.edits.Range { start: b.b0, end: b.b1 } }
+pub fn block_span(b: ribbon.model.Block, side: ribbon.model.Side) -> ribbon.edits.Range {
+    if side is .Old { ribbon.edits.Range { start: b.a0, end: b.a1 } } else { ribbon.edits.Range { start: b.b0, end: b.b1 } }
 }
 
 pub fn FileState.new(move diff: FileDiff) -> FileState {
@@ -93,7 +93,7 @@ pub fn FileState.new(move diff: FileDiff) -> FileState {
     }
 }
 
-pub fn FileState.side(f: FileState, old_side: bool) -> view SideMarks { if old_side { f.old } else { f.new } }
+pub fn FileState.side(f: FileState, side: ribbon.model.Side) -> view SideMarks { if side is .Old { f.old } else { f.new } }
 
 pub fn FileState.model(f: FileState) -> view ribbon.model.Model { f.diff.model }
 

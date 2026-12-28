@@ -26,10 +26,10 @@ test "U steps over the lines no test ran" {
         assert selected(a) == "new 10-10"
         assert notice(a).ends_with("not covered  (the coverage file is older than the changes)")
         // From the old side, where the line numbers differ.
-        a.select_lines(0, true, 20, 20)?
+        a.select_lines(0, .Old, 20, 20)?
         keys(mut a, "U")
         assert selected(a) == "new 30-31"
-        a.select_lines(0, true, 31, 31)?
+        a.select_lines(0, .Old, 31, 31)?
         keys(mut a, "U")
         assert selected(a) == "new 10-10"
         std.sys.write_text("/lcov.info", "SF:a.ts\nDA:10,1\n")?
@@ -97,7 +97,7 @@ test "R marks changes reviewed and goes on" {
         assert a.files[0].old.reviewed[9] && a.files[0].new.reviewed[9] && !a.files[0].new.reviewed[10]
         assert ribbon.reviewed.load(a.reviewed_file).len() == 1
         // Both changes in a selection.
-        a.select_lines(0, true, 28, 52)?
+        a.select_lines(0, .Old, 28, 52)?
         keys(mut a, "R")
         assert notice(a) == "2 changes reviewed  ·  all 3 changes reviewed"
         assert a.selection.is_none() && !a.is_visual()

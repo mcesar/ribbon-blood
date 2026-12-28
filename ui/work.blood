@@ -4,7 +4,7 @@ namespace ribbon.ui
 /// Runs one task on a worker, and sends its answers.
 pub fn work(task: Task, highlighter: ribbon.highlight.Highlighter, send: (move Answer) -> ()) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
     match task {
-        .Highlight { load, file, old_side, name, lines } => send(.Highlight { load, file, old_side, tokens: highlighter.highlight(name, lines) }),
+        .Highlight { load, file, side, name, lines } => send(.Highlight { load, file, side, tokens: highlighter.highlight(name, lines) }),
         .Blame { load, name, text, revision, ranges } => {
             if ribbon.history.blame_lines("", name, text, revision, ranges) is .Some(blame) { send(.Blame { load, name: name.clone(), blame: blame.clone() }) }
         }
@@ -57,9 +57,9 @@ pub fn work(task: Task, highlighter: ribbon.highlight.Highlighter, send: (move A
 /// Takes an answer from a worker.
 pub fn App.take(mut a: App, move answer: Answer) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     match move answer {
-        .Highlight { load, file, old_side, tokens } => {
+        .Highlight { load, file, side, tokens } => {
             if load == a.load && file < a.files.len() {
-                if old_side { a.files[file].old.tokens = move tokens } else { a.files[file].new.tokens = move tokens }
+                if side is .Old { a.files[file].old.tokens = move tokens } else { a.files[file].new.tokens = move tokens }
             }
         }
         .Blame { load, name, blame } => {

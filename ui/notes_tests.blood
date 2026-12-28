@@ -85,7 +85,7 @@ test "typing a note, with every key of the editor" {
     provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Empty } {
         let a = two_files()
         a.start_draft(false)
-        assert a.open is .Draft(d) && d.path == "a.ts" && !d.old_side && d.first == 20 && d.last == 20 && d.anchor == "twenty"
+        assert a.open is .Draft(d) && d.path == "a.ts" && d.side is .New && d.first == 20 && d.last == 20 && d.anchor == "twenty"
         // The change is on screen, so the editor knows its row.
         assert a.open is .Draft(d) && d.line_y is .Some(_)
         // Nothing typed: Enter does nothing.
@@ -139,7 +139,7 @@ test "typing a note, with every key of the editor" {
         assert a.notes.len() == 1 && picked_id(a) == "n1700000000000"
         let n = a.notes[0].clone()
         assert n.summary == "One!     \npé" && n.author == "you" && n.status == "open" && n.kind.is_empty() && n.anchor == .Some("twenty")
-        assert a.note_row(0) is .Some(at) && !at.old_side
+        assert a.note_row(0) is .Some(at) && at.side is .New
         // The next note goes on the lines of the picked one.
         a.start_draft(false)
         assert a.open is .Draft(d) && d.first == 20
@@ -155,9 +155,9 @@ test "typing a note, with every key of the editor" {
 test "a note goes on the selected lines, and is kept when it cannot be saved" {
     provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Empty } {
         let a = two_files()
-        a.select_lines(1, true, 4, 6)?
+        a.select_lines(1, .Old, 4, 6)?
         a.start_draft(false)
-        assert a.open is .Draft(d) && d.path == "b.ts" && d.old_side && d.first == 4 && d.last == 6 && d.anchor == "6"
+        assert a.open is .Draft(d) && d.path == "b.ts" && d.side is .Old && d.first == 4 && d.last == 6 && d.anchor == "6"
         std.sys.Fs.make_dir_all("/repo/.ribbon")?
         std.sys.Fs.write_atomic(a.notes_file, "{ broken")?
         type_text(mut a, "keep me")
@@ -171,7 +171,7 @@ test "a note goes on the selected lines, and is kept when it cannot be saved" {
 test "moves between notes, lists and deletes them" {
     provide { std.sys.MemFs, std.sys.Env.Empty } {
         let a = two_files()
-        a.step_note(true)
+        a.step_note(.Next)
         assert said(a) == "no notes (a adds one)"
         std.sys.Fs.make_dir_all("/repo/.ribbon")?
         std.sys.Fs.write_atomic("/repo/agent.json", "{\"files\":[{\"path\":\"b.ts\",\"annotations\":[{\"newRange\":[5,5],\"summary\":\"agent\"}]},{\"path\":\"gone.ts\",\"annotations\":[{\"summary\":\"far\"}]}]}")?
@@ -180,15 +180,15 @@ test "moves between notes, lists and deletes them" {
         assert a.notes.len() == 4
         a.position = 0
         for id in ["n1", "n2", ""] {
-            a.step_note(true)
+            a.step_note(.Next)
             assert picked_id(a) == id
         }
-        a.step_note(true)
+        a.step_note(.Next)
         assert said(a) == "no more notes below"
-        a.step_note(false)
+        a.step_note(.Previous)
         assert picked_id(a) == "n2"
-        a.step_note(false)
-        a.step_note(false)
+        a.step_note(.Previous)
+        a.step_note(.Previous)
         assert said(a) == "no more notes above" && picked_id(a) == "n1"
         // A note on the hidden side shows both sides.
         a.panes = .Old
@@ -243,32 +243,32 @@ test "decides on findings" {
 test "steps through a tour" {
     provide { std.sys.MemFs, std.sys.Env.Empty } {
         let a = two_files()
-        a.step_tour(true)
+        a.step_tour(.Next)
         assert said(a) == "no tour: ask Claude for one (it writes .ribbon/tour.json)"
         std.sys.Fs.make_dir_all("/repo/.ribbon")?
         let text = r#"{"title":"T","stops":[{"path":"a.ts","newRange":[19,21],"text":"Start."},{"path":"b.ts","oldRange":[1,1]},{"path":"b.ts","newRange":[90,91],"text":"x"},{"path":"no.ts","newRange":[1,1],"text":"y"}]}"#
         std.sys.Fs.write_atomic(a.tour_file, text)?
         a.load_notes()
         assert said(a) == "a tour with 4 stops: t starts it"
-        a.step_tour(true)
+        a.step_tour(.Next)
         assert said(a) == "T: stop 1/4  (t next, T back)" && a.tour_stop == .Some(0)
         // Its text goes under its lines, with a border above them.
         assert a.notes.len() == 2 && a.label_start == 0
         assert a.notes[0].kind == "tour-top" && a.notes[0].last == 18
         assert a.notes[1].author == "tour 1/4" && a.notes[1].summary == "Start."
-        assert a.in_tour_stop("a.ts", false, 18) && a.in_tour_stop("a.ts", false, 20) && !a.in_tour_stop("a.ts", false, 21) && !a.in_tour_stop("a.ts", true, 19)
+        assert a.in_tour_stop("a.ts", .New, 18) && a.in_tour_stop("a.ts", .New, 20) && !a.in_tour_stop("a.ts", .New, 21) && !a.in_tour_stop("a.ts", .Old, 19)
         // `a` with nothing selected acts on the stop.
         assert a.draft_target() is .Some(d) && d.path == "a.ts" && d.first == 19 && d.last == 21
-        a.step_tour(true)
-        assert a.notes.len() == 1 && a.notes[0].summary == "(no text)" && a.notes[0].old_side
-        a.step_tour(true)
+        a.step_tour(.Next)
+        assert a.notes.len() == 1 && a.notes[0].summary == "(no text)" && a.notes[0].side is .Old
+        a.step_tour(.Next)
         assert failed(a) && said(a) == "stop 3/4: stop 3 is past the end of b.ts"
-        a.step_tour(true)
+        a.step_tour(.Next)
         assert said(a) == "stop 4/4: no.ts is not in this diff"
-        a.step_tour(true)
+        a.step_tour(.Next)
         assert said(a) == "the tour is over (T goes back)" && a.tour_stop == .Some(3)
-        for _ in 0..3 { a.step_tour(false) }
-        a.step_tour(false)
+        for _ in 0..3 { a.step_tour(.Previous) }
+        a.step_tour(.Previous)
         assert said(a) == "this is the first stop" && a.tour_stop == .Some(0)
         // The files in memory have no times, so each change needs another size.
         // New line ranges keep the place, and new text starts the tour again.
@@ -278,7 +278,7 @@ test "steps through a tour" {
         assert a.refresh_notes()
         assert a.tour_stop is .None
         assert a.notes.is_empty()
-        a.step_tour(false)
+        a.step_tour(.Previous)
         assert a.tour_stop == .Some(0)
         std.sys.Fs.write_atomic(a.tour_file, "{")?
         a.load_notes()
@@ -609,8 +609,8 @@ test "a restart brings the view back" {
         a.search = .Some(ribbon.search.Search { query: "five" })
         a.picked_note = .Some(1)
         a.rebuild(.None)
-        a.navigate(0, false, .Some(29))?
-        let top = a.line_of(false, a.side_top(false))
+        a.navigate(0, .New, .Some(29))?
+        let top = a.line_of(.New, a.side_top(.New))
         assert top is .Some(_)
         let file = if a.restart() is .Some(.Restart { file }) { file.clone() } else { "" }
         assert file == "/repo/.ribbon/restart.json"
@@ -625,7 +625,7 @@ test "a restart brings the view back" {
         assert b.search is .Some(s) && s.query == "five" && !s.editing
         b.place_restored_top()
         assert b.restore_top is .None
-        assert b.line_of(false, b.side_top(false)) == top
+        assert b.line_of(.New, b.side_top(.New)) == top
         // A broken file changes nothing.
         std.sys.Fs.write_atomic(file, "{")?
         let c = two_files()
@@ -652,10 +652,10 @@ test "takes colors, checks, ages and new files" {
     provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Env.Empty } {
         let a = two_files()
         let tokens: Vec<Vec<ribbon.highlight.Token>> = [[]]
-        a.take(.Highlight { load: a.load + 1, file: 0, old_side: true, tokens: tokens.clone() })
+        a.take(.Highlight { load: a.load + 1, file: 0, side: .Old, tokens: tokens.clone() })
         assert a.files[0].old.tokens.is_empty()
-        a.take(.Highlight { load: a.load, file: 0, old_side: true, tokens: tokens.clone() })
-        a.take(.Highlight { load: a.load, file: 1, old_side: false, tokens: tokens.clone() })
+        a.take(.Highlight { load: a.load, file: 0, side: .Old, tokens: tokens.clone() })
+        a.take(.Highlight { load: a.load, file: 1, side: .New, tokens: tokens.clone() })
         assert a.files[0].old.tokens.len() == 1 && a.files[0].new.tokens.is_empty() && a.files[1].new.tokens.len() == 1
         a.take(.Checks { line: "CI ✓ 9 passed" })
         assert a.checks == .Some("CI ✓ 9 passed")
@@ -678,11 +678,11 @@ fn answers(task: ribbon.ui.Task) -> Vec<ribbon.ui.Answer> needs { std.sys.Proces
 
 test "a worker answers every task, also when the command cannot run" {
     provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Clock.Fixed, std.sys.Env.Fixed(environment([("PATH", "/bin"), ("REX_BLOCK", "b1")])?) } {
-        let colors = answers(.Highlight { load: 3, file: 1, old_side: true, name: "a.ts", lines: ["x", "y"] })
-        assert colors.len() == 1 && colors[0] is .Highlight { load, file, old_side, tokens } && load == 3 && file == 1 && old_side && tokens.len() == 2
+        let colors = answers(.Highlight { load: 3, file: 1, side: .Old, name: "a.ts", lines: ["x", "y"] })
+        assert colors.len() == 1 && colors[0] is .Highlight { load, file, side, tokens } && load == 3 && file == 1 && side is .Old && tokens.len() == 2
         // git gives no blame: no answer.
         assert answers(.Blame { load: 1, name: "a.ts", text: "x\n", revision: "HEAD", ranges: [ribbon.edits.Range { start: 0, end: 1 }] }).is_empty()
-        let look_up = ribbon.ui.LookUp { name: "Foo", revision: .None, near: "a.ts", old_side: false, nested: false, in_diff: Set.new(), top: "/repo" }
+        let look_up = ribbon.ui.LookUp { name: "Foo", revision: .None, near: "a.ts", side: .New, nested: false, in_diff: Set.new(), top: "/repo" }
         let found = answers(.LookUp { job: 5, look_up: move look_up })
         assert found.len() == 1 && found[0] is .LookUp { job, found: result, look_up: about, .. } && job == 5 && result.is_err() && about.name == "Foo"
         let age = ribbon.ui.AgeKey { revision: .None, path: "a.ts", line: 3 }

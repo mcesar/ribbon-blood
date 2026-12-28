@@ -30,22 +30,22 @@ test "i looks up the clicked or selected name" {
         let a = app_with([code_file()], settings)
         keys(mut a, "i")
         assert notice(a) == "click a name, then press i (or Ctrl-click or Alt-click it)"
-        let (x, y) = cell_of(a, 0, false, 1)
+        let (x, y) = cell_of(a, 0, .New, 1)
         click(mut a, x + 7, y, 0)
         keys(mut a, "i")
         let (job, look_up) = asked(a)?
         assert job == 1 && look_up.name == "total" && look_up.revision.is_none() && look_up.near == "src/code.ts"
-        assert !look_up.old_side && !look_up.nested && look_up.in_diff.contains("src/code.ts") && look_up.top == "/nowhere"
+        assert look_up.side is .New && !look_up.nested && look_up.in_diff.contains("src/code.ts") && look_up.top == "/nowhere"
         assert a.job is .Some(running) && running.label == "looking up total"
         // One job at a time.
         keys(mut a, "i")
         assert notice(a) == "still looking up total; Esc stops waiting" && a.tasks.len() == 1
         press(mut a, terminal.KEY_ESCAPE)
         // The old side is another commit. Ctrl-click and Alt-click ask at once.
-        let (old_x, old_y) = cell_of(a, 0, true, 1)
+        let (old_x, old_y) = cell_of(a, 0, .Old, 1)
         click(mut a, old_x + 15, old_y, terminal.MOD_CTRL)
         let (_, old) = asked(a)?
-        assert old.name == "price" && old.old_side && old.revision == .Some("HEAD~1")
+        assert old.name == "price" && old.side is .Old && old.revision == .Some("HEAD~1")
         assert a.selection.is_none() && !a.dragging
         press(mut a, terminal.KEY_ESCAPE)
         // A selected name comes before the clicked one.
@@ -64,7 +64,7 @@ test "i looks up the clicked or selected name" {
 test "a lookup opens the box, or says why not" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
         let a = test_app([code_file()])
-        let (x, y) = cell_of(a, 0, false, 1)
+        let (x, y) = cell_of(a, 0, .New, 1)
         click(mut a, x + 7, y, terminal.MOD_CTRL)
         answer(mut a, .Err("no git"))?
         assert failed(a) && notice(a) == "cannot look up total: no git"
@@ -89,7 +89,7 @@ test "a lookup opens the box, or says why not" {
 test "keys and the wheel move in the box" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
         let a = test_app([code_file()])
-        let (x, y) = cell_of(a, 0, false, 1)
+        let (x, y) = cell_of(a, 0, .New, 1)
         click(mut a, x + 7, y, terminal.MOD_CTRL)
         answer(mut a, .Ok([definition("a.ts", 1, 1, ribbon.model.split_lines(ribbon.ui.tests.numbers(50))), definition("b.ts", 2, 2, ["b"])]))?
         // 24 rows less the margin of 4, the title, the place and the keys.
@@ -127,7 +127,7 @@ test "keys and the wheel move in the box" {
 test "a name in the box opens its own box, and Backspace goes back" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
         let a = test_app([code_file()])
-        let (x, y) = cell_of(a, 0, false, 1)
+        let (x, y) = cell_of(a, 0, .New, 1)
         click(mut a, x + 7, y, terminal.MOD_CTRL)
         answer(mut a, .Ok([definition("a.ts", 9, 9, ["type Row = {", "  cell: Cell", "}"])]))?
         let place = ribbon.ui.definition_box(a.screen, 3)
@@ -155,7 +155,7 @@ test "a name in the box opens its own box, and Backspace goes back" {
 }
 
 fn open(mut a: ribbon.ui.App, d: ribbon.define.Definition) {
-    a.definition = .Some(ribbon.ui.DefinitionView { name: "x", source: "working tree", revision: .None, old_side: false, results: [d.clone()], current: 0, scroll: 0, tokens: [] })
+    a.definition = .Some(ribbon.ui.DefinitionView { name: "x", source: "working tree", revision: .None, side: .New, results: [d.clone()], current: 0, scroll: 0, tokens: [] })
 }
 
 test "Enter and e go to the definition" {
@@ -185,8 +185,8 @@ test "Enter and e go to the definition" {
 
 test "tells which lines of a definition the diff changes" {
     let a = test_app([long_file("a.ts")])
-    assert a.definition_in_diff(false, definition("a.ts", 9, 9, ["9", "ten", "11"])) == .Some([1])
-    assert a.definition_in_diff(true, definition("a.ts", 49, 49, ["49", "50"])) == .Some([1])
-    assert a.definition_in_diff(false, definition("a.ts", 1, 1, ["1"])) == .Some([])
-    assert a.definition_in_diff(false, definition("b.ts", 1, 1, ["1"])) == .None
+    assert a.definition_in_diff(.New, definition("a.ts", 9, 9, ["9", "ten", "11"])) == .Some([1])
+    assert a.definition_in_diff(.Old, definition("a.ts", 49, 49, ["49", "50"])) == .Some([1])
+    assert a.definition_in_diff(.New, definition("a.ts", 1, 1, ["1"])) == .Some([])
+    assert a.definition_in_diff(.New, definition("b.ts", 1, 1, ["1"])) == .None
 }

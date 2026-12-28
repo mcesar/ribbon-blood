@@ -9,9 +9,9 @@ pub fn definition_box(area: Rect, lines: u64) -> Rect {
 
 /// How a definition's lines stand in the diff on screen: which of them (0-based, into its lines) the
 /// diff changes, or `.None` when its file is not in the diff.
-pub fn App.definition_in_diff(a: App, old_side: bool, d: ribbon.define.Definition) -> Option<Vec<u64>> {
-    let file = a.file_index(d.path, old_side)?
-    let marks = a.files[file].side(old_side)
+pub fn App.definition_in_diff(a: App, side: ribbon.model.Side, d: ribbon.define.Definition) -> Option<Vec<u64>> {
+    let file = a.file_index(d.path, side)?
+    let marks = a.files[file].side(side)
     // The diff can be older than the file on disk, and shorter.
     .Some([i for i in 0..d.lines.len() if marks.changed.get_cloned(d.first - 1 + i) ?? false])
 }
@@ -52,11 +52,11 @@ pub fn filter_key(mut filter: str, key: Key, selected: u64, count: u64, page: u6
 }
 
 /// The files the file list shows.
-pub fn App.picker_files(a: App, filter: str) -> Vec<u64> { a.files_with_words(filter, false) }
+pub fn App.picker_files(a: App, filter: str) -> Vec<u64> { a.files_with_words(filter, .New) }
 
 /// A name to look up, and where it is.
 priv struct NameAt {
-    old_side: bool
+    side: ribbon.model.Side
     file: u64
     word: str
 }
@@ -67,18 +67,18 @@ priv fn App.definition_word(a: App) -> Option<NameAt> {
     if a.selection is .Some(s) {
         let (start, end) = s.bounds()
         if start.row == end.row && start != end {
-            let l = a.line_of(s.old_side, start.row)?
-            let text = a.text_of(s.old_side, start.row)?
-            let columns = a.selected_columns(s.old_side, start.row)?
+            let l = a.line_of(s.side, start.row)?
+            let text = a.text_of(s.side, start.row)?
+            let columns = a.selected_columns(s.side, start.row)?
             let word = ribbon.select.slice_columns(text, columns.start, columns.end).trim_view().to_owned()
             if ribbon.define.is_name(word) {
-                return .Some(NameAt { old_side: l.is_old, file: l.file, word })
+                return .Some(NameAt { side: l.side, file: l.file, word })
             }
         }
     }
     let word = a.clicked_word()?
     let at = a.clicked?
-    .Some(NameAt { old_side: at.old_side, file: at.file, word })
+    .Some(NameAt { side: at.side, file: at.file, word })
 }
 
 /// `i`: looks up the clicked or selected name.
@@ -86,9 +86,9 @@ pub fn App.show_definition(mut a: App) {
     let .Some(name) = a.definition_word() else {
         return a.say("click a name, then press i (or Ctrl-click or Alt-click it)")
     }
-    let revision = if name.old_side { a.old_revision.clone() } else { a.new_revision.clone() }
-    let near = a.files[name.file].diff.name(name.old_side).to_owned()
-    a.look_up(move name.word, move revision, move near, name.old_side, false)
+    let revision = if name.side is .Old { a.old_revision.clone() } else { a.new_revision.clone() }
+    let near = a.files[name.file].diff.name(name.side).to_owned()
+    a.look_up(move name.word, move revision, move near, name.side, false)
 }
 
 /// Asks where `name` is defined. `nested`: the name was clicked in the box, so the box it was in is
@@ -98,7 +98,7 @@ priv fn App.look_up(
     move name: str,
     move revision: Option<str>,
     move near: str,
-    old_side: bool,
+    side: ribbon.model.Side,
     nested: bool,
 ) {
     let .Some(job) = a.start_job("looking up $name") else { return }
@@ -107,13 +107,13 @@ priv fn App.look_up(
         in_diff.insert(f.diff.old_name.clone())
         in_diff.insert(f.diff.new_name.clone())
     }
-    let look_up = LookUp { name, revision, near, old_side, nested, in_diff, top: a.top.clone() }
+    let look_up = LookUp { name, revision, near, side, nested, in_diff, top: a.top.clone() }
     a.tasks.push(.LookUp { job, look_up })
 }
 
 /// Opens the definition box on what a search found. The caller ends the job first.
 pub fn App.take_look_up(mut a: App, move look_up: LookUp, move found: Result<Vec<ribbon.define.Definition>, str>, move tokens: Vec<Vec<ribbon.highlight.Token>>) {
-    let LookUp { name, revision, old_side, nested, .. } = look_up
+    let LookUp { name, revision, side, nested, .. } = look_up
     let results = match move found {
         .Ok(definitions) => definitions,
         .Err(message) => return a.fail("cannot look up $name: $message"),
@@ -129,7 +129,7 @@ pub fn App.take_look_up(mut a: App, move look_up: LookUp, move found: Result<Vec
         name,
         source,
         revision,
-        old_side,
+        side,
         results,
         current: 0,
         scroll: 0,
@@ -167,8 +167,8 @@ pub fn App.click_in_definition(mut a: App, x: u64, y: u64) {
     let number_width = std.text.decimal_len(d.first + d.lines.len() - 1) + 3
     if x < code.x + number_width || index >= d.lines.len() { return }
     let .Some(name) = ribbon.define.word_at(d.lines[index], x - code.x - number_width) else { return }
-    let old_side = open.old_side
-    a.look_up(move name, open.revision.clone(), d.path.clone(), old_side, true)
+    let side = open.side
+    a.look_up(move name, open.revision.clone(), d.path.clone(), side, true)
 }
 
 priv fn App.close_definition(mut a: App) {
@@ -205,10 +205,10 @@ pub fn App.scroll_definition(mut a: App, by: i64) {
 }
 
 /// Shows the next or previous result.
-priv fn App.step_definition(mut a: App, forward: bool) {
+priv fn App.step_definition(mut a: App, direction: Direction) {
     let .Some(open) = std.mem.take(mut a.definition) else { return }
     let count = open.results.len()
-    let step = if forward { 1 } else { count - 1 }
+    let step = if direction is .Next { 1 } else { count - 1 }
     open.current = (open.current + step) % count
     open.scroll = 0
     let d: view ribbon.define.Definition = open.results[open.current]
@@ -223,9 +223,9 @@ pub fn App.apply_definition_key(mut a: App, key: Key) needs { std.sys.Fs } {
         _ if key.closes_list('i') => a.close_definition(),
         ui.tokens.KEY_BACKSPACE | 'b' => a.definition_go_back(),
         'o' if key.ctrl() => a.definition_go_back(),
-        'N' | ui.tokens.KEY_LEFT => a.step_definition(false),
-        'n' | ui.tokens.KEY_RIGHT => a.step_definition(true),
-        ui.tokens.KEY_TAB => a.step_definition(!key.shift()),
+        'N' | ui.tokens.KEY_LEFT => a.step_definition(.Previous),
+        'n' | ui.tokens.KEY_RIGHT => a.step_definition(.Next),
+        ui.tokens.KEY_TAB => a.step_definition(if key.shift() { .Previous } else { .Next }),
         'j' | ui.tokens.KEY_DOWN => a.scroll_definition(1),
         'k' | ui.tokens.KEY_UP => a.scroll_definition(-1),
         ' ' | ui.tokens.KEY_PAGE_DOWN => a.scroll_definition(rows.to_i64()),
@@ -246,11 +246,11 @@ priv fn App.go_to_definition(mut a: App, in_diff: bool) needs { std.sys.Fs } {
     let d: view ribbon.define.Definition = open.results[open.current]
     let last = d.first + d.lines.len() - 1
     // In the diff when the lines are there: the diff can be older than the files on disk.
-    let file = a.file_index(d.path, open.old_side).filter { i =>
-        last <= a.files[i].diff.lines(open.old_side).len()
+    let file = a.file_index(d.path, open.side).filter { i =>
+        last <= a.files[i].diff.lines(open.side).len()
     }
     if in_diff && file is .Some(i) {
-        a.select_lines(i, open.old_side, d.line, last) catch { Refused { message } => a.fail(message) }
+        a.select_lines(i, open.side, d.line, last) catch { Refused { message } => a.fail(message) }
         return
     }
     let path = std.path.normalize(std.path.join(a.top, d.path))

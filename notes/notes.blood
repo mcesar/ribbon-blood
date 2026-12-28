@@ -23,7 +23,7 @@ impl std.Show for Error {
 pub struct Note {
     pub id: str = ""
     pub path: str
-    pub old_side: bool = false
+    pub side: ribbon.model.Side = .New
     /// 1-based, inclusive.
     pub first: u64
     pub last: u64
@@ -285,7 +285,7 @@ priv fn to_note(a: Annotation, path: str, editable: bool) -> Note fails { ribbon
     Note {
         id: a.id.clone(),
         path: path.clone(),
-        old_side: a.new_range.is_none() && a.old_range.is_some(),
+        side: if a.new_range.is_none() && a.old_range.is_some() { .Old } else { .New },
         first,
         last,
         anchor: a.anchor.clone(),
@@ -350,8 +350,8 @@ pub fn add(path: str, note: Note) needs { std.sys.Fs } fails { Error, std.sys.Io
     let range = (note.first, note.last)
     let a = Annotation {
         id: note.id.clone(),
-        new_range: if note.old_side { .None } else { .Some(range) },
-        old_range: if note.old_side { .Some(range) } else { .None },
+        new_range: if note.side is .New { .Some(range) } else { .None },
+        old_range: if note.side is .Old { .Some(range) } else { .None },
         anchor: note.anchor.clone(),
         summary: note.summary.clone(),
         rationale: note.rationale.clone(),
