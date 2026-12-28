@@ -1,0 +1,98 @@
+/// Text selection on one side of the view, and copying it to the clipboard.
+namespace ribbon.select
+
+/// The screen columns of a tab, as drawn.
+pub const TAB_WIDTH: u64 = 4
+
+/// The end column of a row that is selected to its end.
+pub const OPEN_END: u64 = std.u64.MAX
+
+/// A place in a side's stream rows and text columns. In reading order: by row, then by column.
+@derive(Copy, Eq, Ord)
+pub struct Cell {
+    pub row: u64
+    pub column: u64
+}
+
+/// A selection on one side. The text column counts from the start of the line, so the selection
+/// stays on the same text when the view scrolls.
+@derive(Copy, Eq)
+pub struct Selection {
+    pub old_side: bool
+    pub anchor: Cell
+    pub head: Cell
+}
+
+/// The columns `from` up to, not including, `to`.
+@derive(Copy, Eq)
+pub struct Columns {
+    pub from: u64
+    pub to: u64
+}
+
+/// The first and last cell, in reading order. Both are selected.
+pub fn Selection.bounds(s: Selection) -> (Cell, Cell) {
+    if s.anchor <= s.head { (s.anchor, s.head) } else { (s.head, s.anchor) }
+}
+
+/// The selected columns of one row, or nothing when the row is outside.
+pub fn Selection.columns(s: Selection, row: u64) -> Option<Columns> {
+    let (start, end) = s.bounds()
+    if row < start.row || row > end.row { return .None }
+    .Some(Columns {
+        from: if row == start.row { start.column } else { 0 },
+        to: if row == end.row { end.column + 1 } else { OPEN_END },
+    })
+}
+
+priv fn char_width(c: std.text.Char) -> u64 {
+    if c == '\t' { TAB_WIDTH } else { std.text.char_width(c) }
+}
+
+/// The display width of a line, with tabs drawn as spaces.
+pub fn line_width(line: str) -> u64 {
+    let sum: u64 = 0
+    for c in line.chars() { sum += char_width(c) }
+    sum
+}
+
+/// The characters of `line` that are drawn in columns `from..to`. A character that is only partly
+/// inside counts as inside.
+pub fn slice_columns(line: str, from: u64, to: u64) -> view str {
+    let start: Option<u64> = .None
+    let end = line.len()
+    let column: u64 = 0
+    for (at, c) in line.char_indices() {
+        let next = column + char_width(c)
+        if start.is_none() && next > from { start = .Some(at) }
+        if column >= to {
+            end = at
+            break
+        }
+        column = next
+    }
+    if start is .Some(first) && first < end { return line[first..end] }
+    line[0..0]
+}
+
+/// Runs a program with `text` as its input.
+priv fn feed(program: str, text: str) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    let child = std.sys.spawn_stdin(std.sys.command(program))?
+    try { child.write_all(text)? } catch {
+        e => {
+            std.sys.PipeChild.abort(move child)
+            fail e
+        }
+    }
+    std.sys.PipeChild.close(move child)?
+}
+
+/// Copies text to the system clipboard. OSC 52 asks the terminal to do it, which also works over
+/// ssh; on a local Mac, pbcopy does it too, for terminals that do not allow OSC 52.
+pub fn copy(text: str) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    if std.os.target() is .MacOs && std.sys.Env.var_bytes("SSH_TTY").is_none() {
+        // The terminal may still take the text when pbcopy fails.
+        let _ = try feed("pbcopy", text)
+    }
+    std.sys.Stdio.write_out("\u{1b}]52;c;${std.enc.base64_str(text, .Standard)}\u{7}")?
+}

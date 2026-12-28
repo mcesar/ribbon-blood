@@ -1,0 +1,47 @@
+namespace ribbon.search.tests
+
+@derive(std.Json)
+struct Case { line: str, query: str, out: Vec<Vec<u64>> }
+
+fn show(ranges: Vec<ribbon.edits.Range>) -> str {
+    let out = ""
+    for r in ranges { out.push("${r.start}-${r.end} ") }
+    out
+}
+
+test "find_all matches the Rust cases" {
+    provide { std.sys.Host } {
+        let cases: u64 = 0
+        let wrong: Vec<str> = []
+        for line in std.sys.Fs.read_text("search/testdata/rust_cases.jsonl")?.lines() {
+            let c: Case = std.json.decode<Case>(line)?
+            let want = ""
+            for r in c.out { want.push("${r[0]}-${r[1]} ") }
+            let got = show(ribbon.search.find_all(c.line, c.query))
+            if got != want { wrong.push("find_all(${c.line}, ${c.query}) = $got, want $want") }
+            cases += 1
+        }
+        std.sys.Stdio.eprintln("$cases search cases, ${wrong.len()} wrong")
+        for i in 0..std.num.min(wrong.len(), 5) { std.sys.Stdio.eprintln(wrong[i]) }
+        assert cases == 4000
+        assert wrong.is_empty()
+    }
+}
+
+test "finds every match with smart case" {
+    assert show(ribbon.search.find_all("total = Total + total", "total")) == "0-5 8-13 16-21 "
+    assert show(ribbon.search.find_all("total = Total + total", "Total")) == "8-13 "
+    assert show(ribbon.search.find_all("aaaa", "aa")) == "0-2 2-4 "
+    assert show(ribbon.search.find_all("abc", "")) == ""
+    assert show(ribbon.search.find_all("é total", "total")) == "3-8 "
+}
+
+test "a capital letter in any script makes the search exact" {
+    assert show(ribbon.search.find_all("aℂ Aℂ", "aℂ")) == "0-4 "
+    assert show(ribbon.search.find_all("aǅ Aǅ", "aǅ")) == "0-3 4-7 "
+}
+
+test "has_all_words needs every word" {
+    assert ribbon.search.has_all_words("copy the change", ["copy", "chan"])
+    assert !ribbon.search.has_all_words("copy the change", ["copy", "paste"])
+}

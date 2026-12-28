@@ -1,0 +1,51 @@
+/// Handlebars templates: only the parts in braces have colors, not the HTML around them.
+namespace ribbon.highlight
+
+priv fn handlebars_word(word: str, marked: bool, next: u8) -> Kind {
+    match word {
+        "each" | "if" | "unless" | "else" | "with" | "log" | "in" | "inline" => .Keyword,
+        _ => if marked { .Function } else if next == '=' { .Attribute } else { .Variable },
+    }
+}
+
+/// The end and the kind of the piece at `at`.
+priv fn handlebars_piece(
+    mut in_braces: bool, line: str, at: u64, mut out: Vec<Piece>,
+) -> (u64, Kind) {
+    if !in_braces {
+        let .Some(open) = index_from(line, "{{", at) else { return (line.len(), .Text) }
+        add(mut out, open, .Text)
+        if byte_at(line, open + 2) == '!' && end_of_mark(line, "}}", open) is .Some(first) {
+            let end = first
+            while end_of_mark(line, "}}", end) is .Some(more) { end = more }
+            return (end, .Comment)
+        }
+        in_braces = true
+        return (open + if byte_at(line, open + 2) == '{' { 3 } else { 2 }, .Preproc)
+    }
+    let c = line.byte(at)
+    let next = byte_at(line, at + 1)
+    match c {
+        '}' if next == '}' => {
+            in_braces = false
+            (at + if byte_at(line, at + 2) == '}' { 3 } else { 2 }, .Preproc)
+        }
+        _ if is_space(c) => (skip_space(line, at), .Text),
+        '"' | '\'' => (quoted_end(line, at), .String),
+        _ if is_digit(c) => (number_end(line, at), .Number),
+        _ if is_word(c) || (c is '#' | '/' && is_word(next)) => {
+            let start = if is_word(c) { at } else { at + 1 }
+            let end = dashed_end(line, start)
+            (end, handlebars_word(line[start..end], start > at, byte_at(line, end)))
+        }
+        _ => (at + 1, if c == '>' { .Keyword } else { .Punctuation }),
+    }
+}
+
+priv fn scan_handlebars(lines: [str]) -> Vec<Vec<Piece>> {
+    let in_braces = false
+    [
+        split_line(line) { at, out => handlebars_piece(mut in_braces, line, at, mut out) }
+        for line in lines
+    ]
+}

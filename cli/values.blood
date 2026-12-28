@@ -1,0 +1,197 @@
+/// Reads the values of flags and settings: numbers, quoted texts and times.
+namespace ribbon.cli
+
+@derive(Copy)
+pub enum IntProblem { Syntax, Range }
+
+pub fn IntProblem.words(p: IntProblem) -> str {
+    match p {
+        .Syntax => "invalid syntax",
+        .Range => "value out of range",
+    }
+}
+
+/// Reads a whole number: decimal, or with `0x`, `0o`, `0b` or `0` in front in another base. `_`
+/// may stand between digits.
+pub fn parse_int(text: str) -> i64 fails { IntProblem } {
+    let negative = text.starts_with("-")
+    let at: u64 = if negative || text.starts_with("+") { 1 } else { 0 }
+    let (base, prefix): (u64, u64) = if text.len() > at + 1 && text.byte(at) == '0' {
+        match std.text.ascii_lower(text.byte(at + 1)) {
+            'x' => (16, 2),
+            'o' => (8, 2),
+            'b' => (2, 2),
+            _ => (8, 1),
+        }
+    } else {
+        (10, 0)
+    }
+    at += prefix
+    if at >= text.len() { fail .Syntax }
+    let limit: u64 = if negative { 9_223_372_036_854_775_808 } else { 9_223_372_036_854_775_807 }
+    let n: u64 = 0
+    let too_large = false
+    // `_` may follow the prefix or a digit, and must not be last.
+    let can_separate = prefix > 0
+    for i in at..text.len() {
+        let c = text.byte(i)
+        if c == '_' {
+            if !can_separate { fail .Syntax }
+            can_separate = false
+            continue
+        }
+        let d = std.num.digit_value(c).to_u64()
+        if d >= base { fail .Syntax }
+        can_separate = true
+        if n > (limit - d) / base { too_large = true } else { n = n * base + d }
+    }
+    if !can_separate { fail .Syntax }
+    if too_large { fail .Range }
+    if !negative { return n.to_i64() }
+    if n == limit { std.i64.MIN } else { 0 - n.to_i64() }
+}
+
+/// A flag's value: a text in double quotes is read with its escapes, any other is as it is. None
+/// when the quotes or escapes are wrong.
+pub fn unquote(text: str) -> Option<str> {
+    if !text.starts_with("\"") { return .Some(text.clone()) }
+    if text.len() < 2 || !text.ends_with("\"") { return .None }
+    let bytes = std.bytes.of_str(text)
+    let end = bytes.len() - 1
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 1
+    while i < end {
+        let c = bytes[i]
+        i += 1
+        if c == '"' || c == '\n' { return .None }
+        if c != '\\' {
+            out.push_byte(c)
+            continue
+        }
+        if i >= end { return .None }
+        let kind = bytes[i]
+        i += 1
+        let simple: Option<u8> = match kind {
+            'a' => .Some(7),
+            'b' => .Some(8),
+            'f' => .Some(12),
+            'n' => .Some(10),
+            'r' => .Some(13),
+            't' => .Some(9),
+            'v' => .Some(11),
+            '\\' | '"' => .Some(kind),
+            _ => .None,
+        }
+        if simple is .Some(b) {
+            out.push_byte(b)
+            continue
+        }
+        let (base, count): (u64, u64) = match kind {
+            'x' => (16, 2),
+            'u' => (16, 4),
+            'U' => (16, 8),
+            _ => (8, 3),
+        }
+        // An octal escape has no letter in front.
+        if base == 8 { i -= 1 }
+        if i + count > end { return .None }
+        let value: u64 = 0
+        for digit in bytes.view_of()[i..i + count] {
+            let d = std.num.digit_value(digit).to_u64()
+            if d >= base { return .None }
+            value = value * base + d
+        }
+        i += count
+        if kind == 'u' || kind == 'U' {
+            // Eight hex digits fit in 32 bits.
+            out.push_str(std.text.from_scalar(std.text.Char.check(value.to_u32())?))
+        } else {
+            if value > 255 { return .None }
+            out.push_byte(value.to_u8())
+        }
+    }
+    .Some(std.text.from_utf8_lossy(out))
+}
+
+const MAX_NS: u64 = 9_223_372_036_854_775_807
+
+/// Nanoseconds in a unit of time.
+priv fn unit_ns(unit: str) -> Option<u64> {
+    match unit {
+        "ns" => .Some(1),
+        "us" | "µs" | "μs" => .Some(1_000),
+        "ms" => .Some(1_000_000),
+        "s" => .Some(1_000_000_000),
+        "m" => .Some(60_000_000_000),
+        "h" => .Some(3_600_000_000_000),
+        _ => .None,
+    }
+}
+
+/// Reads a length of time such as `500ms`, `1.5h` or `1m30s`, in nanoseconds. A negative one gives
+/// 0. None when it is not one, or too long.
+priv fn parse_duration(text: str) -> Option<u64> {
+    let negative = text.starts_with("-")
+    let at: u64 = if negative || text.starts_with("+") { 1 } else { 0 }
+    if text[at..] == "0" { return .Some(0) }
+    if at == text.len() { return .None }
+    let total: u64 = 0
+    while at < text.len() {
+        let whole: u64 = 0
+        let start = at
+        while at < text.len() && std.text.is_ascii_digit(text.byte(at)) {
+            let d = std.num.digit_value(text.byte(at)).to_u64()
+            if whole > (MAX_NS - d) / 10 { return .None }
+            whole = whole * 10 + d
+            at += 1
+        }
+        let digits = at - start
+        let part: f64 = 0.0
+        if at < text.len() && text.byte(at) == '.' {
+            at += 1
+            let scale: f64 = 1.0
+            while at < text.len() && std.text.is_ascii_digit(text.byte(at)) {
+                scale /= 10.0
+                part += std.num.digit_value(text.byte(at)).to_f64() * scale
+                at += 1
+                digits += 1
+            }
+        }
+        if digits == 0 { return .None }
+        let unit_start = at
+        while at < text.len() && text.byte(at) != '.' && !std.text.is_ascii_digit(text.byte(at)) { at += 1 }
+        let unit = unit_ns(text[unit_start..at])?
+        if whole > MAX_NS / unit { return .None }
+        let ns = whole * unit + (part * unit.to_f64()).to_u64()
+        if ns > MAX_NS || total > MAX_NS - ns { return .None }
+        total += ns
+    }
+    .Some(if negative { 0 } else { total })
+}
+
+/// The number without each `_` that stands between two digits.
+priv fn without_separators(text: str) -> str {
+    let kept = [text.byte(i) for i in 0..text.len() if !is_separator(text, i)]
+    std.text.from_utf8_lossy(kept)
+}
+
+priv fn is_separator(text: str, i: u64) -> bool {
+    text.byte(i) == '_' && i > 0 && i + 1 < text.len()
+        && std.text.is_ascii_digit(text.byte(i - 1)) && std.text.is_ascii_digit(text.byte(i + 1))
+}
+
+const NS_PER_MS: u64 = 1_000_000
+
+/// Reads the interval of `--watch`, in milliseconds: a time such as `500ms` or `2s`, or a number of
+/// seconds. Intervals under 50 ms become 50 ms.
+pub fn parse_interval(text: str) -> u64 fails { Error } {
+    let ns = if parse_duration(text) is .Some(d) {
+        d
+    } else {
+        let seconds = std.num.parse_f64(without_separators(text)) ?? 0.0
+        // Not a number is not above 0 either.
+        if seconds > 0.0 { std.num.min((seconds * 1_000_000_000.0).to_u64(), MAX_NS) } else { 0 }
+    }
+    if ns == 0 { fail Error { message: "--watch needs an interval like 500ms or 2s, not ${std.text.fmt_quoted(text)}" } }
+    std.num.max(ns / NS_PER_MS, 50)
+}

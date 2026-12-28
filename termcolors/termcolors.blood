@@ -1,0 +1,101 @@
+/// Asks the terminal for its background and palette colors, so the ribbon images match its color
+/// scheme, and whether it shows Kitty graphics. Call `query` before reading input events.
+namespace ribbon.termcolors
+
+/// The colors the terminal reported. A color it did not report is None.
+@derive(Copy, Eq)
+pub struct TermColors {
+    pub foreground: Option<ribbon.highlight.Rgb> = .None
+    pub background: Option<ribbon.highlight.Rgb> = .None
+    pub red: Option<ribbon.highlight.Rgb> = .None
+    pub green: Option<ribbon.highlight.Rgb> = .None
+    pub blue: Option<ribbon.highlight.Rgb> = .None
+    /// The terminal answered the Kitty graphics query with OK.
+    pub kitty_graphics: bool = false
+}
+
+priv const TIMEOUT_NS: u64 = 400_000_000
+
+/// How long to sleep when the terminal has not answered yet.
+priv const NAP: std.time.Duration = std.time.millis(1)
+
+/// The questions: the text and background colors, three palette colors, a 1x1 Kitty image that is
+/// checked but not stored, and the device attributes. Every terminal answers the last one, so its
+/// reply marks the end, and a terminal that ignores the others costs no waiting.
+priv const REQUEST: str = "\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b]4;1;?\x1b\\\x1b]4;2;?\x1b\\\x1b]4;4;?\x1b\\\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[c"
+
+/// Asks the terminal, and waits at most 0.4 seconds for its answers.
+pub fn query() -> TermColors needs { std.sys.Fs, std.sys.Tty, std.sys.Clock } {
+    ask() catch { std.sys.IoError => TermColors {} }
+}
+
+priv fn ask() -> TermColors needs { std.sys.Fs, std.sys.Tty, std.sys.Clock } fails { std.sys.IoError } {
+    // Reads that never block: macOS cannot tell whether /dev/tty has input.
+    let input = std.sys.Fs.open("/dev/tty", .ReadNonBlock)?
+    defer close(move input)
+    let output = std.sys.Fs.open("/dev/tty", .WriteOnly)?
+    defer close(move output)
+    // Raw mode, so the replies are neither shown nor held back until a newline.
+    let mode = (try std.sys.Tty.raw_mode(input)).ok()
+    let reply = exchange(input, output)
+    if mode is .Some(before) { let _ = try std.sys.Tty.restore(input, before) }
+    parse(reply)
+}
+
+priv fn close(move fd: std.os.Fd) needs { std.sys.Fs } { let _ = try std.sys.Fs.close(move fd) }
+
+/// Sends the questions and reads until the last answer or the time limit.
+priv fn exchange(input: std.os.Fd, output: std.os.Fd) -> str needs { std.sys.Fs, std.sys.Clock } {
+    let reply = std.bytes.Bytes.new()
+    let deadline = std.sys.Clock.now() + TIMEOUT_NS
+    if (try std.sys.Fs.write_all(output, std.bytes.of_str(REQUEST))).is_err() { return "" }
+    while !has_device_attributes(reply) && std.sys.Clock.now() < deadline {
+        match try std.sys.Fs.read_some(input, mut reply) {
+            .Ok(n) => if n == 0 { break },
+            .Err(e) => if e.kind is std.sys.IoKind.WouldBlock { std.sys.Clock.sleep(NAP) } else { break },
+        }
+    }
+    std.bytes.Bytes.into_str_lossy(move reply)
+}
+
+/// Finds `ESC [ ? ... c`.
+pub fn has_device_attributes(reply: [u8]) -> bool {
+    let at = std.bytes.find(reply, 0, reply.len(), b"\x1b[?")
+    reply[at..].any { c => c == 'c' }
+}
+
+/// Reads the terminal's answers, which can come in any order.
+pub fn parse(reply: str) -> TermColors {
+    TermColors {
+        foreground: color_after(reply, "]10;rgb:")
+        background: color_after(reply, "]11;rgb:")
+        red: color_after(reply, "]4;1;rgb:")
+        green: color_after(reply, "]4;2;rgb:")
+        blue: color_after(reply, "]4;4;rgb:")
+        kitty_graphics: reply.contains("_Gi=31;OK")
+    }
+}
+
+priv fn color_after(reply: str, prefix: str) -> Option<ribbon.highlight.Rgb> {
+    let .Some(at) = (try reply.find(prefix)).ok() else { return .None }
+    parse_rgb(reply[at + prefix.len()..])
+}
+
+/// Reads `rrrr/gggg/bbbb` with 1 to 7 hex digits a channel, scaled to 8 bits.
+priv fn parse_rgb(text: str) -> Option<ribbon.highlight.Rgb> {
+    let channels: [u8; 3] = [0, 0, 0]
+    let at: u64 = 0
+    for i in 0..3 {
+        let start = at
+        at = text.skip_bytes(at, std.text.is_ascii_hexdigit)
+        let digits = at - start
+        if digits == 0 || digits >= 8 { return .None }
+        let value = std.num.parse_u64_radix(text[start..at], 16) ?? 0
+        channels[i] = (value * 255 / ((1u64 << (4 * digits)) - 1)).to_u8()
+        if i == 2 { break }
+        // Anything between the digits and the slash is skipped.
+        let .Some(slash) = (try text.find_from("/", at)).ok() else { return .None }
+        at = slash + 1
+    }
+    .Some(ribbon.highlight.Rgb { r: channels[0], g: channels[1], b: channels[2] })
+}

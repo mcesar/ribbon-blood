@@ -1,0 +1,101 @@
+/// Slow work that runs away from the screen. The app asks by adding a `Task` to `App.tasks`; the
+/// event loop hands it to a worker, and gives the `Answer` to `App.take`. So the app itself never
+/// waits, and its tests need no threads.
+namespace ribbon.ui
+
+pub enum Task {
+    /// Syntax colors for one side of a file. `load` is the load it was asked for: a reload makes
+    /// older ones useless.
+    Highlight { load: u64, file: u64, old_side: bool, name: str, lines: Vec<str> }
+    /// Who wrote these lines of the old version of a file.
+    Blame { load: u64, name: str, text: str, revision: str, ranges: Vec<ribbon.edits.Range> }
+    /// Where a name is defined. The person waits for it (see `Job`).
+    LookUp { job: u64, look_up: LookUp }
+    /// When each definition's lines last changed.
+    Ages { top: str, wanted: Vec<AgeWanted> }
+    /// Posts a pull request review. The person waits for it.
+    PostReview { job: u64, pull_request: ribbon.github.PullRequest, verdict: ribbon.github.Verdict, summary: str, notes: Vec<ribbon.notes.Note> }
+    /// Posts one note as a comment, not in a review. The person waits for it.
+    PostComment { job: u64, pull_request: ribbon.github.PullRequest, note: ribbon.notes.Note }
+    /// Finds Claude's panes in Rex, for the requests with these ids. The person waits. `no_pane` is
+    /// what to say when there is none.
+    FindPanes { job: u64, ids: Vec<str>, no_pane: Notice }
+    /// Pastes text into Claude's pane. The person waits for it.
+    Send { job: u64, pane: ribbon.rexpane.Pane, text: str, ids: Vec<str> }
+    /// Writes pseudo code with a Claude that has no screen.
+    Explain { id: str, notes_file: str }
+    /// Shows the file of an explain request in a Rex popup. The person waits for it. `screen` is in
+    /// cells; `pixels` is its size in pixels, or zeros.
+    OpenFile { job: u64, path: str, screen: Rect, pixels: Pixels }
+}
+
+pub enum Answer {
+    Highlight { load: u64, file: u64, old_side: bool, tokens: Vec<Vec<ribbon.highlight.Token>> }
+    Blame { load: u64, name: str, blame: ribbon.history.Blame }
+    LookUp { job: u64, look_up: LookUp, found: Result<Vec<ribbon.define.Definition>, str>, tokens: Vec<Vec<ribbon.highlight.Token>> }
+    Age { key: AgeKey, commit: Option<ribbon.history.Commit> }
+    /// What was posted, or the error.
+    PostReview { job: u64, posted: Result<Posted, str>, note_ids: Vec<str> }
+    /// The comment's URL, or the error.
+    PostComment { job: u64, posted: Result<str, str>, note_ids: Vec<str> }
+    FindPanes { job: u64, ids: Vec<str>, panes: Result<Vec<ribbon.rexpane.Pane>, str>, no_pane: Notice }
+    Send { job: u64, pane: ribbon.rexpane.Pane, ids: Vec<str>, sent: Sent }
+    OpenFile { job: u64, error: Option<str> }
+    /// The Claude without a screen did not write the file for this request.
+    ExplainFailed { id: str }
+    /// With `--watch`: the files changed on disk.
+    Reload { files: Vec<FileDiff> }
+    /// The pull request's checks, in one line.
+    Checks { line: str }
+}
+
+/// A review on GitHub: its URL, and what to say about it.
+pub struct Posted {
+    pub url: str
+    pub text: str
+}
+
+/// What happened to a paste into Claude's pane.
+pub enum Sent {
+    Done
+    /// Claude shows a dialog, and an Enter would answer it: nothing was pasted.
+    Blocked
+    Failed(ribbon.rexpane.Error)
+}
+
+/// A search for a definition, and what to do with the result.
+pub struct LookUp {
+    pub name: str
+    /// The commit searched; `.None` for the working tree.
+    pub revision: Option<str>
+    /// The file the name was in: its own definitions come first.
+    pub near: str
+    pub old_side: bool
+    /// The name was clicked in the definition box, which is kept for Backspace.
+    pub nested: bool
+    /// Every file of the diff.
+    pub in_diff: Set<str>
+    pub top: str
+}
+
+/// Names a definition's lines.
+@derive(Eq, Hash)
+pub struct AgeKey {
+    pub revision: Option<str>
+    pub path: str
+    pub line: u64
+}
+
+pub struct AgeWanted {
+    pub key: AgeKey
+    pub first: u64
+    pub last: u64
+}
+
+/// The work the status line shows with a spinner. `Esc` drops it, and its late answer has an old
+/// id.
+pub struct Job {
+    pub id: u64
+    /// What it does, such as "looking up Foo".
+    pub label: str
+}

@@ -1,0 +1,424 @@
+/// Reads pull requests through the `gh` command: `ribbon pr [NUMBER]` reads one, the status line
+/// shows its checks, and `P` posts the notes as a review.
+namespace ribbon.github
+
+/// Why a command failed, in words for the person.
+pub struct Error { pub message: str }
+
+impl std.Show for Error {
+    fn show(e: Error, mut out: str) { out.push(e.message) }
+}
+
+/// One pull request.
+@derive(Eq)
+pub struct PullRequest {
+    pub number: u64
+    pub title: str
+    pub url: str
+    /// `owner/name` of the repository the pull request is in.
+    pub repo: str
+    pub base: str
+    pub head: str
+    pub base_ref: str
+}
+
+priv fn command(program: str, args: [str]) -> std.sys.Command {
+    std.sys.Command { args: args.to_vec(), ..std.sys.command(program) }
+}
+
+priv fn succeeded(out: std.sys.Output) -> bool { out.status is .Code(c) && c == 0 }
+
+priv fn gh(args: [str]) -> str needs { std.sys.Process } fails { Error } {
+    let out = std.sys.Process.run_status(command("gh", args)) catch {
+        e => fail Error { message: "cannot run gh (install the GitHub CLI: https://cli.github.com): $e" }
+    }
+    if !succeeded(out) { fail Error { message: "gh ${args[0]}: ${ribbon.text.trim(out.stderr)}" } }
+    out.stdout
+}
+
+priv fn git(args: [str]) -> str needs { std.sys.Process } fails { Error } {
+    let out = std.sys.Process.run_status(command("git", args)) catch {
+        e => fail Error { message: "cannot run git: $e" }
+    }
+    if !succeeded(out) {
+        let words = std.text.join(args.to_vec(), " ")
+        fail Error { message: "git $words: ${ribbon.text.trim(out.stderr)}" }
+    }
+    out.stdout
+}
+
+/// Reads `owner/name` from a pull request URL: `https://github.com/owner/name/pull/12`.
+pub fn repo_of(url: str) -> Option<str> {
+    let pieces = url.split("://")
+    if pieces.len() < 2 { return .None }
+    let parts = pieces[1].split("/")
+    if parts.len() < 3 { return .None }
+    .Some("${parts[1]}/${parts[2]}")
+}
+
+@derive(std.Json)
+priv struct ViewReply {
+    number: Option<u64>
+    title: Option<str>
+    url: Option<str>
+    @std.Json(rename: "baseRefOid")
+    base: Option<str>
+    @std.Json(rename: "headRefOid")
+    head: Option<str>
+    @std.Json(rename: "baseRefName")
+    base_ref: Option<str>
+}
+
+/// The arguments of `gh` that read a pull request by number or URL, or the one for the current
+/// branch.
+pub fn view_args(which: Option<str>) -> Vec<str> {
+    let args: Vec<str> = ["pr", "view"]
+    if which is .Some(w) { args.push(w.clone()) }
+    args.push("--json")
+    args.push("number,title,url,baseRefOid,headRefOid,baseRefName")
+    args
+}
+
+/// Reads what `gh pr view` sent.
+pub fn parse_view(text: str) -> PullRequest fails { Error } {
+    let view = std.json.decode<ViewReply>(text) catch {
+        e => fail Error { message: "gh pr view did not send JSON: ${e.format_in(text)}" }
+    }
+    let number = view.number ?? 0
+    let url = view.url ?? ""
+    let base = view.base ?? ""
+    let head = view.head ?? ""
+    let base_ref = view.base_ref ?? ""
+    if number == 0 || url.is_empty() || base.is_empty() || head.is_empty() || base_ref.is_empty() {
+        fail Error { message: "gh pr view sent no number, url or commits" }
+    }
+    let .Some(repo) = repo_of(url) else { fail Error { message: "cannot read the repository from $url" } }
+    PullRequest { number, title: view.title ?? "", url, repo, base, head, base_ref }
+}
+
+/// Reads a pull request by number or URL, or, with `.None`, the one for the current branch.
+pub fn view_pr(which: Option<str>) -> PullRequest needs { std.sys.Process } fails { Error } {
+    parse_view(gh(view_args(which))?)?
+}
+
+priv fn have(commit: str) -> bool needs { std.sys.Process } {
+    (try git(["cat-file", "-e", "$commit^{commit}"])).is_ok()
+}
+
+/// The remote for a repository in the output of `git remote -v`: the one whose URL names it, or
+/// else `origin`.
+pub fn remote_for(remotes: str, repo: str) -> str {
+    let wanted = repo.lower()
+    for line in ribbon.model.split_lines(remotes) {
+        let words = ribbon.text.squash(line).split(" ")
+        if words.len() < 2 { continue }
+        let url = words[1].lower()
+        if url.ends_with(".git") { url = url[..url.len() - 4].clone() }
+        if url.ends_with("/$wanted") || url.ends_with(":$wanted") { return words[0].clone() }
+    }
+    "origin"
+}
+
+/// Fetches both commits of a pull request when this clone does not have them. Only FETCH_HEAD
+/// changes: no branch is made or moved.
+pub fn fetch(pr: PullRequest) needs { std.sys.Process } fails { Error } {
+    if have(pr.base) && have(pr.head) { return }
+    let remote = remote_for(git(["remote", "-v"]) ?? "", pr.repo)
+    let _ = git(["fetch", "--quiet", "--no-tags", remote.clone(), "refs/pull/${pr.number}/head", pr.base_ref.clone()]) catch {
+        e => fail Error { message: "cannot fetch pull request #${pr.number} from $remote: $e" }
+    }
+    if !have(pr.base) || !have(pr.head) {
+        fail Error { message: "fetched $remote, but it does not have both commits of pull request #${pr.number}" }
+    }
+}
+
+/// The `git diff` arguments for what the pull request page shows: the head against the point where
+/// it left the base.
+pub fn diff_args(pr: PullRequest) -> Vec<str> { ["${pr.base}...${pr.head}"] }
+
+@derive(std.Json)
+priv struct Check {
+    name: Option<str> = .None
+    bucket: Option<str> = .None
+}
+
+/// The checks in one line, such as `CI ✗ 2 failed (lint, test) · 9 passed`. `.None` when the text is
+/// not a JSON list of checks.
+pub fn checks_line(text: str) -> Option<str> {
+    let .Ok(checks) = try std.json.decode<Vec<Option<Check>>>(text) else { return .None }
+    if checks.is_empty() { return .Some("CI: no checks") }
+    let failed: Vec<str> = []
+    let pending: u64 = 0
+    let pass: u64 = 0
+    for item in checks {
+        let check = item.clone() ?? Check {}
+        match check.bucket.clone() ?? "pending" {
+            "fail" | "cancel" => failed.push(or(check.name, "?")),
+            "pending" => { pending += 1 }
+            "pass" => { pass += 1 }
+            _ => {}
+        }
+    }
+    let parts: Vec<str> = []
+    let fail_count = failed.len()
+    if fail_count > 0 {
+        failed.dedup()
+        let more = failed.len() > 3
+        failed.truncate(3)
+        let names = std.text.join(failed, ", ")
+        if more { names.push(", …") }
+        parts.push("$fail_count failed ($names)")
+    }
+    if pending > 0 { parts.push("$pending running") }
+    parts.push("$pass passed")
+    let mark = if fail_count > 0 { "✗" } else if pending > 0 { "…" } else { "✓" }
+    .Some("CI $mark ${std.text.join(parts, " · ")}")
+}
+
+/// The text, or `fallback` when there is none or it is empty.
+priv fn or(text: Option<str>, fallback: str) -> str {
+    text.clone().filter { t => !t.is_empty() } ?? fallback.clone()
+}
+
+/// The checks now. `gh pr checks` exits with an error while checks fail or run, but its JSON is
+/// still good.
+pub fn checks(pr: PullRequest) -> Option<str> needs { std.sys.Process } {
+    let cmd = command("gh", ["pr", "checks", "${pr.number}", "--repo", pr.repo.clone(), "--json", "name,bucket"])
+    let .Ok(out) = try std.sys.Process.run_status(cmd) else { return .None }
+    checks_line(out.stdout)
+}
+
+/// A sorted set of one-based line numbers.
+pub struct LineSet { priv lines: Vec<u64> }
+
+pub fn LineSet.new(move lines: Vec<u64>) -> LineSet {
+    lines.sort()
+    lines.dedup()
+    LineSet { lines: move lines }
+}
+
+pub fn LineSet.contains(s: LineSet, line: u64) -> bool { (try s.lines.binary_search(line)).is_ok() }
+
+/// The largest line from `first` to `last`.
+pub fn LineSet.last_in(s: LineSet, first: u64, last: u64) -> Option<u64> {
+    let end = s.lines.view_of().partition_point { line => line <= last }
+    if end > 0 && s.lines[end - 1] >= first { .Some(s.lines[end - 1]) } else { .None }
+}
+
+/// The lines of the old side and the new side of one file that can take a comment.
+pub struct Sides {
+    pub old: LineSet
+    pub new: LineSet
+}
+
+priv fn line_set(lines: [ribbon.patch.Line]) -> LineSet { LineSet.new([l.n + 1 for l in lines]) }
+
+/// The lines GitHub accepts comments on, by path: the lines in the hunks of the diff.
+pub fn lines_in(diff: str) -> Map<str, Sides> {
+    let result: Map<str, Sides> = Map.new()
+    for file in ribbon.patch.parse(diff) {
+        result.insert(file.new_name.clone(), Sides { old: line_set(file.old_lines), new: line_set(file.new_lines) })
+    }
+    result
+}
+
+/// Reads the lines of a pull request that can take a review comment.
+pub fn commentable_lines(pr: PullRequest) -> Map<str, Sides> needs { std.sys.Process } fails { Error } {
+    lines_in(git(["-c", "core.quotepath=false", "diff", "-U3", "--no-color", "--no-ext-diff", "-M", "${pr.base}...${pr.head}"])?)
+}
+
+priv fn body(note: ribbon.notes.Note) -> str {
+    if note.rationale.is_empty() { note.summary.clone() } else { "${note.summary}\n\n${note.rationale}" }
+}
+
+/// A comment on lines of a pull request, as GitHub's API takes it.
+@derive(Eq, std.Json)
+pub struct ReviewComment {
+    pub path: str
+    pub line: u64
+    pub side: str
+    pub body: str
+    @std.Json(omit_empty)
+    pub start_line: Option<u64> = .None
+    @std.Json(omit_empty)
+    pub start_side: Option<str> = .None
+    @std.Json(omit_empty)
+    pub commit_id: Option<str> = .None
+}
+
+/// Makes review comments for notes, on the lines the diff shows. A note whose lines are not in the
+/// diff goes into the review's text, with its path and line.
+pub fn review(notes: [ribbon.notes.Note], lines: Map<str, Sides>) -> (Vec<ReviewComment>, Vec<str>) {
+    let comments: Vec<ReviewComment> = []
+    let elsewhere: Vec<str> = []
+    for note in notes {
+        if comment_on(note, lines) is .Some(comment) {
+            comments.push(comment.clone())
+        } else {
+            elsewhere.push("**${note.path}:${note.last}** ${body(note)}")
+        }
+    }
+    (move comments, move elsewhere)
+}
+
+priv fn comment_on(note: ribbon.notes.Note, lines: Map<str, Sides>) -> Option<ReviewComment> {
+    let .Some(sides) = lines.get_view(note.path) else { return .None }
+    let side = if note.old_side { "LEFT" } else { "RIGHT" }
+    let shown: view LineSet = if note.old_side { sides.old } else { sides.new }
+    let comment = ReviewComment { path: note.path.clone(), line: note.last, side: side.clone(), body: body(note) }
+    if !shows_all(shown, note.first, note.last) {
+        comment.line = shown.last_in(note.first, note.last)?
+    } else if note.first < note.last {
+        comment.start_line = .Some(note.first)
+        comment.start_side = .Some(side)
+    }
+    .Some(move comment)
+}
+
+priv fn shows_all(shown: LineSet, first: u64, last: u64) -> bool {
+    for line in first..=last {
+        if !shown.contains(line) { break false }
+    } else { true }
+}
+
+/// An open pull request: its number, and a line to pick it by.
+@derive(Eq)
+pub struct OpenPullRequest {
+    pub number: u64
+    pub line: str
+}
+
+@derive(std.Json)
+priv struct Author { login: Option<str> }
+
+@derive(std.Json)
+priv struct ListItem {
+    number: Option<u64>
+    title: Option<str>
+    author: Option<Author>
+    @std.Json(rename: "headRefName")
+    head: Option<str>
+    @std.Json(rename: "isDraft")
+    draft: Option<bool>
+}
+
+/// Reads what `gh pr list` sent.
+pub fn parse_list(text: str) -> Vec<OpenPullRequest> fails { Error } {
+    let list = std.json.decode<Vec<ListItem>>(text) catch {
+        e => fail Error { message: "gh pr list did not send JSON: ${e.format_in(text)}" }
+    }
+    let open: Vec<OpenPullRequest> = []
+    for pr in list {
+        let number = pr.number ?? 0
+        let draft = if pr.draft ?? false { " (draft)" } else { "" }
+        let login = or(pr.author.clone().and_then { move a => a.login }, "?")
+        open.push(OpenPullRequest { number, line: "#$number  ${pr.title ?? ""}$draft  ·  $login  ·  ${pr.head ?? ""}" })
+    }
+    open
+}
+
+/// Lists the open pull requests, newest first.
+pub fn list_open() -> Vec<OpenPullRequest> needs { std.sys.Process } fails { Error } {
+    parse_list(gh(["pr", "list", "--state", "open", "--limit", "200", "--json", "number,title,author,headRefName,isDraft"])?)?
+}
+
+/// How a review ends.
+@derive(Copy, Eq)
+pub enum Verdict { Comment, Approve, RequestChanges }
+
+priv fn Verdict.event(v: Verdict) -> str {
+    match v {
+        .Comment => "COMMENT",
+        .Approve => "APPROVE",
+        .RequestChanges => "REQUEST_CHANGES",
+    }
+}
+
+/// The verdict in words.
+pub fn Verdict.name(v: Verdict) -> str {
+    match v {
+        .Comment => "comment",
+        .Approve => "approve",
+        .RequestChanges => "request changes",
+    }
+}
+
+/// One POST to GitHub's API: the path, the JSON to send, and what it makes, in words.
+@derive(Eq)
+pub struct ApiRequest {
+    pub path: str
+    pub json: str
+    pub what: str
+}
+
+@derive(std.Json)
+priv struct ReviewBody {
+    commit_id: str
+    event: str
+    body: str
+    comments: Vec<ReviewComment>
+}
+
+/// The request that posts a review with comments on the head commit. The review's text is the
+/// summary, then the notes that have no line in the diff.
+pub fn review_request(pr: PullRequest, verdict: Verdict, summary: str, comments: [ReviewComment], elsewhere: [str]) -> ApiRequest {
+    let text: Vec<str> = []
+    if !ribbon.text.is_blank(summary) { text.push(ribbon.text.trim(summary).to_owned()) }
+    text.append_move(elsewhere.to_vec())
+    let json = std.json.encode(ReviewBody { commit_id: pr.head.clone(), event: verdict.event(), body: std.text.join(text, "\n\n"), comments: comments.to_vec() })
+    ApiRequest { path: "repos/${pr.repo}/pulls/${pr.number}/reviews", json, what: "the review" }
+}
+
+/// The request that posts one comment on its own, not in a review.
+pub fn comment_request(pr: PullRequest, comment: ReviewComment) -> ApiRequest {
+    let sent = comment.clone()
+    sent.commit_id = .Some(pr.head.clone())
+    ApiRequest { path: "repos/${pr.repo}/pulls/${pr.number}/comments", json: std.json.encode(sent), what: "the comment" }
+}
+
+/// Posts a review with comments, and returns the review's URL.
+pub fn post_review(pr: PullRequest, verdict: Verdict, summary: str, comments: [ReviewComment], elsewhere: [str]) -> str needs { std.sys.Process } fails { Error } {
+    post(pr, review_request(pr, verdict, summary, comments, elsewhere))?
+}
+
+/// Posts one comment, and returns the comment's URL.
+pub fn post_comment(pr: PullRequest, comment: ReviewComment) -> str needs { std.sys.Process } fails { Error } {
+    post(pr, comment_request(pr, comment))?
+}
+
+@derive(std.Json)
+priv struct ApiReply {
+    html_url: Option<str> = .None
+    message: Option<str> = .None
+    errors: Option<Vec<std.json.Value>> = .None
+}
+
+/// Reads what `gh api` answered: the URL of what it made, or of the pull request when the reply has
+/// none.
+pub fn parse_reply(pr: PullRequest, what: str, out: std.sys.Output) -> str fails { Error } {
+    let reply = std.json.decode<ApiReply>(out.stdout) ?? ApiReply {}
+    if succeeded(out) { return or(reply.html_url, pr.url) }
+    let texts: Vec<str> = []
+    for e in reply.errors ?? [] {
+        if e is .Str(s) { texts.push(s.clone()) }
+    }
+    let message = or(reply.message, ribbon.text.trim(out.stderr).to_owned())
+    fail Error { message: "GitHub refused $what: $message ${std.text.join(texts, "; ")}" }
+}
+
+/// Sends a request with `gh api`.
+priv fn post(pr: PullRequest, request: ApiRequest) -> str needs { std.sys.Process } fails { Error } {
+    let cmd = command("gh", ["api", "--method", "POST", request.path.clone(), "--input", "-"])
+    let out = run_with_input(cmd, request.json) catch {
+        e => fail Error { message: "cannot run gh: $e" }
+    }
+    parse_reply(pr, request.what, out)?
+}
+
+priv fn run_with_input(cmd: std.sys.Command, input: str) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+    // A program that stops before it reads everything says why on its error stream.
+    let _ = try child.write_all(input)
+    child.close_stdin()
+    std.sys.IoChild.close(move child)?
+}

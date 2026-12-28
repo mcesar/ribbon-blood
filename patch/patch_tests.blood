@@ -1,0 +1,85 @@
+/// Runs the cases that a small Rust program made with the original ribbon's `patch.rs` on real git
+/// output.
+namespace ribbon.patch.tests
+
+@derive(std.Json)
+struct Case {
+    @std.Json(rename: "in")
+    text: Option<str>
+    files: Option<std.json.Value>
+    strip_in: Option<str>
+    strip_out: Option<str>
+}
+
+fn id_value(id: Option<str>) -> std.json.Value {
+    if id is .Some(text) { ribbon.fields.text_value(text) } else { std.json.Value.Null }
+}
+
+fn lines_value(lines: [ribbon.patch.Line]) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for l in lines { out.push(ribbon.fields.list_value([ribbon.fields.int_value(l.n.to_i64()), ribbon.fields.text_value(l.text)])) }
+    ribbon.fields.list_value(out)
+}
+
+fn file_value(f: ribbon.patch.FilePatch) -> std.json.Value {
+    let (old, new) = f.sides()
+    let o = std.json.object()
+    o.push("old_name", ribbon.fields.text_value(f.old_name))
+    o.push("new_name", ribbon.fields.text_value(f.new_name))
+    o.push("old_id", id_value(f.old_id))
+    o.push("new_id", id_value(f.new_id))
+    o.push("old_lines", lines_value(f.old_lines))
+    o.push("new_lines", lines_value(f.new_lines))
+    o.push("old_missing", std.json.Value.Bool(f.old_missing))
+    o.push("new_missing", std.json.Value.Bool(f.new_missing))
+    o.push("binary", std.json.Value.Bool(f.binary))
+    o.push("sides", ribbon.fields.list_value([ribbon.fields.text_value(old), ribbon.fields.text_value(new)]))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+test "matches the Rust cases" {
+    provide { std.sys.Host } {
+        let t = ribbon.fields.tests.Tally.new()
+        for line in std.sys.Fs.read_text("patch/testdata/patch_cases.jsonl")?.lines() {
+            let c = std.json.decode<Case>(line)?
+            t.cases += 1
+            if c.strip_in is .Some(text) {
+                t.expect(ribbon.patch.strip_escapes(text) == (c.strip_out.clone() ?? ""), "strip ${t.cases}")
+                continue
+            }
+            let files: Vec<std.json.Value> = []
+            for f in ribbon.patch.parse(c.text.clone() ?? "") { files.push(file_value(f)) }
+            t.expect(ribbon.fields.tests.same(ribbon.fields.list_value(files), c.files.clone() ?? std.json.Value.Null), "case ${t.cases}")
+        }
+        t.print("patch")
+        assert t.wrong.is_empty()
+        assert t.cases == 93
+    }
+}
+
+const SHOW: str = "commit 1234\nAuthor: someone\n\n    Fix the total\n\ndiff --git a/src/a.ts b/src/a.ts\nindex 1111111..2222222 100644\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -2,3 +2,3 @@ function f() {\n one\n-two\n+TWO\n three\ndiff --git a/new.txt b/new.txt\nnew file mode 100644\nindex 0000000..3333333\n--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1,2 @@\n+x\n+y\n"
+
+test "reads files, hunks and ids" {
+    let files = ribbon.patch.parse(SHOW)
+    assert files.len() == 2
+    assert files[0].old_name == "src/a.ts" && files[0].new_name == "src/a.ts"
+    assert files[0].old_id == .Some("1111111") && files[0].new_id == .Some("2222222")
+    assert files[0].old_lines[1] == ribbon.patch.Line { n: 2, text: "two" }
+    assert files[0].sides() == ("\none\ntwo\nthree\n", "\none\nTWO\nthree\n")
+    assert files[1].old_missing && !files[1].new_missing
+    assert files[1].old_id == .None && files[1].new_id == .Some("3333333")
+    assert files[1].sides() == ("", "x\ny\n")
+}
+
+test "reads a plain unified diff and strips colors" {
+    let colored = "\u{1b}[1m--- a.txt\u{1b}[m\n\u{1b}[1m+++ b.txt\u{1b}[m\n\u{1b}[36m@@ -1 +1 @@\u{1b}[m\n\u{1b}[31m-old\u{1b}[m\n\u{1b}[32m+new\u{1b}[m\n"
+    let files = ribbon.patch.parse(ribbon.patch.strip_escapes(colored))
+    assert files.len() == 1
+    assert files[0].old_name == "a.txt" && files[0].new_name == "b.txt"
+    assert files[0].sides() == ("old\n", "new\n")
+}
+
+test "a name ends at Unicode white space" {
+    let files = ribbon.patch.parse("--- a/é.txt\u{a0}\n+++ \"b/é.txt\"\n@@ -1 +1 @@\n-a\n+b\n")
+    assert files[0].old_name == "é.txt" && files[0].new_name == "é.txt"
+}

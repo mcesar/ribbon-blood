@@ -1,0 +1,85 @@
+/// Tests for the JSON fields, and what the tests of the other modules need to compare JSON.
+namespace ribbon.fields.tests
+
+/// What a run of a file of cases found.
+pub struct Tally {
+    pub cases: u64
+    pub skipped: u64
+    pub wrong: Vec<str>
+}
+
+pub fn Tally.new() -> Tally { Tally { cases: 0, skipped: 0, wrong: [] } }
+
+pub fn Tally.expect(mut t: Tally, right: bool, what: str) {
+    if !right { t.wrong.push(what.clone()) }
+}
+
+pub fn Tally.print(t: Tally, name: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("$name: ${t.cases} cases, ${t.skipped} skipped, ${t.wrong.len()} wrong")
+    for i in 0..std.num.min(t.wrong.len(), 40) { std.sys.Stdio.eprintln(t.wrong[i]) }
+}
+
+/// True for the same JSON value, whatever the order of the fields. An object that has a field and
+/// one that lacks it differ.
+pub fn same(a: std.json.Value, b: std.json.Value) -> bool {
+    match a {
+        .Object { keys, values } => {
+            let .Object { keys: other_keys, .. } = b else { return false }
+            if keys.len() != other_keys.len() { return false }
+            for i in 0..keys.len() {
+                let .Some(v) = b.get_view(keys.get(i)) else { return false }
+                if !same(values.get(i), v) { return false }
+            }
+            true
+        }
+        .List(items) => {
+            let .List(others) = b else { return false }
+            if items.len() != others.len() { return false }
+            for i in 0..items.len() {
+                if !same(items.get(i), others.get(i)) { return false }
+            }
+            true
+        }
+        _ => a == b,
+    }
+}
+
+/// `value` without the fields for which `drop` is true, at any depth.
+pub fn without(value: std.json.Value, drop: (str, std.json.Value) -> bool) -> std.json.Value {
+    match value {
+        .Object { keys, values } => {
+            let o = std.json.object()
+            for i in 0..keys.len() {
+                if !drop(keys.get(i), values.get(i)) { o.push(keys.get(i), without(values.get(i), drop)) }
+            }
+            std.json.ObjectBuilder.finish(move o)
+        }
+        .List(items) => {
+            let out: Vec<std.json.Value> = []
+            for i in 0..items.len() { out.push(without(items.get(i), drop)) }
+            ribbon.fields.list_value(out)
+        }
+        _ => value.clone(),
+    }
+}
+
+test "takes known fields and keeps the others" {
+    let value = ribbon.fields.parse("{\"a\":\"x\",\"n\":null,\"i\":-3,\"r\":[1,null],\"big\":12345678901234567890.10,\"o\":{\"k\":[]}}")?
+    let f = ribbon.fields.Fields.of(value, "it")?
+    assert f.take_text("a")? == .Some("x")
+    assert f.take_text("a")? == .None
+    assert f.take_text("n")? == .None
+    assert f.take_int("i")? == .Some(-3)
+    assert f.take_ints("r")? == .Some([1, 0])
+    assert std.json.encode(f.finish(std.json.object())) == "{\"big\":12345678901234567890.10,\"o\":{\"k\":[]}}"
+}
+
+test "refuses wrong types, fields given twice and lone surrogates" {
+    let f = ribbon.fields.Fields.of(ribbon.fields.parse("{\"a\":1,\"b\":1.5,\"c\":\"\"}")?, "it")?
+    assert (try f.take_text("a")).is_err()
+    assert (try f.take_int("b")).is_err()
+    assert (try f.take_list("c")).is_err()
+    assert (try ribbon.fields.refuse_duplicates(ribbon.fields.parse("[{\"x\":{\"a\":1,\"a\":2}}]")?)).is_err()
+    assert (try ribbon.fields.parse("\"\\ud800\"")).is_err()
+    assert (try ribbon.fields.parse("{} x")).is_err()
+}

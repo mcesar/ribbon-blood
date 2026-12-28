@@ -1,0 +1,39 @@
+namespace ribbon.imports.tests
+
+@derive(std.Json)
+struct Case {
+    lines: Vec<str>
+    out: Vec<bool>
+}
+
+test "marks the same lines as the Rust cases" {
+    provide { std.sys.Host } {
+        let cases: u64 = 0
+        let wrong: u64 = 0
+        for line in std.sys.Fs.read_text("imports/testdata/rust_cases.jsonl")?.lines() {
+            let c = std.json.decode<Case>(line)?
+            cases += 1
+            if ribbon.imports.import_lines(c.lines) != c.out {
+                wrong += 1
+                if wrong <= 5 { std.sys.Stdio.eprintln("wrong: $line") }
+            }
+        }
+        std.sys.Stdio.eprintln("imports: $cases cases, $wrong wrong")
+        assert wrong == 0
+        assert cases == 3000
+    }
+}
+
+/// One digit per line: 1 for a line of an import.
+fn marks(text: str) -> str {
+    let out = ""
+    for m in ribbon.imports.import_lines(ribbon.model.split_lines(text)) { out.push(if m { "1" } else { "0" }) }
+    out
+}
+
+test "marks single and multi-line imports" {
+    assert marks("import { a } from 'x'\nimport {\n  b,\n  c,\n} from 'y'\nexport { d } from './d'\n\nconst e = 1\nexport const f = {\n}") == "1111110000"
+    assert marks("use std::io;\nuse crate::{\n    a,\n};\n\nfn main() {}") == "111100"
+    assert marks("from a import (\n    b,\n)\nimport os\nx = 1") == "11110"
+    assert marks("import (\n\t\"fmt\"\n)\nfunc main() {}") == "1110"
+}

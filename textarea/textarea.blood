@@ -1,0 +1,187 @@
+/// Text with a cursor, for typing notes: lines break at `\n`, and long lines wrap at spaces to
+/// the width of the box.
+namespace ribbon.textarea
+
+/// The text and its cursor.
+pub struct TextArea {
+    priv chars: Vec<std.text.Char> = []
+    /// An index into `chars`: the cursor sits before this character.
+    priv cursor: u64 = 0
+}
+
+/// The cursor's screen row and its column on that row.
+@derive(Copy, Eq)
+pub struct Place {
+    pub row: u64
+    pub column: u64
+}
+
+/// The display width of some characters.
+priv fn columns_of(chars: [std.text.Char]) -> u64 {
+    let width: u64 = 0
+    for c in chars { width += std.text.char_width(c) }
+    width
+}
+
+priv fn text_of(chars: [std.text.Char]) -> str {
+    let out = ""
+    for c in chars { out.push_char(c) }
+    out
+}
+
+pub fn TextArea.new() -> TextArea { TextArea {} }
+
+/// The whole text.
+pub fn TextArea.text(t: TextArea) -> str { text_of(t.chars) }
+
+/// True when the text is empty or only white space.
+pub fn TextArea.is_blank(t: TextArea) -> bool { t.chars.all { c => std.text.is_whitespace(c) } }
+
+/// Puts `c` before the cursor.
+pub fn TextArea.insert(mut t: TextArea, c: std.text.Char) { t.replace(t.cursor, t.cursor, [c]) }
+
+/// Inserts pasted text; line ends become `\n`, tabs four spaces, and other control characters
+/// go away.
+pub fn TextArea.insert_str(mut t: TextArea, text: str) {
+    let clean = text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ")
+    t.replace(t.cursor, t.cursor, [c for c in clean.chars() if c == '\n' || !is_control(c)])
+}
+
+priv fn is_control(c: std.text.Char) -> bool { c < 32 || (c >= 127 && c < 160) }
+
+/// Puts `with` in place of the characters from `start` up to `end`, and the cursor after it.
+priv fn TextArea.replace(mut t: TextArea, start: u64, end: u64, move with: Vec<std.text.Char>) {
+    let rest = t.chars.slice(end, t.chars.len())
+    t.chars.truncate(start)
+    t.cursor = start + with.len()
+    t.chars.append_move(move with)
+    t.chars.append_move(move rest)
+}
+
+/// Deletes the character before the cursor.
+pub fn TextArea.backspace(mut t: TextArea) {
+    if t.cursor > 0 { t.replace(t.cursor - 1, t.cursor, []) }
+}
+
+/// Deletes the character after the cursor.
+pub fn TextArea.delete(mut t: TextArea) {
+    if t.cursor < t.chars.len() { t.replace(t.cursor, t.cursor + 1, []) }
+}
+
+/// Deletes the word before the cursor (Ctrl-W, Alt-Backspace).
+pub fn TextArea.delete_word(mut t: TextArea) {
+    let start = t.cursor
+    while start > 0 && std.text.is_whitespace(t.chars[start - 1]) && t.chars[start - 1] != '\n' {
+        start -= 1
+    }
+    while start > 0 && !std.text.is_whitespace(t.chars[start - 1]) {
+        start -= 1
+    }
+    if start == t.cursor && start > 0 { start -= 1 }
+    t.replace(start, t.cursor, [])
+}
+
+/// Deletes the word after the cursor (Alt-D).
+pub fn TextArea.delete_word_forward(mut t: TextArea) { t.replace(t.cursor, t.word_end(), []) }
+
+/// Goes to the start of the word before the cursor (Alt-Left).
+pub fn TextArea.word_left(mut t: TextArea) {
+    while t.cursor > 0 && !std.text.is_alphanumeric(t.chars[t.cursor - 1]) { t.cursor -= 1 }
+    while t.cursor > 0 && std.text.is_alphanumeric(t.chars[t.cursor - 1]) { t.cursor -= 1 }
+}
+
+/// Goes to the end of the word after the cursor (Alt-Right).
+pub fn TextArea.word_right(mut t: TextArea) { t.cursor = t.word_end() }
+
+priv fn TextArea.word_end(t: TextArea) -> u64 {
+    let end = t.cursor
+    while end < t.chars.len() && !std.text.is_alphanumeric(t.chars[end]) { end += 1 }
+    while end < t.chars.len() && std.text.is_alphanumeric(t.chars[end]) { end += 1 }
+    end
+}
+
+/// Moves the cursor one character back.
+pub fn TextArea.left(mut t: TextArea) { t.cursor = t.cursor.saturating_sub(1) }
+
+/// Moves the cursor one character on.
+pub fn TextArea.right(mut t: TextArea) { t.cursor = std.num.min(t.cursor + 1, t.chars.len()) }
+
+/// Goes to the start of the screen row the cursor is on.
+pub fn TextArea.home(mut t: TextArea, columns: u64) {
+    let rows = t.rows(columns)
+    t.cursor = rows[t.cursor_row(rows)].start
+}
+
+/// Goes to the end of the screen row the cursor is on.
+pub fn TextArea.end(mut t: TextArea, columns: u64) {
+    let rows = t.rows(columns)
+    t.cursor = rows[t.cursor_row(rows)].end
+}
+
+/// Goes to the same column on the screen row above or below, or to the start or end at the
+/// edges.
+pub fn TextArea.vertical(mut t: TextArea, columns: u64, down: bool) {
+    let rows = t.rows(columns)
+    let row = t.cursor_row(rows)
+    // Above the first row, `row - 1` wraps around to an index that no row has.
+    let .Some(target) = rows.get_cloned(if down { row + 1 } else { row.wrapping_sub(1) }) else {
+        t.cursor = if down { t.chars.len() } else { 0 }
+        return
+    }
+    let column = columns_of(t.chars[rows[row].start..t.cursor])
+    t.cursor = target.start
+    let used: u64 = 0
+    while t.cursor < target.end && used + std.text.char_width(t.chars[t.cursor]) <= column {
+        used += std.text.char_width(t.chars[t.cursor])
+        t.cursor += 1
+    }
+}
+
+/// The screen rows as ranges of characters; `\n` belongs to no row. Long lines break after the
+/// last space that fits, or anywhere when a word is wider than the box.
+pub fn TextArea.rows(t: TextArea, columns: u64) -> Vec<ribbon.edits.Range> {
+    let limit = std.num.max(columns, 4)
+    let rows: Vec<ribbon.edits.Range> = []
+    let start: u64 = 0
+    for line_end in 0..=t.chars.len() {
+        if line_end != t.chars.len() && t.chars[line_end] != '\n' { continue }
+        while true {
+            let at = start
+            let used: u64 = 0
+            let after_space: Option<u64> = .None
+            while at < line_end && used + std.text.char_width(t.chars[at]) <= limit {
+                used += std.text.char_width(t.chars[at])
+                at += 1
+                if t.chars[at - 1] == ' ' { after_space = .Some(at) }
+            }
+            if at >= line_end {
+                rows.push(ribbon.edits.Range { start, end: line_end })
+                break
+            }
+            // Break after the space, which ends this row; a word too wide breaks anywhere.
+            let end = after_space ?? std.num.max(at, start + 1)
+            rows.push(ribbon.edits.Range { start, end })
+            start = end
+        }
+        start = line_end + 1
+    }
+    rows
+}
+
+/// The row the cursor is on. At a wrap point it is the start of the next row.
+pub fn TextArea.cursor_row(t: TextArea, rows: [ribbon.edits.Range]) -> u64 {
+    // The first row starts at 0, so there is always a row that starts at the cursor or before it.
+    rows.partition_point({ row => row.start <= t.cursor }) - 1
+}
+
+/// The cursor's row and its column on that row.
+pub fn TextArea.cursor_place(t: TextArea, columns: u64) -> Place {
+    let rows = t.rows(columns)
+    let row = t.cursor_row(rows)
+    Place { row, column: columns_of(t.chars[rows[row].start..t.cursor]) }
+}
+
+/// The text of a row.
+pub fn TextArea.row_text(t: TextArea, row: ribbon.edits.Range) -> str {
+    text_of(t.chars[row.start..row.end])
+}

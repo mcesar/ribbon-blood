@@ -1,0 +1,320 @@
+/// `E` asks the session that wrote the code for pseudo code or a diagram of the selected lines, and
+/// the answer opens in a Rex popup.
+namespace ribbon.ui
+
+/// `E`: picks what to ask for about the selected lines. With no selection, on an answered explain
+/// request picked with } / { and on screen, it opens its file again.
+pub fn App.explain(mut a: App) needs { std.sys.Fs, std.sys.Env } {
+    // Only a request on screen: the pick stays after scrolling away from it.
+    if a.selection is .None && a.picked_on_screen() is .Some(n)
+        && a.notes[n].is_explain() && !a.notes[n].artifact.is_empty() {
+        let file = a.notes[n].artifact.clone()
+        a.show_artifact(file)
+        return
+    }
+    if a.draft_target() is .None {
+        a.say("select lines, or scroll to a change, to explain them")
+        return
+    }
+    a.explain_menu = true
+}
+
+/// The key after `E`: p asks for pseudo code, d for a diagram.
+pub fn App.apply_explain_menu(mut a: App, key: Key) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    a.explain_menu = false
+    let diagram = key.code == 'd'
+    if key.code != 'p' && !diagram { return }
+    let .Some(draft) = a.draft_target() else { return }
+    let id = a.new_note_id()
+    let note = ribbon.notes.Note {
+        id: id.clone(),
+        path: draft.path.clone(),
+        old_side: draft.old_side,
+        first: draft.first,
+        last: draft.last,
+        anchor: .Some(draft.anchor.clone()),
+        summary: if diagram { "Show a diagram of these lines." } else { "Show pseudo code of these lines." },
+        author: "you",
+        status: "open",
+        kind: "explain",
+        artifact: ribbon.notes.explain_file(id, diagram),
+        editable: true,
+    }
+    // Marked before it is saved, so it shows as being answered from the start; `ribbon explain` marks
+    // it again with its own process id.
+    let headless = !diagram && can_explain()
+    let to_pane = !headless && a.via_pane()
+    if headless || to_pane { a.take_for_pane(id) }
+    try { a.add_note(note)? } catch {
+        e => {
+            ribbon.notes.untake(a.notes_file, id)
+            a.fail(e.message.clone())
+            return
+        }
+    }
+    a.asked.insert(id.clone())
+    let no_pane = "explain request saved: no Claude pane in this Rex session, so ask Claude to write it; it opens here"
+    if headless {
+        a.tasks.push(.Explain { id, notes_file: a.notes_file.clone() })
+        a.say("explain request saved: Claude writes it now, and it opens here")
+    } else {
+        a.hand_off_or_say(to_pane, id, no_pane)
+    }
+}
+
+/// Whether `ribbon explain` can write pseudo code with a Claude that has no screen: the `claude`
+/// command is installed, and RIBBON_EXPLAIN_MODEL is not "off".
+priv fn can_explain() -> bool needs { std.sys.Env, std.sys.Fs } {
+    (std.sys.Env.var("RIBBON_EXPLAIN_MODEL") ?? "") != "off" && std.sys.which("claude", .AllowScripts) is .Some(_)
+}
+
+/// A pseudo code request that the Claude without a screen failed to write: it goes to Claude's pane,
+/// or stays open for the person to ask Claude.
+pub fn App.explain_fallback(mut a: App, id: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    ribbon.notes.untake(a.notes_file, id)
+    if !a.notes.any({ n => n.id == id && n.is_open() }) { return }
+    let log = std.path.join(ribbon.notes.taken_dir(a.notes_file), "$id.log")
+    let text = "the headless Claude could not write the pseudo code (see $log): ask Claude to write it"
+    if a.via_pane() {
+        a.take_for_pane(id)
+        a.hand_off(id, Notice { text, failed: true })
+    } else {
+        a.fail(text)
+    }
+}
+
+/// Opens the files of the explain requests made in this ribbon that Claude answered since. Each opens
+/// once. While other work runs they wait, because opening one is work too.
+pub fn App.open_answered(mut a: App) needs { std.sys.Fs, std.sys.Env } {
+    for i in 0..a.notes.len() {
+        if a.job is .Some(_) { return }
+        let n = a.notes[i].clone()
+        if !a.asked.contains(n.id) || n.is_open() || n.artifact.is_empty() { continue }
+        if std.sys.Fs.exists(a.repo_path(n.artifact)) ?? false {
+            a.asked.remove(n.id)
+            a.show_artifact(n.artifact)
+        }
+    }
+}
+
+/// A path relative to the top of the repository, the folder of `.ribbon`.
+pub fn App.repo_path(a: App, relative: str) -> str { std.path.join(repo_of(a.notes_file), relative) }
+
+priv fn repo_of(notes_file: str) -> str { ribbon.notes.dir_of(ribbon.notes.dir_of(notes_file)) }
+
+/// Opens an explain request's file in a Rex popup, or outside Rex says how to see it.
+priv fn App.show_artifact(mut a: App, relative: str) needs { std.sys.Fs, std.sys.Env } {
+    let path = a.repo_path(relative)
+    if !(std.sys.Fs.exists(path) ?? false) {
+        a.say("not written yet: $relative")
+        return
+    }
+    if std.sys.Env.var_non_empty(REX_BLOCK) is .None {
+        a.say("explanation ready: ribbon view $relative")
+        return
+    }
+    if a.start_job("opening $relative") is .Some(job) {
+        a.tasks.push(.OpenFile { job, path, screen: a.screen, pixels: a.pixels })
+    }
+}
+
+/// The Rex block this ribbon runs in.
+const REX_BLOCK: str = "REX_BLOCK"
+
+/// Runs `ribbon explain ID` in a session of its own, so it finishes even when this ribbon quits first,
+/// and waits for it. The answer comes back through the notes file. False when it failed.
+priv fn run_explain(id: str, notes_file: str) -> bool needs { std.sys.Process } {
+    let .Ok(program) = try std.sys.Process.self_path() else { return false }
+    let cmd = std.sys.command(program)
+    std.sys.arg(mut cmd, "explain")
+    std.sys.arg(mut cmd, id)
+    std.sys.in_dir(mut cmd, repo_of(notes_file))
+    run_on_its_own(cmd)
+}
+
+/// Runs a command that must not end with this program. False when it failed. When the worker is told
+/// to stop, the command goes on alone.
+priv fn run_on_its_own(cmd: std.sys.Command) -> bool needs { std.sys.Process } {
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+    let .Ok(child) = try std.sys.spawn_io(cmd, options) else { return false }
+    let ended: Option<std.sys.Exit> = .None
+    while ended is .None && !std.tasks.scope_cancelled() {
+        match try child.wait_within(200_000_000) {
+            .Ok(exit) => { ended = exit }
+            .Err(_) => break,
+        }
+    }
+    if ended is .None && std.tasks.scope_cancelled() {
+        match move std.sys.IoChild.detach(move child) {
+            .Ok(_) => {}
+            .Err(std.sys.IoDetachError { child: left, error: _ }) => std.sys.IoChild.abort(move left),
+        }
+        return true
+    }
+    let _ = try std.sys.IoChild.close_exit(move child)
+    ended is .Some(exit) && exit is .Code(0)
+}
+
+/// The part of `rex whoami --json` this module reads.
+@derive(std.Json)
+priv struct WhoAmI { session_id: str = "", window_id: str = "" }
+
+@derive(std.Json)
+priv struct LayerOptions { shell: str, command: Vec<str>, cwd: str }
+
+@derive(std.Json)
+priv struct LayerBlock { flavor: str, label: str, options: LayerOptions }
+
+@derive(std.Json)
+priv struct LayerLayout { block: LayerBlock }
+
+/// The arguments of `session.view`.
+@derive(std.Json)
+priv struct ViewedSession { session_id: str }
+
+/// The arguments of `session.new_layer`.
+@derive(std.Json)
+priv struct NewLayer { session_id: str, window_id: str, bounds: Vec<f64>, focus: bool, layout: LayerLayout }
+
+priv fn rex(args: [str]) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command("rex")
+    for a in args { std.sys.arg(mut cmd, a) }
+    std.sys.Process.run_status(cmd)?
+}
+
+/// Runs `ribbon view FILE` in a Rex floating layer over the tab of this ribbon; the layer closes when
+/// the viewer exits.
+priv fn open_popup(path: str, screen: Rect, pixels: Pixels) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Refused } {
+    let block = std.sys.Env.var(REX_BLOCK) ?? ""
+    let program = std.sys.Process.self_path() catch { e => fail Refused { message: "$e" } }
+    let who = rex(["whoami", "--json"]) catch { e => fail Refused { message: "rex whoami: $e" } }
+    if !(who.status is .Code(0)) { fail Refused { message: "rex whoami: ${who.status}" } }
+    let place = std.json.decode<WhoAmI>(who.stdout) ?? WhoAmI {}
+    if place.session_id.is_empty() { fail Refused { message: "rex whoami gave no session" } }
+    let layer = NewLayer {
+        session_id: place.session_id.clone(),
+        window_id: place.window_id.clone(),
+        bounds: image_bounds(block, place, path, screen, pixels) ?? default_bounds(),
+        focus: true,
+        layout: LayerLayout { block: LayerBlock {
+            flavor: "com.superlogical.terminal.shell",
+            label: std.path.file_name(path) ?? path,
+            options: LayerOptions { shell: "none", command: [program, "view", path.clone()], cwd: ribbon.notes.dir_of(path) },
+        } },
+    }
+    let out = rex(["api", "call", "-s", block, "session.new_layer", std.json.encode(layer)]) catch {
+        e => fail Refused { message: "rex could not open the popup: $e" }
+    }
+    if !(out.status is .Code(0)) {
+        fail Refused { message: "rex could not open the popup: ${ribbon.text.trim("${out.stdout}${out.stderr}")}" }
+    }
+}
+
+/// The popup's place, as fractions of the window, when ribbon can't fit it to an image.
+priv fn default_bounds() -> Vec<f64> { [0.08, 0.06, 0.84, 0.86] }
+
+/// Fits the popup to a PNG and centers it in the window. The window's size is ribbon's pane size
+/// divided by the pane's share of the window, which Rex gives. `.None` when the file is no PNG or a
+/// size is unknown.
+priv fn image_bounds(
+    block: str,
+    place: WhoAmI,
+    path: str,
+    screen: Rect,
+    pixels: Pixels,
+) -> Option<Vec<f64>> needs { std.sys.Fs, std.sys.Process } {
+    let known = !screen.is_empty() && pixels.width > 0 && pixels.height > 0
+    if !known || !path.lower().ends_with(".png") { return .None }
+    let (image_w, image_h) = png_size(std.sys.Fs.read(path) ?? [])?
+    let session = std.json.encode(ViewedSession { session_id: place.session_id.clone() })
+    let view = (try rex(["api", "call", "-s", block.clone(), "session.view", session])).ok()?
+    if !(view.status is .Code(0)) { return .None }
+    let (share_w, share_h) = pane_share(view.stdout, place.window_id, block)?
+    .Some(fit_bounds(FitInput {
+        image_w: image_w.to_f64(),
+        image_h: image_h.to_f64(),
+        cell_w: pixels.width.to_f64() / screen.width.to_f64(),
+        cell_h: pixels.height.to_f64() / screen.height.to_f64(),
+        window_cols: screen.width.to_f64() / share_w,
+        window_rows: screen.height.to_f64() / share_h,
+    }))
+}
+
+/// The width and height in the header of a PNG file.
+pub fn png_size(data: [u8]) -> Option<(u64, u64)> {
+    if data.len() < 24 || data[..8] != b"\x89PNG\r\n\x1a\n" || data[12..16] != b"IHDR" { return .None }
+    let width = std.bytes.load_u32_be(data, 16).to_u64()
+    let height = std.bytes.load_u32_be(data, 20).to_u64()
+    if width == 0 || height == 0 { .None } else { .Some((width, height)) }
+}
+
+/// Whether an object has this text in a field.
+priv fn has_text(v: std.json.Value, name: str, text: str) -> bool {
+    v.get_view(name).and_then({ move found => found.as_str_view() }) == .Some(text)
+}
+
+/// The items of a list field; none when there is no such list.
+priv fn items_of(v: std.json.Value, name: str) -> Vec<std.json.Value> {
+    v.get_view(name).map({ move found => ribbon.fields.list(found, name) ?? [] }) ?? []
+}
+
+/// The width and height of the window, as fractions, that the block takes in a `session.view` reply.
+pub fn pane_share(view: str, window: str, block: str) -> Option<(f64, f64)> {
+    let root = (try std.json.decode<std.json.Value>(view)).ok()?
+    for w in items_of(root, "windows") {
+        if !has_text(w, "window_id", window) { continue }
+        for layer in items_of(w, "layers") {
+            if !has_text(layer, "kind", "tiled") { continue }
+            let .Some(layout) = layer.get_view("layout") else { continue }
+            let .Some(rect) = block_rect(layout, block) else { continue }
+            if rect.len() == 4 && rect[2] > 0.0 && rect[3] > 0.0 { return .Some((rect[2], rect[3])) }
+        }
+    }
+    .None
+}
+
+/// The rectangle of a block in a Rex layout: a block, or a split in two layouts.
+priv fn block_rect(node: std.json.Value, block: str) -> Option<Vec<f64>> {
+    if has_text(node, "block_id", block) {
+        let rect = items_of(node, "rect")
+        return .Some([std.num.parse_f64(n.text) ?? 0.0 for v in rect if v is .Number(n)])
+    }
+    let split = node.get_view("split")?
+    for half in ["before", "after"] {
+        if split.get_view(half) is .Some(child) && block_rect(child, block) is .Some(rect) {
+            return .Some(rect)
+        }
+    }
+    .None
+}
+
+/// What `fit_bounds` needs: the image in pixels, a cell in pixels, and the window in cells.
+@derive(Copy)
+pub struct FitInput {
+    pub image_w: f64
+    pub image_h: f64
+    pub cell_w: f64
+    pub cell_h: f64
+    pub window_cols: f64
+    pub window_rows: f64
+}
+
+/// The columns, and the rows, the popup adds around the image: the viewer leaves one free, and the
+/// popup has a frame.
+const POPUP_FRAME: f64 = 3.0
+
+/// The popup that shows the image at its own size, or smaller to fit in 90% of the window, centered.
+pub fn fit_bounds(f: FitInput) -> Vec<f64> {
+    let max_cols = f.window_cols * 0.9 - POPUP_FRAME
+    let max_rows = f.window_rows * 0.9 - POPUP_FRAME
+    if max_cols < 10.0 || max_rows < 4.0 { return default_bounds() }
+    let cols = std.num.min(f.image_w / f.cell_w, max_cols)
+    let rows = cols * f.cell_w * f.image_h / f.image_w / f.cell_h
+    if rows > max_rows {
+        rows = max_rows
+        cols = rows * f.cell_h * f.image_w / f.image_h / f.cell_w
+    }
+    let w = (cols + POPUP_FRAME) / f.window_cols
+    let h = (rows + POPUP_FRAME) / f.window_rows
+    [(1.0 - w) / 2.0, (1.0 - h) / 2.0, w, h]
+}

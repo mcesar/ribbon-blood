@@ -1,0 +1,334 @@
+/// The command line of ribbon: options, subcommands, the plain diff for pipes, and the viewer.
+///
+///     ribbon [options] [git diff arguments]     git mode: like `git diff`
+///     ribbon [options] OLD NEW                  compare two files or two folders
+///     git difftool (cmd = ribbon "$LOCAL" "$REMOTE" --name "$MERGED")
+///     GIT_EXTERNAL_DIFF=ribbon git --no-pager diff
+///
+/// When stdout is not a terminal (a pager, a pipe), ribbon prints a unified diff instead.
+namespace ribbon.cli
+
+const VERSION: str = "0.1.0"
+
+const STDOUT: i32 = 1
+const STDERR: i32 = 2
+
+/// What the arguments ask to show, and how the status line names it.
+struct Request {
+    kind: ribbon.source.Kind
+    args: Vec<str>
+    patch: str = ""
+    notice: Option<str> = .None
+    /// What the two sides are. None: work it out from the arguments.
+    compared: Option<str> = .None
+    pull_request: Option<ribbon.github.PullRequest> = .None
+}
+
+/// Prints to stdout. A reader that stops early (head, a closed pager) is not an error.
+priv fn print(text: str) needs { std.sys.Stdio } fails { Error } {
+    let _ = std.sys.Stdio.write_out_or_broken_pipe(text) catch {
+        std.sys.IoError { kind, .. } => fail Error { message: "write /dev/stdout: $kind" }
+    }
+}
+
+/// The top of the repository, or "." outside one.
+priv fn top_or_dot() -> str needs { std.sys.Process } { ribbon.git.top_level("") ?? "." }
+
+/// The first argument, or "" without any.
+priv fn first(args: [str]) -> view str { if args.is_empty() { "" } else { args[0] } }
+
+/// Runs ribbon with its arguments and gives the exit status.
+pub fn run(args: [str]) -> u8 needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Tty, std.tasks.Tasks,
+    std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys
+} fails { Error } {
+    // Before the options: these have their own, and their stdin is not a patch.
+    match first(args) {
+        "explain" => return explain(args[1..])?,
+        "view" => {
+            view(args[1..])?
+            return 0
+        }
+        _ => {}
+    }
+    let (flags, positional) = read_flags(args)?
+    if flags.help {
+        print(HELP)?
+        return 0
+    }
+    if flags.version {
+        print("ribbon $VERSION\n")?
+        return 0
+    }
+    let parsed = flags.parsed(true)?
+    if first(positional) == "skill" {
+        print(SKILL)?
+        return 0
+    }
+    let .Some(request) = read_request(positional)? else { return 0 }
+    show(move request, flags, parsed, args)?
+}
+
+/// Works out what the arguments ask for. None when there is nothing more to do.
+priv fn read_request(positional: [str]) -> Option<Request> needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup
+} fails { Error } {
+    let command = first(positional)
+    match command {
+        "pr" => return pull_request(positional[1..])?,
+        "browse" => {
+            // The pathspecs, with or without a `--` before them.
+            let from: u64 = if first(positional[1..]) == "--" { 2 } else { 1 }
+            return .Some(Request { kind: .Browse, args: positional[from..].to_vec() })
+        }
+        "show" | "stash" => return .Some(commit(command == "show", positional[1..])),
+        _ => {}
+    }
+    let .Some(raw) = read_patch(positional)? else {
+        return .Some(Request { kind: ribbon.source.kind_of(positional), args: positional.to_vec() })
+    }
+    // Nothing to show, for example git's pager after an empty `git diff`.
+    if raw.is_empty() { return .None }
+    let patch = ribbon.patch.strip_escapes(raw)
+    if ribbon.patch.parse(patch).is_empty() {
+        // Not a diff (ribbon as the pager for another git command): show it as it is.
+        print(patch)?
+        return .None
+    }
+    .Some(Request { kind: .Patch, args: positional.to_vec(), patch })
+}
+
+const FILE_TYPE: u16 = 0xF000
+const FIFO: u16 = 0x1000
+
+/// A patch to read, if the arguments or stdin give one: `-` or nothing with a pipe or file on
+/// stdin, or one `.patch` or `.diff` file.
+priv fn read_patch(positional: [str]) -> Option<str> needs { std.sys.Fs, std.sys.Stdio } fails { Error } {
+    if positional.len() > 1 { return .None }
+    if positional.len() == 1 && positional[0] != "-" {
+        let file = positional[0]
+        if !(file.ends_with(".patch") || file.ends_with(".diff")) || !ribbon.git.is_file(file) { return .None }
+        let data = ribbon.source.read_file(file) catch {
+            ribbon.source.Error { message } => fail Error { message }
+        }
+        return .Some(ribbon.source.to_text(data))
+    }
+    if positional.is_empty() {
+        // Only a pipe or a file: a terminal, /dev/null, or a closed stdin is not a patch.
+        let .Some(input) = std.sys.Stdio.stdin_stat() else { return .None }
+        if !(input.kind is .File) && (input.mode & FILE_TYPE) != FIFO { return .None }
+    }
+    let data = std.sys.Stdio.read_all_bytes(std.u64.MAX) catch {
+        std.sys.IoError { kind, .. } => fail Error { message: "read /dev/stdin: $kind" }
+    }
+    .Some(ribbon.source.to_text(data))
+}
+
+/// `ribbon show [COMMIT]` and `ribbon stash [STASH]`: the commit against its parent.
+priv fn commit(show: bool, rest: [str]) -> Request needs { std.sys.Process } {
+    let named = rest.len() > 0 && !rest[0].starts_with("-")
+    let revision = if named { rest[0].clone() } else if show { "HEAD" } else { "stash@{0}" }
+    let parent = "$revision^"
+    // A root commit has no parent: compare with the empty tree.
+    let has_parent = ribbon.source.git_output(["rev-parse", "--verify", "--quiet", parent.clone()]).is_some()
+    let base = if has_parent { parent } else { "4b825dc642cb6eb9a060e54bf8d69288fbee4904" }
+    let notice = ribbon.source.git_output(["log", "-1", "--format=%h %s", revision.clone()])
+    let compared = revision.clone()
+    if show && notice is .Some(about) { compared = "commit ${about[..about.find(" ") ?? about.len()]}" }
+    let args: Vec<str> = [base, revision]
+    let others = if named { rest[1..] } else { rest }
+    for a in others { args.push(a.clone()) }
+    Request { kind: .Git, args, notice, compared: .Some(compared) }
+}
+
+/// `ribbon pr [NUMBER|URL|list]`. None when nothing is picked.
+priv fn pull_request(arguments: [str]) -> Option<Request> needs {
+    std.sys.Env, std.sys.Process, std.sys.Stdio, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup
+} fails { Error } {
+    let named = arguments.len() > 0 && arguments[0] != "--"
+    let which: Option<str> = if named { .Some(arguments[0].clone()) } else { .None }
+    let found: Option<ribbon.github.PullRequest> = if which is .Some("list") {
+        pick_pull_request(.None)?
+    } else {
+        match try ribbon.github.view_pr(which) {
+            .Ok(pr) => .Some(pr),
+            .Err(e) => {
+                if which.is_some() { fail Error { message: e.message.clone() } }
+                // No pull request for this branch: pick one of the open ones.
+                pick_pull_request(.Some(e.message.clone()))?
+            }
+        }
+    }
+    let .Some(pr) = found else { return .None }
+    let args = try {
+        ribbon.github.fetch(pr)?
+        ribbon.github.diff_args(pr)
+    } catch {
+        ribbon.github.Error { message } => fail Error { message }
+    }
+    let others = if named { arguments[1..] } else { arguments }
+    for a in others { args.push(a.clone()) }
+    .Some(Request {
+        kind: .Git,
+        args,
+        notice: .Some("PR #${pr.number} ${pr.title}"),
+        compared: .Some("into ${pr.base_ref}"),
+        pull_request: .Some(pr),
+    })
+}
+
+/// Picks an open pull request from a list. None when nothing is picked. `why` is the reason to
+/// show when there is nothing to pick.
+priv fn pick_pull_request(why: Option<str>) -> Option<ribbon.github.PullRequest> needs {
+    std.sys.Env, std.sys.Process, std.sys.Stdio, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup
+} fails { Error } {
+    try {
+        let open = ribbon.github.list_open()?
+        if open.is_empty() {
+            let before = if why is .Some(reason) { "$reason; and " } else { "" }
+            fail Error { message: "${before}the repository has no open pull requests" }
+        }
+        if !std.sys.Stdio.is_tty(STDOUT) { fail Error { message: "give a pull request number: ribbon pr NUMBER" } }
+        let lines = [o.line.clone() for o in open]
+        let .Some(index) = ribbon.ui.pick("${open.len()} open pull requests", lines) else { return .None }
+        .Some(ribbon.github.view_pr(.Some("${open[index].number}"))?)
+    } catch {
+        ribbon.github.Error { message } => fail Error { message }
+        e => fail e
+    }
+}
+
+/// Shows the request: in the viewer, or as a plain diff when stdout is not a terminal.
+priv fn show(move request: Request, flags: Flags, parsed: Parsed, arguments: [str]) -> u8 needs {
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Tty, std.tasks.Tasks,
+    std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys
+} fails { Error } {
+    let highlighter = ribbon.highlight.Highlighter.new(flags.theme) catch {
+        e => fail Error { message: "$e" }
+    }
+    if std.sys.Env.var(ribbon.highlight.NO_SYNTAX_ENV).is_some() { highlighter.syntax = false }
+    let Request { kind, args, patch, notice, compared, pull_request } = move request
+    let options = ribbon.source.Options {
+        kind,
+        args,
+        patch,
+        name: flags.name.clone(),
+        untracked: flags.untracked,
+        ignore_whitespace: flags.ignore_whitespace,
+        ignore_comments: flags.ignore_comments,
+        ignore_imports: flags.ignore_imports,
+        exclude: flags.exclude.clone(),
+    }
+    let on_terminal = std.sys.Stdio.is_tty(STDOUT)
+    // A patch or git's temporary files can't be read again.
+    let once = kind is .External | .Patch
+    let watch_ms: Option<u64> = if on_terminal && !once { parsed.watch_ms } else { .None }
+    // Take the signature before reading, so a change made while reading is not missed.
+    let last = if watch_ms.is_some() { ribbon.source.signature(options) } else { "" }
+    let loaded = ribbon.source.load(options, highlighter, true) catch {
+        ribbon.source.Error { message } => fail Error { message }
+    }
+    for line in loaded.reports { print("$line\n")? }
+    if watch_ms is .Some(interval) && loaded.files.is_empty() && kind != .Browse {
+        std.sys.Stdio.eprintln("ribbon: no changes; watching for changes (Ctrl-C to stop)")
+        while loaded.files.is_empty() {
+            std.sys.Clock.sleep(std.time.millis(interval.to_i64()))
+            let now = ribbon.source.signature(options)
+            if now == last { continue }
+            last = now
+            let .Ok(again) = try ribbon.source.load(options, highlighter, false) else { continue }
+            loaded = again
+        }
+    }
+    if loaded.files.is_empty() {
+        // Say so on a terminal; git and pipes expect silence for "no changes".
+        if !once && std.sys.Stdio.is_tty(STDERR) { std.sys.Stdio.eprintln("ribbon: ${nothing_to_show(options)}") }
+        return 0
+    }
+    if !on_terminal {
+        plain_diffs(loaded.pairs)?
+        return 0
+    }
+    let top = top_or_dot()
+    let coverage = Option.Some(flags.coverage.clone()).filter { file => !file.is_empty() }
+    let settings = ribbon.ui.Settings {
+        graphics: if parsed.graphics.is_some() { parsed.graphics } else { auto_graphics() },
+        kitty_hint: kitty_hint(),
+        context: flags.context.to_u64(),
+        highlighter,
+        scroll_off: flags.scroll_off.to_u64(),
+        wrap: flags.wrap,
+        layout: parsed.layout,
+        keys: parsed.keys.clone(),
+        // Notes live at the top of the repository, or in the current folder outside git.
+        notes_file: ribbon.notes.notes_file(top),
+        agent_context: flags.agent_context.clone(),
+        notice,
+        moved: flags.moved,
+        old_revision: ribbon.source.old_revision(options),
+        new_revision: ribbon.source.new_revision(options),
+        recent_days: flags.recent_days.to_u64(),
+        coverage: ribbon.coverage.find(coverage, top),
+        top,
+        pull_request: pull_request.clone(),
+        compared: if compared.is_some() { compared } else { ribbon.source.compared_label(options) },
+        browse: kind == .Browse,
+        source: if once { .None } else { .Some(options.clone()) },
+        watch_ms,
+        signature: last,
+    }
+    let ribbon.source.Loaded { files, .. } = move loaded
+    // The editor opens the working-tree file: only when it is the pull request's version.
+    if pull_request is .Some(pr) && !is_checked_out(pr) {
+        for file in mut files { file.path = .None }
+    }
+    // The viewer ends the process itself, with its exit status.
+    ribbon.ui.run(move files, move settings, arguments) catch {
+        ribbon.ui.Error { message } => fail Error { message }
+    }
+    0
+}
+
+/// Why there is nothing to show.
+priv fn nothing_to_show(options: ribbon.source.Options) -> str needs { std.sys.Fs, std.sys.Process } {
+    if options.kind is .Browse { return "no tracked text files match" }
+    let dashes = ribbon.source.before_dashes(options.args).len()
+    for arg in options.args.view_of()[std.num.min(dashes + 1, options.args.len())..] {
+        if !arg.starts_with(":") && !ribbon.source.exists(arg) && ribbon.git.is_commit("", arg) {
+            return "no changes (arguments after -- are paths; put commits before --)"
+        }
+    }
+    "no changes"
+}
+
+/// Prints the files as `git diff` does.
+priv fn plain_diffs(pairs: [ribbon.source.Pair]) needs { std.sys.Stdio } fails { Error } {
+    let out = ""
+    for pair in pairs {
+        let (old, new) = (ribbon.source.to_text(pair.old), ribbon.source.to_text(pair.new))
+        out.push(ribbon.edits.unified(old, new, "a/${pair.old_name}", "b/${pair.new_name}", 3))
+    }
+    print(out)?
+}
+
+/// True when the working tree is the pull request's version, with no changes.
+priv fn is_checked_out(pr: ribbon.github.PullRequest) -> bool needs { std.sys.Process } {
+    (ribbon.source.git_output(["rev-parse", "HEAD"]) ?? "") == pr.head
+        && ribbon.source.git_output(["diff", "--quiet", "HEAD"]).is_some()
+}
+
+/// Inside tmux the graphics do not reach the outer terminal. None lets the viewer ask it.
+priv fn auto_graphics() -> Option<ribbon.ui.Graphics> needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("TMUX").is_some() { .Some(.Blocks) } else { .None }
+}
+
+/// True when the environment names a terminal known to show Kitty graphics.
+priv fn kitty_hint() -> bool needs { std.sys.Env } {
+    let term = std.text.lower(std.sys.Env.var("TERM") ?? "")
+    let program = std.text.lower(std.sys.Env.var("TERM_PROGRAM") ?? "")
+    std.sys.Env.var_non_empty("KITTY_WINDOW_ID").is_some()
+        || term.contains("kitty")
+        || term.contains("ghostty")
+        || program == "ghostty"
+        || program == "wezterm"
+}

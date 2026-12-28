@@ -1,0 +1,90 @@
+/// Helpers that drive an app with keys and the mouse, without a terminal.
+namespace ribbon.ui.key_tests
+
+/// What the app may touch. Tests give it stand-ins, so no key reaches the real clipboard.
+bundle Machine = { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+
+const SCREEN: ribbon.ui.Rect = ribbon.ui.Rect { x: 0, y: 0, width: 140, height: 24 }
+
+fn app_with(move files: Vec<ribbon.ui.FileDiff>, settings: ribbon.ui.Settings) -> ribbon.ui.App {
+    let a = ribbon.ui.App.new(move files, settings, ribbon.highlight.Highlighter.terminal(), ribbon.termcolors.TermColors {}, 1000)
+    a.tasks.clear()
+    a.fit(SCREEN)
+    a
+}
+
+fn test_app(move files: Vec<ribbon.ui.FileDiff>) -> ribbon.ui.App { app_with(move files, ribbon.ui.tests.test_settings()) }
+
+/// Applies one event as the event loop does: the screen is laid out again after it.
+fn send(mut a: ribbon.ui.App, move input: ribbon.ui.Input) -> Option<ribbon.ui.Outcome> needs { Machine } {
+    let last = a.stream.scroll.max_position(a.body_rows)
+    let page = a.body_rows
+    let left = a.apply(move input, page, last)
+    a.fit(SCREEN)
+    left
+}
+
+fn press_with(mut a: ribbon.ui.App, code: u32, mods: u8) -> Option<ribbon.ui.Outcome> needs { Machine } {
+    send(mut a, .Key(ribbon.ui.Key { code, mods }))
+}
+
+fn press(mut a: ribbon.ui.App, code: u32) -> Option<ribbon.ui.Outcome> needs { Machine } { press_with(mut a, code, 0) }
+
+/// Types each character as a key, and gives the outcome of the last one.
+fn keys(mut a: ribbon.ui.App, text: str) -> Option<ribbon.ui.Outcome> needs { Machine } {
+    let left: Option<ribbon.ui.Outcome> = .None
+    for c in text.chars() { left = press(mut a, c + 0) }
+    left
+}
+
+fn mouse(mut a: ribbon.ui.App, kind: ribbon.ui.MouseKind, x: u64, y: u64, mods: u8) needs { Machine } {
+    let _ = send(mut a, .Mouse(ribbon.ui.Mouse { kind, x, y, mods }))
+}
+
+fn click(mut a: ribbon.ui.App, x: u64, y: u64, mods: u8) needs { Machine } {
+    mouse(mut a, .Press, x, y, mods)
+    mouse(mut a, .Release, x, y, mods)
+}
+
+/// The screen row of a line (1-based), and the first column of its code.
+fn cell_of(a: ribbon.ui.App, file: u64, old_side: bool, line: u64) -> (u64, u64) {
+    let .Some(at) = a.line_row(file, old_side, line - 1) else {
+        assert false
+        return (0, 0)
+    }
+    let (x, _) = ribbon.ui.code_area(a.side_area(at.old_side), a.number_width, a.numbers_right(at.old_side))
+    let shown = a.shown_rows(at.old_side, a.side_top(at.old_side), a.body_rows)
+    let y = shown.find_index({ row => row == at.row }) ?? 1000
+    assert y < 1000
+    (x, a.side_area(at.old_side).y + y)
+}
+
+fn notice(a: ribbon.ui.App) -> str { if a.notice is .Some(n) { n.text.clone() } else { "" } }
+
+fn failed(a: ribbon.ui.App) -> bool { if a.notice is .Some(n) { n.failed } else { false } }
+
+/// The selected lines as "side first-last", 1-based.
+fn selected(a: ribbon.ui.App) -> str {
+    let .Some(s) = a.selection else { return "none" }
+    let (start, end) = s.bounds()
+    let .Some(first) = a.line_of(s.old_side, start.row) else { return "no line" }
+    let .Some(last) = a.line_of(s.old_side, end.row) else { return "no line" }
+    "${if first.is_old { "old" } else { "new" }} ${first.line + 1}-${last.line + 1}"
+}
+
+/// What the app copied last, from the bytes for the terminal.
+fn copied() -> str needs { std.sys.Stdio.CaptureControl } fails { std.Malformed, NotFound } {
+    let out = std.sys.Stdio.Capture.stdout_text()?
+    let start = out.rfind("]52;c;")? + 6
+    std.text.from_utf8(std.enc.base64_decode_vec(std.bytes.of_str(out[start..out.len() - 1]), .Standard)?)?
+}
+
+/// 60 numbered lines: line 10 is changed, line 30 becomes two lines, and line 50 is removed.
+fn long_file(name: str) -> ribbon.ui.FileDiff {
+    let old = ribbon.ui.tests.numbers(60)
+    ribbon.ui.tests.test_file(name, old, old.replace("\n10\n", "\nten\n").replace("\n30\n", "\nthirty\nand more\n").replace("\n50\n", "\n"))
+}
+
+fn code_file() -> ribbon.ui.FileDiff {
+    ribbon.ui.tests.test_file("src/code.ts", "const total = price;\nkeep\nreturn total;\n", "const total = price + tax;\nkeep\nreturn total;\n")
+}

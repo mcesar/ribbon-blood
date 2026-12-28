@@ -1,0 +1,201 @@
+/// Reads a unified diff (`git diff`, `git show`, a `.patch` file) into both versions of each file.
+/// With git's `index` lines, the full files come from git's object store; otherwise each side is
+/// built from the patch alone, with blank lines where the patch says nothing.
+namespace ribbon.patch
+
+/// One line the patch shows: zero-based line number and text.
+@derive(Eq)
+pub struct Line {
+    pub n: u64
+    pub text: str
+}
+
+/// One file in a patch.
+pub struct FilePatch {
+    pub old_name: str = ""
+    pub new_name: str = ""
+    /// Object ids from an `index` line, possibly abbreviated.
+    pub old_id: Option<str> = .None
+    pub new_id: Option<str> = .None
+    /// The lines the patch shows of each side.
+    pub old_lines: Vec<Line> = []
+    pub new_lines: Vec<Line> = []
+    /// `/dev/null` on that side: the file was added or deleted.
+    pub old_missing: bool = false
+    pub new_missing: bool = false
+    pub binary: bool = false
+}
+
+/// Both sides from the lines the patch shows, with unknown lines left blank.
+pub fn FilePatch.sides(f: FilePatch) -> (str, str) { (side(f.old_lines), side(f.new_lines)) }
+
+priv fn side(lines: [Line]) -> str {
+    let count: u64 = 0
+    for l in lines { count = std.num.max(count, l.n + 1) }
+    // For each line of the side, one more than its index in `lines`, or 0.
+    let shown = Vec.filled<u64>(count, 0)
+    for i in 0..lines.len() { shown[lines[i].n] = i + 1 }
+    let out = ""
+    for i in shown {
+        if i > 0 { out.push(lines[i - 1].text) }
+        out.push("\n")
+    }
+    out
+}
+
+/// Removes color and other escape sequences, which git adds when it writes to a pager.
+pub fn strip_escapes(text: str) -> str {
+    let out = ""
+    let start: u64 = 0
+    while (try text.find_from("\u{1b}", start)).ok() is .Some(escape) {
+        out.push(text[start..escape])
+        let at = escape + 1
+        if at < text.len() && text.byte(at) == '[' {
+            at += 1
+            // Parameters and intermediates, then one final byte.
+            while at < text.len() && (text.byte(at) < '@' || text.byte(at) > '~') { at += 1 }
+            if at < text.len() { at += 1 }
+        } else if at < text.len() {
+            at += std.text.scalar_len(text.byte(at))
+        }
+        start = at
+    }
+    out.push(text[start..])
+    out
+}
+
+/// The rest of `s` after `prefix`.
+priv fn after(s: str, prefix: str) -> Option<str> { (try s.strip_prefix(prefix)).ok() }
+
+priv fn strip_prefix(raw: str) -> str {
+    let tab = raw.find("\t") ?? raw.len()
+    let name = ribbon.text.trim_end(raw[..tab]).to_owned()
+    if name.len() >= 2 && name.starts_with("\"") && name.ends_with("\"") {
+        name = name[1..name.len() - 1].clone()
+    }
+    after(name, "a/") ?? (after(name, "b/") ?? name)
+}
+
+/// One side of a `@@` line.
+@derive(Copy)
+priv struct HunkSide {
+    /// Zero-based.
+    start: u64 = 0
+    count: u64 = 0
+}
+
+/// Takes one line of the hunk as the next line of this side.
+priv fn HunkSide.add(mut s: HunkSide, mut lines: Vec<Line>, move text: str) {
+    lines.push(Line { n: s.start, text })
+    s.start += 1
+    s.count = s.count.saturating_sub(1)
+}
+
+priv fn number(text: str) -> Option<u64> {
+    if text.starts_with("+") { return .None }
+    (try std.num.parse_u64(text)).ok()
+}
+
+/// Reads `-a,b` or `+c,d`. A side with a count of 0 is empty and starts at 0.
+priv fn hunk_side(part: str, sign: str) -> Option<HunkSide> {
+    let range = after(part, sign)?
+    let numbers = range.split_once(",") ?? std.text.Pair { before: range, after: "1" }
+    let start = number(numbers.before)?
+    let count = number(numbers.after)?
+    .Some(HunkSide { start: if count == 0 { 0 } else { start.saturating_sub(1) }, count })
+}
+
+/// Reads `@@ -a,b +c,d @@`.
+priv fn hunk_header(line: str) -> Option<(HunkSide, HunkSide)> {
+    let parts = after(line, "@@ ")?.split(" ")
+    if parts.len() < 2 { return .None }
+    .Some((hunk_side(parts[0], "-")?, hunk_side(parts[1], "+")?))
+}
+
+/// An object id, or `.None` for the zeros that stand for no file.
+priv fn object_id(id: str) -> Option<str> {
+    if id.trim_matches("0").is_empty() { .None } else { .Some(id.clone()) }
+}
+
+/// Reads the names in the `---` and `+++` lines.
+priv fn FilePatch.set_names(mut f: FilePatch, old: str, new: str) {
+    f.old_missing = old.starts_with("/dev/null")
+    f.new_missing = new.starts_with("/dev/null")
+    if !f.old_missing { f.old_name = strip_prefix(old) }
+    if !f.new_missing { f.new_name = strip_prefix(new) }
+    if f.old_missing { f.old_name = f.new_name.clone() }
+    if f.new_missing { f.new_name = f.old_name.clone() }
+}
+
+/// Reads a line between `diff --git` and the first hunk.
+priv fn FilePatch.read_header(mut f: FilePatch, line: str) {
+    if after(line, "index ") is .Some(rest) {
+        if (try rest.split(" ")[0].split_once("..")).ok() is .Some(ids) {
+            f.old_id = object_id(ids.before)
+            f.new_id = object_id(ids.after)
+        }
+    } else if after(line, "rename from ") is .Some(name) {
+        f.old_name = name.clone()
+    } else if after(line, "rename to ") is .Some(name) {
+        f.new_name = name.clone()
+    } else if line.starts_with("new file mode") {
+        f.old_missing = true
+    } else if line.starts_with("deleted file mode") {
+        f.new_missing = true
+    } else if line.starts_with("Binary files ") || line == "GIT binary patch" {
+        f.binary = true
+    }
+}
+
+/// Reads every file in a patch. Text before and between files (commit messages) is skipped.
+pub fn parse(text: str) -> Vec<FilePatch> {
+    let files: Vec<FilePatch> = []
+    let lines = ribbon.model.split_lines(text)
+    // The rest of the current hunk: the next line of each side, and the count left.
+    let old = HunkSide {}
+    let new = HunkSide {}
+    let i: u64 = 0
+    while i < lines.len() {
+        let line = lines[i]
+        i += 1
+        let last = files.len().saturating_sub(1)
+        if old.count > 0 || new.count > 0 {
+            if line.starts_with("\\") { continue }
+            let removed = line.starts_with("-")
+            let added = line.starts_with("+")
+            // Context starts with a space, or is an empty line from a tool that trims it.
+            let shown: view str = if removed || added || line.starts_with(" ") { line[1..] } else { line[..] }
+            if !added { old.add(mut files[last].old_lines, shown.to_owned()) }
+            if !removed { new.add(mut files[last].new_lines, shown.to_owned()) }
+            continue
+        }
+        if after(line, "diff --git ") is .Some(rest) {
+            // Names come from ---/+++ or rename lines; this is a fallback for files without hunks.
+            let file = FilePatch {}
+            if (try rest.find(" b/")).ok() is .Some(at) {
+                file.old_name = strip_prefix(rest[..at])
+                file.new_name = strip_prefix(rest[at + 3..])
+            } else {
+                file.old_name = strip_prefix(rest)
+                file.new_name = strip_prefix(rest)
+            }
+            files.push(move file)
+        } else if line.starts_with("--- ") && i < lines.len() && lines[i].starts_with("+++ ") {
+            // A plain unified diff has no `diff --git` line before.
+            if files.is_empty() || !files[last].old_lines.is_empty() || !files[last].new_lines.is_empty() || files[last].binary {
+                files.push(FilePatch {})
+            }
+            let at = files.len() - 1
+            files[at].set_names(line[4..], lines[i][4..])
+            i += 1
+        } else if !files.is_empty() {
+            if hunk_header(line) is .Some(sides) {
+                old = sides.0
+                new = sides.1
+            } else {
+                files[last].read_header(line)
+            }
+        }
+    }
+    files
+}

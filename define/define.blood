@@ -1,0 +1,335 @@
+/// Finds where a name is defined, with `git grep -F`, for the definition box. It matches the words
+/// that start a definition in most languages (`interface`, `type`, `class`, `struct`, `fn`, `def`,
+/// `const`, ...) followed by the name, so it finds names, not meanings: a common name can have more
+/// than one definition.
+namespace ribbon.define
+
+/// One place a name is defined, with the lines to show: the definition and the comment above it.
+pub struct Definition {
+    /// Relative to the top of the repository.
+    pub path: str
+    /// The 1-based line of the definition itself.
+    pub line: u64
+    /// The 1-based line of `lines[0]`.
+    pub first: u64
+    pub lines: Vec<str>
+}
+
+@derive(Show)
+pub struct LookUpError {
+    pub message: str
+}
+
+/// How likely the name is a type: types first, then functions, then values (a `const` or `let` is
+/// often a local).
+const TYPE: u8 = 0
+const FUNCTION: u8 = 1
+const VALUE: u8 = 2
+
+/// The kind of definition that a word starts.
+priv fn kind_of(word: str) -> Option<u8> {
+    match word {
+        "interface" | "type" | "class" | "enum" | "struct" | "trait" | "union" | "protocol" | "record" | "typedef" | "namespace" => .Some(TYPE),
+        "fn" | "func" | "function" | "def" | "macro_rules!" => .Some(FUNCTION),
+        "const" | "static" | "let" | "var" => .Some(VALUE),
+        _ => .None,
+    }
+}
+
+/// The most results kept.
+const MAX_RESULTS: u64 = 30
+
+/// The most lines shown for one definition.
+const MAX_LINES: u64 = 80
+
+/// The most lines of a comment or attributes above a definition that are shown with it.
+const MAX_COMMENT: u64 = 12
+
+/// The length of the name characters at the start.
+priv fn name_len(s: str) -> u64 {
+    for (at, c) in s.char_indices() {
+        if !ribbon.context.is_name_char(c) { return at }
+    }
+    s.len()
+}
+
+/// Where the name characters at the end start. `extra` counts as one too.
+priv fn last_name_start(s: str, extra: str) -> u64 {
+    let start = s.len()
+    while start > 0 {
+        let at = s.char_start_before(start)
+        let c = s.decode_char(at).c
+        if !ribbon.context.is_name_char(c) && std.text.from_scalar(c) != extra { break }
+        start = at
+    }
+    start
+}
+
+/// True when `word` at `at` in `line` is not inside a longer name.
+priv fn is_whole_word(line: str, at: u64, word: str) -> bool {
+    last_name_start(line[..at], "") == at && name_len(line[at + word.len()..]) == 0
+}
+
+/// The byte offsets of the matches of `needle` in `text`, without overlap, from left to right.
+priv fn match_indices(text: str, needle: str) -> Vec<u64> {
+    let found: Vec<u64> = []
+    if needle.is_empty() { return found }
+    let from: u64 = 0
+    while (try text.find_from(needle, from)).ok() is .Some(at) {
+        found.push(at)
+        from = at + needle.len()
+    }
+    found
+}
+
+/// True for a name that can be looked up: letters, digits, `_` and `$`, not starting with a digit.
+pub fn is_name(word: str) -> bool {
+    !word.is_empty() && name_len(word) == word.len() && !std.text.is_ascii_digit(word.byte(0))
+}
+
+/// The name under display column `column` of a line, if there is one.
+pub fn word_at(line: str, column: u64) -> Option<str> {
+    let at = ribbon.select.slice_columns(line, 0, column).len()
+    let after = name_len(line[at..])
+    if after == 0 { return .None }
+    let word = line[last_name_start(line[..at], "")..at + after].clone()
+    if is_name(word) { .Some(word) } else { .None }
+}
+
+/// The byte ranges of `word` in `line` as a whole word: not inside a longer name.
+pub fn find_word(line: str, word: str) -> Vec<ribbon.edits.Range> {
+    [
+        ribbon.edits.Range { start: at, end: at + word.len() }
+        for at in match_indices(line, word)
+        if is_whole_word(line, at, word)
+    ]
+}
+
+/// Tells how likely a line defines `name` (lower first), or nothing when it does not: the search
+/// also matches imports, comments, and prose.
+priv fn rank(text: str, name: str) -> Option<u8> {
+    let trimmed = ribbon.text.trim_start(text)
+    if trimmed == "*" || ribbon.text.starts_with_any(trimmed, ["import ", "from ", "use ", "//", "/*", "* ", "#", "--", "\"", "'", "`"]) {
+        return .None
+    }
+    let best: Option<u8> = .None
+    for at in match_indices(text, name) {
+        if !is_whole_word(text, at, name) { continue }
+        // In a list, as in `import {\n  type Name,\n}`, it is a use, not a definition.
+        if ribbon.text.starts_with_any(ribbon.text.trim_start(text[at + name.len()..]), [",", "}", ")"]) { continue }
+        let keyword = ribbon.text.trim_end(text[..at])
+        if keyword.len() == at { continue }
+        if kind_of(keyword[last_name_start(keyword, "!")..]) is .Some(kind) {
+            best = .Some(std.num.min(best ?? kind, kind))
+        }
+    }
+    // Go: func (r *T) Name(
+    if best.is_none() && trimmed.starts_with("func") && trimmed.contains(") $name(") { best = .Some(FUNCTION) }
+    // `static name(` in a class is a method, not a C static value.
+    if is_method(trimmed, name) { best = .Some(std.num.min(best ?? FUNCTION, FUNCTION)) }
+    best
+}
+
+/// A word that can come before a method's name in a class or an interface.
+priv fn is_modifier(word: str) -> bool {
+    word is "public" | "private" | "protected" | "static" | "async" | "readonly" | "override"
+        | "abstract" | "get" | "set" | "declare"
+}
+
+/// Where the bracket depth, starting at `depth`, drops to 0.
+priv fn close_index(s: str, open: u8, close: u8, depth: u64) -> Option<u64> {
+    let level = depth
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == open { level += 1 }
+        if b == close { level -= 1 }
+        if level == 0 { return .Some(i) }
+    }
+    .None
+}
+
+/// A method has no word such as `function` in front: `name(a: T): R;` in an interface,
+/// `async name(a: T) {` in a class, or `name = async (a) => {` as a field. A call at the start of a
+/// line, `name(a);`, is not one.
+priv fn is_method(trimmed: str, name: str) -> bool {
+    let rest: view str = trimmed
+    let modified = false
+    loop {
+        rest = ribbon.text.trim_start(ribbon.text.trim_start_of(rest, "*"))
+        let end = name_len(rest)
+        let word: view str = rest[..end]
+        if word == name || !is_modifier(word) || !rest[end..].starts_with(" ") { break }
+        rest = rest[end..]
+        modified = true
+    }
+    if !rest.starts_with(name) { return false }
+    let after: view str = rest[name.len()..]
+    if name_len(after) > 0 { return false }
+    after = ribbon.text.trim_start_of(after, "?!")
+    // A field that holds a function: `name = async (a) => {`, `name: Fn = (a) => {`.
+    if (try after.find(" = ")).ok() is .Some(at) {
+        let declared = ribbon.text.trim(after[..at])
+        let value = ribbon.text.trim_start(after[at + 3..])
+        if (declared.is_empty() || declared.starts_with(":")) && !declared.contains("(") {
+            return value.contains("=>") || value.starts_with("function") || value.starts_with("async ")
+        }
+    }
+    // Type parameters: `name<T>(`.
+    if after.starts_with("<") {
+        let .Some(close) = close_index(after, '<', '>', 0) else { return false }
+        after = after[close + 1..]
+    }
+    if !after.starts_with("(") { return false }
+    let inside: view str = after[1..]
+    if close_index(inside, '(', ')', 1) is .Some(close) {
+        // After the parameters: a return type or a body, not `;`, `.` or `,` as after a call.
+        return ribbon.text.starts_with_any(ribbon.text.trim_start(inside[close + 1..]), [":", "{"])
+    }
+    // The parameters go on below: a method when a modifier or a typed parameter says so.
+    modified || (inside.contains(":") && !inside.contains("{"))
+}
+
+/// One line that `git grep -n` found. The line number is 1-based.
+@derive(Eq)
+priv struct Match {
+    path: str
+    line: u64
+    text: str
+}
+
+/// Reads one line of `git grep -n`: `path:line:text`, after `revision:` when there is one.
+priv fn parse_match(line: str, revision: Option<str>) -> Match fails { NotFound, std.Malformed, std.Overflow } {
+    let rest = if revision is .Some(r) { line.strip_prefix(r)?.strip_prefix(":")? } else { line.clone() }
+    let file = rest.split_once(":")?
+    let place = file.after.split_once(":")?
+    let digits = place.before.strip_prefix("+") ?? place.before
+    Match { path: file.before, line: std.num.parse_u64(digits)?, text: place.after }
+}
+
+/// Reads the matches of `git grep -n`, and skips the lines that are not one.
+priv fn parse(output: str, revision: Option<str>) -> Vec<Match> {
+    let found: Vec<Match> = []
+    for line in ribbon.model.split_lines(output) {
+        found.push(parse_match(line, revision) catch { _ => continue })
+    }
+    found
+}
+
+priv fn indent(line: str) -> u64 { line.len() - ribbon.text.trim_start(line).len() }
+
+/// True when line `i` and the one after it are one statement.
+priv fn continues(lines: [str], i: u64) -> bool {
+    if ribbon.text.ends_with_any(ribbon.text.trim_end(lines[i]), ["=", "(", ",", "<", "|", "&", "=>", "->", "extends", "implements", "where"]) {
+        return true
+    }
+    i + 1 < lines.len() && ribbon.text.starts_with_any(ribbon.text.trim_start(lines[i + 1]), ["{", "|", "&", "=", ".", ")", "]", ">", "?", "where", "extends", "implements"])
+}
+
+/// The first and last index of a definition that starts at `index`: the comment above it, and down
+/// to where its brackets close, its statement ends, or (Python) its indented body ends.
+priv fn extent(lines: [str], index: u64) -> (u64, u64) {
+    let first = index
+    while first > 0 && index - (first - 1) <= MAX_COMMENT {
+        let above = ribbon.text.trim_start(lines[first - 1])
+        if !ribbon.text.starts_with_any(above, ["//", "/*", "*", "#", "@"]) { break }
+        first -= 1
+    }
+    let start = lines[index]
+    let last_allowed = std.num.min(index + MAX_LINES, lines.len()) - 1
+    // Python: `def name(...):` or `class Name:` and an indented body.
+    if ribbon.text.trim_end(start).ends_with(":") && !start.contains("{") {
+        let last = index
+        for i in index + 1..=last_allowed {
+            if ribbon.text.is_blank(lines[i]) { continue }
+            if indent(lines[i]) <= indent(start) { break }
+            last = i
+        }
+        return (first, last)
+    }
+    let depth: i64 = 0
+    let braces = false
+    for i in index..=last_allowed {
+        for c in lines[i].chars() {
+            if c == '{' || c == '(' || c == '[' { depth += 1 }
+            if c == '}' || c == ')' || c == ']' { depth -= 1 }
+            if c == '{' { braces = true }
+        }
+        if depth > 0 { continue }
+        if braces || ribbon.text.trim_end(lines[i]).ends_with(";") || !continues(lines, i) {
+            return (first, i)
+        }
+    }
+    (first, last_allowed)
+}
+
+/// Runs git in `top`: its output, which is empty when git grep found no match.
+priv fn git(top: str, args: [str]) -> str needs { std.sys.Process } fails { LookUpError } {
+    let whole: Vec<str> = ["-C", top.clone()]
+    whole.append_move(args.to_vec())
+    let output = std.sys.run_bytes(ribbon.git.command("", whole), 0) catch {
+        e => fail LookUpError { message: "cannot run git: $e" }
+    }
+    if output.truncated { fail LookUpError { message: "git gave too much output" } }
+    match output.status {
+        .Code { code: 0 } => std.text.from_utf8_lossy(output.stdout),
+        .Code { code: 1 } if output.stderr.is_empty() => "",
+        _ => fail LookUpError { message: ribbon.text.trim(std.text.from_utf8_lossy(output.stderr)).to_owned() },
+    }
+}
+
+priv fn is_test(path: str) -> bool {
+    let parts = [".test.", ".spec.", "_test.", "/tests/", "/test/", "__tests__"]
+    parts.any { part => path.contains(part) }
+}
+
+/// A ranked match. The order of the fields is the order of the results, false before true.
+@derive(Eq, Ord)
+priv struct Found {
+    kind: u8
+    far: bool
+    outside: bool
+    in_test: bool
+    path: str
+    line: u64
+}
+
+/// A file's lines, with tabs as spaces. A file of the working tree that cannot be read has none.
+priv fn read_lines(top: str, revision: Option<str>, path: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { LookUpError } {
+    let text = if revision is .Some(r) {
+        git(top, ["show", "$r:$path"])?
+    } else {
+        std.text.from_utf8_lossy(std.sys.Fs.read(std.path.join(top, path)) ?? [])
+    }
+    ribbon.model.split_lines(text.replace("\t", "    "))
+}
+
+/// The definitions of `name` in the working tree (no revision) or in a commit, best first: types
+/// before functions before values, then the file `near` (the one the name was found in), then the
+/// files `in_diff` says are in the diff, and tests last.
+pub fn find(top: str, revision: Option<str>, name: str, near: str, in_diff: str -> bool) -> Vec<Definition> needs { std.sys.Fs, std.sys.Process } fails { LookUpError } {
+    if !is_name(name) { fail LookUpError { message: "${std.text.fmt_quoted(name)} is not a name" } }
+    // A fixed string is fast even in a large repository; `rank` then keeps the definitions.
+    let args: Vec<str> = ["grep", "-n", "-I", "-w", "-F", "--no-color"]
+    // New files are the ones most likely looked up while reviewing.
+    if revision.is_none() { args.push("--untracked") }
+    args.append_move(["-e", name.clone()])
+    if revision is .Some(r) { args.push(r.clone()) }
+    let all: Vec<Found> = []
+    for m in parse(git(top, args)?, revision) {
+        if rank(m.text, name) is .Some(kind) {
+            all.push(Found { kind, far: m.path != near, outside: !in_diff(m.path), in_test: is_test(m.path), path: m.path.clone(), line: m.line })
+        }
+    }
+    all.sort()
+    all.truncate(MAX_RESULTS)
+    let files: Map<str, Vec<str>> = Map.new()
+    let definitions: Vec<Definition> = []
+    for f in all {
+        if !files.contains(f.path) { files.insert(f.path.clone(), read_lines(top, revision, f.path)?) }
+        let .Some(lines) = files.get_view(f.path) else { continue }
+        if f.line == 0 || f.line > lines.len() { continue }
+        let (first, last) = extent(lines.view_of(), f.line - 1)
+        definitions.push(Definition { path: f.path.clone(), line: f.line, first: first + 1, lines: lines.slice(first, last + 1) })
+    }
+    definitions
+}

@@ -1,0 +1,100 @@
+/// Reads a guided tour of a change: stops in the order to read them, each with a sentence, written
+/// by Claude in `.ribbon/tour.json`:
+///
+///     { "version": 1, "title": "How the retry works",
+///       "stops": [ { "path": "src/upload.rs", "newRange": [40, 52], "text": "Start here: ..." } ] }
+namespace ribbon.tour
+
+/// Why a tour cannot be read.
+pub struct Error { pub message: str }
+
+impl std.Show for Error {
+    fn show(e: Error, mut out: str) { out.push(e.message) }
+}
+
+/// One stop of a tour: a range of lines and what to say about them.
+@derive(Eq)
+pub struct Stop {
+    pub path: str
+    pub old_side: bool
+    /// 1-based, inclusive.
+    pub first: u64
+    pub last: u64
+    pub text: str
+}
+
+/// A guided tour of a change.
+@derive(Eq)
+pub struct Tour {
+    pub title: Option<str>
+    pub stops: Vec<Stop>
+}
+
+/// `.ribbon/tour.json` next to the notes file.
+pub fn tour_file(notes_file: str) -> str {
+    std.path.join(ribbon.notes.dir_of(notes_file), "tour.json")
+}
+
+/// Takes a 1-based range whose first line is not after its last. Another range counts as none.
+/// Numbers after the second one are not used, and a missing one is 0.
+priv fn take_range(mut f: ribbon.fields.Fields, name: str) -> Option<(u64, u64)> fails { ribbon.fields.Error } {
+    let ints = f.take_ints(name)? ?? []
+    let (first, last) = (ints.get(0) ?? 0, ints.get(1) ?? 0)
+    if first >= 1 && first <= last { .Some((first.to_u64(), last.to_u64())) } else { .None }
+}
+
+/// A stop as the file has it, before the checks: a wrong type anywhere in the file is reported
+/// before them.
+priv struct RawStop {
+    path: str
+    new_range: Option<(u64, u64)>
+    old_range: Option<(u64, u64)>
+    text: str
+}
+
+/// The title, and the stops when the file has a list of them.
+priv fn read(text: str) -> (Option<str>, Option<Vec<RawStop>>) fails { ribbon.fields.Error } {
+    let f = ribbon.fields.Fields.of(ribbon.fields.parse(text)?, "the text")?
+    let title = f.take_text("title")?
+    let .Some(items) = f.take_list("stops")? else { return (title, .None) }
+    (title, .Some([read_stop(item)? for item in items]))
+}
+
+priv fn read_stop(item: std.json.Value) -> RawStop fails { ribbon.fields.Error } {
+    let s = ribbon.fields.Fields.of(item, "a stop")?
+    RawStop {
+        path: s.text("path")?,
+        new_range: take_range(mut s, "newRange")?,
+        old_range: take_range(mut s, "oldRange")?,
+        text: s.text("text")?,
+    }
+}
+
+/// Reads the text of a tour file.
+pub fn parse(text: str) -> Tour fails { Error } {
+    let (title, raw) = try { read(text)? } catch {
+        ribbon.fields.Error.Syntax(m) => { fail Error { message: "not valid JSON: $m" } }
+        ribbon.fields.Error.WrongType(m) => { fail Error { message: "not a tour: $m" } }
+    }
+    let .Some(items) = raw else { fail Error { message: "needs \"stops\": [...]" } }
+    let stops: Vec<Stop> = []
+    for i in 0..items.len() {
+        let s = items[i]
+        if s.path.is_empty() { fail Error { message: "stop ${i + 1} needs a path" } }
+        let old_side = s.new_range.is_none()
+        let .Some((first, last)) = (if old_side { s.old_range } else { s.new_range }) else {
+            fail Error { message: "stop ${i + 1} needs \"newRange\": [first, last] (1-based) or \"oldRange\"" }
+        }
+        let said = ribbon.text.trim(s.text).to_owned()
+        stops.push(Stop { path: s.path.clone(), old_side, first, last, text: said })
+    }
+    Tour { title, stops }
+}
+
+/// Reads the tour in a file: `.None` when there is no file.
+pub fn load(path: str) -> Option<Tour> needs { std.sys.Fs } fails { Error } {
+    let .Ok(data) = try std.sys.Fs.read(path) else { return .None }
+    try { .Some(parse(std.text.from_utf8_lossy(data))?) } catch {
+        e => { fail Error { message: "cannot read the tour in $path: ${e.message}" } }
+    }
+}

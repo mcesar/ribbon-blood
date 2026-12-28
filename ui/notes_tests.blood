@@ -1,0 +1,749 @@
+/// Notes, the tour, reviews, requests for Claude and restarts. No command runs and no real file is
+/// read: the files are in memory, and commands go to a layer that answers from a table.
+namespace ribbon.ui.tests
+
+/// Two files. In `a.ts` line 20 changes, and in `b.ts` line 5.
+fn two_files() -> ribbon.ui.App {
+    let a = numbers(40)
+    let b = numbers(12)
+    notes_app([test_file("a.ts", a, a.replace("\n20\n", "\ntwenty\n")), test_file("b.ts", b, b.replace("\n5\n", "\nfive\n"))])
+}
+
+/// Process 1 is this ribbon and runs. Answers the commands of the tests, and starts nothing.
+layer FakeProcess: std.sys.Process needs { std.sys.Process } {
+    fn kill(pid: u64, sig: i32) fails { std.os.Errno } {
+        if pid != 1 { std.sys.Process.kill(pid, sig)? }
+    }
+    fn self_path() -> str { "/bin/ribbon" }
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output { fake_answer(cmd) }
+    ..
+}
+
+fn fake_output(code: u8, stdout: str, stderr: str) -> std.sys.Output {
+    std.sys.Output { status: .Code(code), stdout: stdout.clone(), stderr: stderr.clone() }
+}
+
+const VIEW: str = r#"{"session_id":"s1","windows":[{"window_id":"other","layers":[]},{"window_id":"w1","layers":[{"kind":"floating","layout":{"block_id":"b1","rect":[0,0,0.1,0.1]}},
+    {"kind":"tiled","layout":{"rect":[0,0,1,1],"split":{"before":{"block_id":"b0","rect":[0,0,0.5,1]},"after":{"block_id":"b1","rect":[0.5,0,0.5,1]}}}}]}]}"#
+
+fn fake_answer(cmd: std.sys.Command) -> std.sys.Output {
+    let line = "${cmd.program} ${std.text.join(cmd.args, " ")}"
+    if line == "rex whoami --json" { return fake_output(0, r#"{"session_id":"s1","window_id":"w1","extra":1}"#, "") }
+    if line == r#"rex api call -s b1 session.view {"session_id":"s1"}"# { return fake_output(0, VIEW, "") }
+    if line.starts_with("rex api call -s b1 session.new_layer ") {
+        let wanted = r#""focus":true,"layout":{"block":{"flavor":"com.superlogical.terminal.shell","label":"n1.png","options":{"shell":"none","command":["/bin/ribbon","view","/repo/n1.png"],"cwd":"/repo"}}}}"#
+        if line.ends_with(wanted) { return fake_output(0, "", "") }
+        return fake_output(1, "bad layer", ": ${line.replace(wanted, "")}\n")
+    }
+    if line == "git config user.name" { return fake_output(0, "Me\n", "") }
+    fake_output(1, "", "refused: $line")
+}
+
+fn environment(pairs: [(str, str)]) -> std.sys.EnvMap fails { std.Malformed } { std.sys.EnvMap.from(pairs)? }
+
+fn type_text(mut a: ribbon.ui.App, text: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    for c in text.chars() { a.apply_draft_key(key(c + 0)) }
+}
+
+fn draft_text(a: ribbon.ui.App) -> str { if a.note_draft is .Some(d) { d.text.text() } else { "none" } }
+
+fn write_notes(mut a: ribbon.ui.App, annotations: str) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/repo/.ribbon")?
+    std.sys.Fs.write_atomic(a.notes_file, "{\"version\":1,\"files\":[{\"path\":\"a.ts\",\"annotations\":[$annotations]}]}")?
+    a.load_notes()
+    a.rebuild_rows()
+}
+
+fn note_json(id: str, line: u64, more: str) -> str { "{\"id\":\"$id\",\"newRange\":[$line,$line],\"summary\":\"sum $id\"$more}" }
+
+fn note_status(a: ribbon.ui.App, id: str) -> str {
+    for n in a.notes { if n.id == id { return n.status.clone() } }
+    "no note"
+}
+
+fn picked_id(a: ribbon.ui.App) -> str { if a.picked_note is .Some(n) { a.notes[n].id.clone() } else { "none" } }
+
+/// Takes the only task out.
+fn only_task(mut a: ribbon.ui.App) -> ribbon.ui.Task fails { std.NotFound } {
+    assert a.tasks.len() == 1
+    a.tasks.pop()?
+}
+
+test "the note editor sits below or above the line" {
+    let area = ribbon.ui.Rect { x: 0, y: 0, width: 100, height: 40 }
+    let below = ribbon.ui.note_editor_area(area, 1, .Some(10))
+    assert below.x == 5 && below.y == 11 && below.width == 90 && below.height == 5
+    let above = ribbon.ui.note_editor_area(area, 1, .Some(37))
+    assert above.y == 32 && above.height == 5
+    let alone = ribbon.ui.note_editor_area(area, 40, .None)
+    assert alone.y == 7 && alone.height == 18
+    assert ribbon.ui.note_editor_columns(area) == 86
+    assert ribbon.ui.note_editor_area(ribbon.ui.Rect { x: 0, y: 0, width: 10, height: 2 }, 1, .None).width == 10
+}
+
+test "typing a note, with every key of the editor" {
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Empty } {
+        let a = two_files()
+        a.start_note()
+        assert a.note_draft is .Some(d) && d.path == "a.ts" && !d.old_side && d.first == 20 && d.last == 20 && d.anchor == "twenty"
+        // The change is on screen, so the editor knows its row.
+        assert a.note_draft is .Some(d) && d.line_y is .Some(_)
+        // Nothing typed: Enter does nothing.
+        a.apply_draft_key(key(terminal.KEY_ENTER))
+        assert draft_text(a) == ""
+        type_text(mut a, "one two")
+        a.apply_draft_key(ctrl('w'))
+        assert draft_text(a) == "one "
+        a.apply_draft_key(shift(terminal.KEY_ENTER))
+        type_text(mut a, "x")
+        a.apply_draft_key(alt(terminal.KEY_ENTER))
+        a.apply_draft_key(ctrl('j'))
+        assert draft_text(a) == "one \nx\n\n"
+        a.apply_draft_key(key(terminal.KEY_BACKSPACE))
+        a.apply_draft_key(alt(terminal.KEY_BACKSPACE))
+        assert draft_text(a) == "one \nx"
+        a.apply_draft_key(ctrl(terminal.KEY_BACKSPACE))
+        assert draft_text(a) == "one \n"
+        a.apply_draft_key(key(terminal.KEY_UP))
+        a.apply_draft_key(key(terminal.KEY_HOME))
+        a.apply_draft_key(key(terminal.KEY_DELETE))
+        assert draft_text(a) == "ne \n"
+        a.apply_draft_key(key(terminal.KEY_RIGHT))
+        a.apply_draft_key(key(terminal.KEY_LEFT))
+        type_text(mut a, "O")
+        a.apply_draft_key(ctrl('e'))
+        type_text(mut a, "b")
+        a.apply_draft_key(alt('b'))
+        a.apply_draft_key(alt('d'))
+        assert draft_text(a) == "One \n"
+        a.apply_draft_key(ctrl('a'))
+        a.apply_draft_key(alt('f'))
+        type_text(mut a, "!")
+        a.apply_draft_key(ctrl(terminal.KEY_LEFT))
+        a.apply_draft_key(ctrl(terminal.KEY_RIGHT))
+        a.apply_draft_key(key(terminal.KEY_END))
+        a.apply_draft_key(key(terminal.KEY_TAB))
+        a.apply_draft_key(key(terminal.KEY_DOWN))
+        // Other Alt letters, and Ctrl-P with no pull request, type nothing.
+        a.apply_draft_key(alt('z'))
+        a.apply_draft_key(ctrl('p'))
+        type_text(mut a, "pé")
+        assert draft_text(a) == "One!     \npé"
+        a.apply_draft_key(key(terminal.KEY_ENTER))
+        assert a.note_draft is .None
+        assert said(a) == "note saved in /repo/.ribbon/notes.json" && !failed(a)
+        assert a.notes.len() == 1 && picked_id(a) == "n1700000000000"
+        let n = a.notes[0].clone()
+        assert n.summary == "One!     \npé" && n.author == "you" && n.status == "open" && n.kind.is_empty() && n.anchor == .Some("twenty")
+        assert a.note_row(0) is .Some(at) && !at.old_side
+        // The next note goes on the lines of the picked one.
+        a.start_note()
+        assert a.note_draft is .Some(d) && d.first == 20
+        type_text(mut a, "no")
+        a.apply_draft_key(key(terminal.KEY_ESCAPE))
+        assert a.note_draft is .None && a.notes.len() == 1
+        a.start_note()
+        a.apply_draft_key(ctrl('c'))
+        assert a.note_draft is .None
+    }
+}
+
+test "a note goes on the selected lines, and is kept when it cannot be saved" {
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Empty } {
+        let a = two_files()
+        a.select_lines(1, true, 4, 6)?
+        a.start_note()
+        assert a.note_draft is .Some(d) && d.path == "b.ts" && d.old_side && d.first == 4 && d.last == 6 && d.anchor == "6"
+        std.sys.Fs.make_dir_all("/repo/.ribbon")?
+        std.sys.Fs.write_atomic(a.notes_file, "{ broken")?
+        type_text(mut a, "keep me")
+        a.apply_draft_key(key(terminal.KEY_ENTER))
+        assert draft_text(a) == "keep me"
+        assert failed(a) && said(a).starts_with("/repo/.ribbon/notes.json is not a notes file; fix it or move it away")
+        assert std.sys.Fs.read_text(a.notes_file)? == "{ broken"
+    }
+}
+
+test "moves between notes, lists and deletes them" {
+    provide { std.sys.MemFs, std.sys.Env.Empty } {
+        let a = two_files()
+        a.step_note(true)
+        assert said(a) == "no notes (a adds one)"
+        std.sys.Fs.make_dir_all("/repo/.ribbon")?
+        std.sys.Fs.write_atomic("/repo/agent.json", "{\"files\":[{\"path\":\"b.ts\",\"annotations\":[{\"newRange\":[5,5],\"summary\":\"agent\"}]},{\"path\":\"gone.ts\",\"annotations\":[{\"summary\":\"far\"}]}]}")?
+        a.agent_file = .Some("/repo/agent.json")
+        write_notes(mut a, "${note_json("n1", 19, "")},${note_json("n2", 21, "")}")?
+        assert a.notes.len() == 4
+        a.position = 0
+        for id in ["n1", "n2", ""] {
+            a.step_note(true)
+            assert picked_id(a) == id
+        }
+        a.step_note(true)
+        assert said(a) == "no more notes below"
+        a.step_note(false)
+        assert picked_id(a) == "n2"
+        a.step_note(false)
+        a.step_note(false)
+        assert said(a) == "no more notes above" && picked_id(a) == "n1"
+        // A note on the hidden side shows both sides.
+        a.panes = .Old
+        a.go_to_note(1)
+        assert a.panes == .Both
+        a.go_to_note(3)
+        assert said(a) == "gone.ts is not in this diff"
+        // The list.
+        a.note_list = .Some(0)
+        a.apply_note_list(key('j'))
+        a.apply_note_list(key(terminal.KEY_DOWN))
+        a.apply_note_list(key('k'))
+        assert a.note_list == .Some(1)
+        a.apply_note_list(key('x'))
+        assert said(a) == "note deleted" && a.notes.len() == 3 && a.note_list == .Some(1) && a.picked_note is .None
+        a.apply_note_list(key('x'))
+        assert failed(a) && said(a) == "notes from --agent-context can't be deleted"
+        a.apply_note_list(key('F'))
+        assert said(a) == "F and D act on findings from a code review"
+        a.apply_note_list(key(terminal.KEY_ENTER))
+        assert a.note_list is .None && a.picked_note == .Some(1)
+        a.note_list = .Some(0)
+        a.apply_note_list(key('q'))
+        assert a.note_list is .None
+    }
+}
+
+test "decides on findings" {
+    provide { std.sys.MemFs, std.sys.Env.Empty } {
+        let a = two_files()
+        a.next_finding()
+        assert said(a) == "no findings to decide"
+        let finding = ",\"author\":\"review\""
+        write_notes(mut a, "${note_json("f1", 19, finding)},${note_json("f2", 21, finding)}")?
+        a.next_finding()
+        assert picked_id(a) == "f1" && said(a) == "finding:  F fix (Claude does it)  D dismiss"
+        a.decide(0, "open", true)
+        assert note_status(a, "f1") == "open" && picked_id(a) == "f2"
+        assert said(a) == "finding to fix; 1 left  (F fix  D dismiss)"
+        a.note_list = .Some(1)
+        a.apply_note_list(key('D'))
+        assert note_status(a, "f2") == "dismissed" && a.note_list == .Some(1)
+        assert said(a) == "finding dismissed; all decided: ask Claude to fix the open ones"
+        std.sys.Fs.write_atomic(a.notes_file, "{\"files\":[{\"path\":\"gone.ts\",\"annotations\":[${note_json("f3", 1, finding)}]}]}")?
+        assert a.refresh_notes()
+        assert !a.refresh_notes()
+        a.next_finding()
+        assert said(a) == "the findings are on files not in this diff (A lists them)"
+    }
+}
+
+test "steps through a tour" {
+    provide { std.sys.MemFs, std.sys.Env.Empty } {
+        let a = two_files()
+        a.step_tour(true)
+        assert said(a) == "no tour: ask Claude for one (it writes .ribbon/tour.json)"
+        std.sys.Fs.make_dir_all("/repo/.ribbon")?
+        let text = r#"{"title":"T","stops":[{"path":"a.ts","newRange":[19,21],"text":"Start."},{"path":"b.ts","oldRange":[1,1]},{"path":"b.ts","newRange":[90,91],"text":"x"},{"path":"no.ts","newRange":[1,1],"text":"y"}]}"#
+        std.sys.Fs.write_atomic(a.tour_file, text)?
+        a.load_notes()
+        assert said(a) == "a tour with 4 stops: t starts it"
+        a.step_tour(true)
+        assert said(a) == "T: stop 1/4  (t next, T back)" && a.tour_stop == .Some(0)
+        // Its text goes under its lines, with a border above them.
+        assert a.notes.len() == 2 && a.label_start == 0
+        assert a.notes[0].kind == "tour-top" && a.notes[0].last == 18
+        assert a.notes[1].author == "tour 1/4" && a.notes[1].summary == "Start."
+        assert a.in_tour_stop("a.ts", false, 18) && a.in_tour_stop("a.ts", false, 20) && !a.in_tour_stop("a.ts", false, 21) && !a.in_tour_stop("a.ts", true, 19)
+        // `a` with nothing selected acts on the stop.
+        assert a.draft_target() is .Some(d) && d.path == "a.ts" && d.first == 19 && d.last == 21
+        a.step_tour(true)
+        assert a.notes.len() == 1 && a.notes[0].summary == "(no text)" && a.notes[0].old_side
+        a.step_tour(true)
+        assert failed(a) && said(a) == "stop 3/4: stop 3 is past the end of b.ts"
+        a.step_tour(true)
+        assert said(a) == "stop 4/4: no.ts is not in this diff"
+        a.step_tour(true)
+        assert said(a) == "the tour is over (T goes back)" && a.tour_stop == .Some(3)
+        for _ in 0..3 { a.step_tour(false) }
+        a.step_tour(false)
+        assert said(a) == "this is the first stop" && a.tour_stop == .Some(0)
+        // The files in memory have no times, so each change needs another size.
+        // New line ranges keep the place, and new text starts the tour again.
+        std.sys.Fs.write_atomic(a.tour_file, text.replace("[19,21]", "[20, 21]"))?
+        assert a.refresh_notes() && a.tour_stop == .Some(0) && a.notes[1].first == 20
+        std.sys.Fs.write_atomic(a.tour_file, text.replace("Start.", "Begin here."))?
+        assert a.refresh_notes()
+        assert a.tour_stop is .None
+        assert a.notes.is_empty()
+        a.step_tour(false)
+        assert a.tour_stop == .Some(3)
+        std.sys.Fs.write_atomic(a.tour_file, "{")?
+        a.load_notes()
+        assert failed(a) && said(a).starts_with("cannot read the tour in /repo/.ribbon/tour.json: not valid JSON")
+        std.sys.Fs.remove(a.tour_file)?
+        a.load_notes()
+        assert a.tour is .None && a.tour_stop is .None
+    }
+}
+
+fn blame_of(id: str, author: str, time: i64) -> ribbon.history.Blame {
+    let blame = ribbon.history.Blame { lines: Map.new(), commits: Map.new() }
+    blame.lines.insert(19, id.clone())
+    blame.commits.insert(id.clone(), ribbon.history.Commit { id: id.clone(), author: author.clone(), time, summary: "Fix it" })
+    blame
+}
+
+test "labels repeated edits and recent code of others" {
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Empty } {
+        let lines = "f(a, b)\nk\nf(c, d)\nz\n"
+        let a = notes_app([test_file("r.ts", lines, "f(a, b, ctx)\nk\nf(c, d, ctx)\nz\n")])
+        a.add_labels()
+        assert a.repeats.len() == 1 && a.notes.len() == 1
+        assert a.notes[0].author == "same edit in 2 places" && a.notes[0].last == 1
+        assert a.notes[0].summary.ends_with(". The 1 other place show dimmer; n skips them, r lists them.")
+
+        a = two_files()
+        a.recent_days = 30
+        a.me = ribbon.ui.user_name()
+        let id = "abcdef0123456789abcdef0123456789abcdef01"
+        let day: i64 = 86_400
+        a.take(.Blame { load: a.load + 1, name: "a.ts", blame: blame_of(id, "Ana", a.now) })
+        assert a.notes.is_empty()
+        a.take(.Blame { load: a.load, name: "a.ts", blame: blame_of(id, "Ana", a.now - 9 * day) })
+        assert a.files[0].block_recent[0] && a.notes.len() == 1
+        assert a.notes[0].author == "recent code removed"
+        assert a.notes[0].summary == "Removes code added 9 days ago by Ana in abcdef01: Fix it. B shows who wrote these lines."
+        // Not for the person's own code, for old code, or for lines with no commit.
+        for blame in [blame_of(id, "Me", a.now), blame_of(id, "Ana", a.now - 30 * day), blame_of("0000", "Ana", a.now)] {
+            a.take(.Blame { load: a.load, name: "a.ts", blame: blame.clone() })
+            assert !a.files[0].block_recent[0] && a.notes.is_empty()
+        }
+    }
+}
+
+test "a question stays in the notes file outside Rex" {
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Empty } {
+        let a = two_files()
+        a.start_draft(true)
+        type_text(mut a, "Why?")
+        a.apply_draft_key(key(terminal.KEY_ENTER))
+        assert said(a) == "question saved: no Claude pane in this Rex session, so ask Claude to answer it"
+        assert a.tasks.is_empty() && a.notes[0].kind == "question" && ribbon.notes.taken(a.notes_file).is_empty()
+        a.send_notes()
+        assert said(a) == "no Claude pane in this Rex session: ask Claude to handle the open notes"
+        // An answered question takes a follow-up.
+        ribbon.notes.answer(a.notes_file, a.notes[0].id, "Because.")?
+        assert a.refresh_notes()
+        a.send_notes()
+        assert said(a) == "no open notes to send"
+        a.start_draft(true)
+        assert a.note_draft is .Some(d) && d.follow_up == .Some("n1700000000000") && d.question
+        type_text(mut a, "And then?")
+        a.apply_draft_key(key(terminal.KEY_ENTER))
+        assert said(a) == "follow-up saved: no Claude pane in this Rex session, so ask Claude to answer it"
+        assert a.notes[0].waiting() == .Some("And then?") && a.notes[0].is_open()
+    }
+}
+
+fn pane(name: str) -> ribbon.rexpane.Pane { ribbon.rexpane.Pane { session: "s1", block: name.clone(), place: "tab / $name" } }
+
+/// An app in Rex that asked a question, and the search for a pane it started.
+fn ask_in_rex() -> ribbon.ui.App needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/bin")?
+    std.sys.Fs.write_atomic("/bin/rex", "")?
+    let a = two_files()
+    a.start_draft(true)
+    type_text(mut a, "Why?")
+    a.apply_draft_key(key(terminal.KEY_ENTER))
+    a
+}
+
+/// Answers the search for panes of the app's only task.
+fn find_panes(mut a: ribbon.ui.App, found: Result<Vec<ribbon.rexpane.Pane>, str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.NotFound } {
+    let task = only_task(mut a)?
+    assert task is .FindPanes { .. }
+    if task is .FindPanes { job, ids, no_pane } {
+        a.take(.FindPanes { job, ids: ids.clone(), panes: found.clone(), no_pane: no_pane.clone() })
+    }
+}
+
+/// Answers the paste of the app's only task, and gives its text.
+fn paste(mut a: ribbon.ui.App, sent: ribbon.ui.Sent) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.NotFound } {
+    let task = only_task(mut a)?
+    assert task is .Send { .. }
+    if task is .Send { job, pane, text, ids } {
+        a.take(.Send { job, pane: pane.clone(), ids: ids.clone(), sent: sent.clone() })
+        return text.clone()
+    }
+    ""
+}
+
+test "a question goes to Claude's pane" {
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Fixed(environment([("PATH", "/bin"), ("REX_BLOCK", "b1")])?) } {
+        let a = ask_in_rex()?
+        assert ribbon.notes.taken(a.notes_file).items() == ["n1700000000000"]
+        assert a.job is .Some(job) && job.label == "looking for Claude's pane"
+        // The second search does not start while the first runs.
+        a.send_requests()
+        a.send_notes()
+        assert a.tasks.len() == 1 && said(a) == "no open notes to send"
+        find_panes(mut a, .Ok([pane("claude")]))?
+        assert a.agent_pane == .Some(pane("claude")) && a.to_send.is_empty()
+        // While Claude shows a dialog the request waits, and goes again on the next check.
+        let _ = paste(mut a, .Blocked)?
+        assert said(a) == "Claude's pane shows a dialog: the request goes when it closes" && a.to_send.len() == 1
+        a.send_requests()
+        let text = paste(mut a, .Done)?
+        assert text == "question n1700000000000 on a.ts:20: Why?\nribbon sent this from its pane in Rex. Handle each in /repo/.ribbon/notes.json as the ribbon-notes skill says: do what it asks or answer it, then set the reply and \"status\": \"done\"."
+        assert said(a) == "sent to Claude in tab / claude: the answer shows here"
+        assert a.to_send.is_empty() && a.job is .None
+        assert ribbon.notes.taken(a.notes_file).len() == 1
+        a.send_requests()
+        assert a.tasks.is_empty()
+    }
+}
+
+test "a request that cannot go stays open" {
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Fixed(environment([("PATH", "/bin"), ("REX_BLOCK", "b1")])?) } {
+        let a = ask_in_rex()?
+        find_panes(mut a, .Ok([]))?
+        assert said(a) == "question saved: no Claude pane in this Rex session, so ask Claude to answer it" && !failed(a)
+        assert ribbon.notes.taken(a.notes_file).is_empty() && a.to_send.is_empty()
+        a.send_notes()
+        find_panes(mut a, .Err("no rex"))?
+        assert said(a) == "no Claude pane in this Rex session: ask Claude to handle the open notes"
+        // The pane went away.
+        a.agent_pane = .Some(pane("claude"))
+        a.send_notes()
+        let _ = paste(mut a, .Failed(ribbon.rexpane.Error.Gone("rex: no block")))?
+        assert failed(a) && said(a) == "Claude's pane is gone: rex: no block: the request stays open, so ask Claude to answer it"
+        assert a.agent_pane is .None && ribbon.notes.taken(a.notes_file).is_empty()
+        // The person stopped waiting: a late answer says nothing, and nothing is sent.
+        a.notice = .None
+        a.send_notes()
+        a.job = .None
+        find_panes(mut a, .Ok([pane("claude")]))?
+        assert a.tasks.is_empty() && a.agent_pane is .None && ribbon.notes.taken(a.notes_file).is_empty()
+    }
+}
+
+test "the person picks one of Claude's panes" {
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Fixed(environment([("PATH", "/bin"), ("REX_BLOCK", "b1")])?) } {
+        let a = ask_in_rex()?
+        find_panes(mut a, .Ok([pane("one"), pane("two")]))?
+        assert a.pane_choice is .Some(c) && c.panes.len() == 2 && c.selected == 0
+        // The requests wait for the pick.
+        a.send_requests()
+        assert a.tasks.is_empty()
+        a.apply_pane_choice(key(terminal.KEY_ESCAPE))
+        assert a.pane_choice is .None && failed(a) && said(a) == "not sent: the request stays open, so ask Claude to answer it"
+        assert ribbon.notes.taken(a.notes_file).is_empty()
+        a.send_notes()
+        find_panes(mut a, .Ok([pane("one"), pane("two")]))?
+        a.apply_pane_choice(key(terminal.KEY_DOWN))
+        a.apply_pane_choice(key('z'))
+        a.apply_pane_choice(key(terminal.KEY_ENTER))
+        assert a.agent_pane == .Some(pane("two")) && a.pane_choice is .None
+        assert only_task(mut a)? is .Send { pane: to, .. } && to == pane("two")
+    }
+}
+
+test "asks for an explanation and opens it" {
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Empty } {
+        let a = two_files()
+        a.explain()
+        assert a.explain_menu
+        a.apply_explain_menu(key('x'))
+        assert !a.explain_menu && a.notes.is_empty()
+        a.explain()
+        a.apply_explain_menu(key('d'))
+        assert said(a) == "explain request saved: no Claude pane in this Rex session, so ask Claude to write it; it opens here"
+        let n = a.notes[0].clone()
+        assert n.kind == "explain" && n.summary == "Show a diagram of these lines." && n.artifact == ".ribbon/explain/n1700000000000-diagram.png"
+        assert a.asked.contains(n.id)
+        // Claude answers, first without the file.
+        ribbon.notes.answer(a.notes_file, n.id, "It adds.")?
+        assert a.refresh_notes() && a.asked.len() == 1
+        a.explain()
+        assert said(a) == "not written yet: .ribbon/explain/n1700000000000-diagram.png"
+        std.sys.Fs.make_dir_all("/repo/.ribbon/explain")?
+        std.sys.Fs.write_atomic("/repo/${n.artifact}", "png")?
+        a.load_notes()
+        assert said(a) == "explanation ready: ribbon view .ribbon/explain/n1700000000000-diagram.png" && a.asked.is_empty()
+        let empty = notes_app([])
+        empty.explain()
+        assert said(empty) == "select lines, or scroll to a change, to explain them" && !empty.explain_menu
+        empty.start_note()
+        assert said(empty) == "select lines, or scroll to a change, to add a note"
+    }
+}
+
+test "a Claude without a screen writes pseudo code, or its pane does" {
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Fixed(environment([("PATH", "/bin"), ("REX_BLOCK", "b1")])?) } {
+        std.sys.Fs.make_dir_all("/bin")?
+        std.sys.Fs.write_atomic("/bin/claude", "")?
+        let a = two_files()
+        a.explain()
+        a.apply_explain_menu(key('p'))
+        assert said(a) == "explain request saved: Claude writes it now, and it opens here"
+        let id = a.notes[0].id.clone()
+        assert ribbon.notes.taken(a.notes_file).contains(id)
+        assert only_task(mut a)? is .Explain { id: asked, notes_file } && asked == id && notes_file == a.notes_file
+        // No `rex` program yet, so no pane.
+        a.take(.ExplainFailed { id: id.clone() })
+        assert failed(a) && said(a) == "the headless Claude could not write the pseudo code (see /repo/.ribbon/taken/$id.log): ask Claude to write it"
+        assert ribbon.notes.taken(a.notes_file).is_empty()
+        std.sys.Fs.write_atomic("/bin/rex", "")?
+        a.take(.ExplainFailed { id: id.clone() })
+        find_panes(mut a, .Ok([]))?
+        assert failed(a) && said(a).starts_with("the headless Claude could not write")
+        // In Rex, the file opens in a popup, after the work that runs.
+        std.sys.Fs.make_dir_all("/repo/.ribbon/explain")?
+        std.sys.Fs.write_atomic("/repo/${a.notes[0].artifact}", "png")?
+        ribbon.notes.answer(a.notes_file, id, "It adds.")?
+        let job = a.start_job("other work") ?? 0
+        a.load_notes()
+        assert a.tasks.is_empty() && a.asked.len() == 1
+        a.take(.OpenFile { job, error: .Some("no popup") })
+        assert failed(a) && said(a) == "no popup" && a.tasks.is_empty()
+        a.take(.Checks { line: "CI" })
+        assert a.tasks.is_empty()
+        a.notice = .None
+        a.take(.Checks { line: "CI" })
+        assert only_task(mut a)? is .OpenFile { path, .. } && path == "/repo/.ribbon/explain/$id-pseudo.png"
+        assert a.asked.is_empty()
+        a.take(.ExplainFailed { id })
+        assert a.tasks.is_empty()
+    }
+}
+
+fn pull_request() -> ribbon.github.PullRequest {
+    ribbon.github.PullRequest { number: 7, title: "T", url: "https://github.com/o/r/pull/7", repo: "o/r", base: "b1", head: "h1", base_ref: "main" }
+}
+
+test "posts a review" {
+    provide { std.sys.MemFs, std.sys.Env.Empty } {
+        let a = two_files()
+        a.ask_to_post()
+        assert said(a) == "P reviews a pull request: open one with ribbon pr NUMBER" && a.review is .None
+    }
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Empty } {
+        let a = two_files()
+        a.pull_request = .Some(pull_request())
+        write_notes(mut a, "${note_json("n1", 19, "")},${note_json("n2", 21, ",\"status\":\"done\"")}")?
+        a.ask_to_post()
+        assert a.review is .Some(r) && r.notes == [0]
+        a.apply_review_key(key('x'))
+        assert a.review is .None && said(a) == "review canceled"
+        a.ask_to_post()
+        a.apply_review_key(ctrl('c'))
+        assert a.review is .None
+        a.ask_to_post()
+        a.apply_review_key(key('c'))
+        a.apply_review_key(key(terminal.KEY_ESCAPE))
+        assert a.review is .None
+        a.ask_to_post()
+        a.apply_review_key(key('r'))
+        for c in "Fix é".chars() { a.apply_review_key(key(c + 0)) }
+        a.apply_review_key(key(terminal.KEY_BACKSPACE))
+        a.apply_review_key(key('q'))
+        a.apply_review_key(key(terminal.KEY_ENTER))
+        assert a.review is .None && a.job is .Some(job) && job.label == "posting the review to PR #7"
+        let task = only_task(mut a)?
+        assert task is .PostReview { summary, verdict, notes, .. } && summary == "Fix q" && verdict is .RequestChanges && notes.len() == 1
+        let posted = ribbon.ui.Posted { url: "U", text: ribbon.ui.review_text(.RequestChanges, 1, 2, "U") }
+        a.take(.PostReview { job: a.next_job, posted: .Ok(move posted), note_ids: ["n1"] })
+        assert said(a) == "posted the review (request changes) with 1 comment, 2 in the review text (lines not in the diff): U"
+        assert note_status(a, "n1") == "posted" && !a.notes[0].is_open()
+        // Refused, and a late answer.
+        let job = a.start_job("x") ?? 0
+        a.take(.PostReview { job, posted: .Err("GitHub refused"), note_ids: [] })
+        assert failed(a) && said(a) == "GitHub refused"
+        a.notice = .None
+        a.take(.PostReview { job, posted: .Err("late"), note_ids: [] })
+        assert a.notice is .None
+        std.sys.Fs.write_atomic(a.notes_file, "{")?
+        let again = a.start_job("x") ?? 0
+        a.take(.PostReview { job: again, posted: .Ok(ribbon.ui.Posted { url: "U", text: "t" }), note_ids: ["n1"] })
+        assert failed(a) && said(a).starts_with("posted (U), but could not mark the notes: /repo/.ribbon/notes.json is not a notes file")
+    }
+    assert ribbon.ui.review_text(.Approve, 0, 0, "U") == "posted the review (approve) with 0 comments: U"
+}
+
+test "posts a note at once" {
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Empty } {
+        let a = two_files()
+        a.pull_request = .Some(pull_request())
+        a.start_note()
+        a.apply_draft_key(ctrl('p'))
+        assert draft_text(a) == ""
+        type_text(mut a, "now")
+        a.apply_draft_key(ctrl('p'))
+        assert a.job is .Some(job) && job.label == "posting the note to PR #7"
+        assert only_task(mut a)? is .PostComment { note, .. } && note.summary == "now"
+        a.take(.PostComment { job: a.next_job, posted: .Ok("U"), note_ids: [a.notes[0].id.clone()] })
+        assert said(a) == "posted: U" && a.notes[0].status == "posted"
+    }
+}
+
+test "a restart brings the view back" {
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Empty } {
+        let a = two_files()
+        write_notes(mut a, "${note_json("n1", 19, "")},${note_json("n2", 21, "")}")?
+        a.restartable = false
+        assert a.restart() is .None
+        assert failed(a) && said(a) == "can't restart: this diff can't be read again (it came from stdin or git)"
+        a.restartable = true
+        a.layout_mode = .Unified
+        a.panes = .New
+        a.wrap = true
+        a.context = 1
+        a.hscroll = 4
+        a.opened.insert(ribbon.ui.FoldKey { name: "b.ts", start: 8 })
+        a.opened.insert(ribbon.ui.FoldKey { name: "a.ts", start: 0 })
+        a.asked.insert("q9")
+        a.agent_pane = .Some(pane("claude"))
+        a.search = .Some(ribbon.search.Search { query: "five" })
+        a.picked_note = .Some(1)
+        a.rebuild(.None)
+        a.navigate(0, false, .Some(29))?
+        let top = a.line_of(false, a.side_top(false))
+        assert top is .Some(_)
+        let file = if a.restart() is .Some(.Restart { file }) { file.clone() } else { "" }
+        assert file == "/repo/.ribbon/restart.json"
+
+        let b = two_files()
+        b.load_notes()
+        b.restore_state(file)
+        assert said(b) == "restarted" && !std.sys.Fs.exists(file)?
+        assert b.layout_mode == .Unified && b.panes == .New && b.split_panes == .Both && b.wrap && b.context == 1 && b.hscroll == 4
+        assert b.opened.len() == a.opened.len() && b.opened.contains(ribbon.ui.FoldKey { name: "a.ts", start: 0 }) && b.opened.contains(ribbon.ui.FoldKey { name: "b.ts", start: 8 })
+        assert b.asked.contains("q9") && b.agent_pane == .Some(pane("claude")) && picked_id(b) == "n2"
+        assert b.search is .Some(s) && s.query == "five" && !s.editing
+        b.place_restored_top()
+        assert b.restore_top is .None
+        assert b.line_of(false, b.side_top(false)) == top
+        // A broken file changes nothing.
+        std.sys.Fs.write_atomic(file, "{")?
+        let c = two_files()
+        c.restore_state(file)
+        assert c.notice is .None && c.context == 3
+    }
+}
+
+test "notices a new build once" {
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess } {
+        std.sys.Fs.make_dir_all("/bin")?
+        std.sys.Fs.write_atomic("/bin/ribbon", "one")?
+        let a = two_files()
+        assert !a.check_new_build()
+        a.remember_build()
+        assert !a.check_new_build()
+        std.sys.Fs.write_atomic("/bin/ribbon", "newer")?
+        assert a.check_new_build() && a.new_build
+        assert !a.check_new_build()
+    }
+}
+
+test "takes colors, checks, ages and new files" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Env.Empty } {
+        let a = two_files()
+        let tokens: Vec<Vec<ribbon.highlight.Token>> = [[]]
+        a.take(.Highlight { load: a.load + 1, file: 0, old_side: true, tokens: tokens.clone() })
+        assert a.files[0].old.tokens.is_empty()
+        a.take(.Highlight { load: a.load, file: 0, old_side: true, tokens: tokens.clone() })
+        a.take(.Highlight { load: a.load, file: 1, old_side: false, tokens: tokens.clone() })
+        assert a.files[0].old.tokens.len() == 1 && a.files[0].new.tokens.is_empty() && a.files[1].new.tokens.len() == 1
+        a.take(.Checks { line: "CI ✓ 9 passed" })
+        assert a.checks == .Some("CI ✓ 9 passed")
+        let age = ribbon.ui.AgeKey { revision: .None, path: "a.ts", line: 3 }
+        a.take(.Age { key: age.clone(), commit: .None })
+        assert a.definition_ages.contains(age)
+        a.take(.Reload { files: [] })
+        assert said(a) == "no changes now" && a.files.len() == 2
+        a.take(.Reload { files: [test_file("c.ts", "a\n", "b\n")] })
+        assert said(a) == "reloaded" && a.files.len() == 1 && a.tasks.len() == 2
+    }
+}
+
+/// Runs a task as a worker does, and gives its answers.
+fn answers(task: ribbon.ui.Task) -> Vec<ribbon.ui.Answer> needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let out: Vec<ribbon.ui.Answer> = []
+    ribbon.ui.work(task, ribbon.highlight.Highlighter.terminal(), { move answer => out.push(move answer) })
+    out
+}
+
+test "a worker answers every task, also when the command cannot run" {
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Clock.Fixed, std.sys.Env.Fixed(environment([("PATH", "/bin"), ("REX_BLOCK", "b1")])?) } {
+        let colors = answers(.Highlight { load: 3, file: 1, old_side: true, name: "a.ts", lines: ["x", "y"] })
+        assert colors.len() == 1 && colors[0] is .Highlight { load, file, old_side, tokens } && load == 3 && file == 1 && old_side && tokens.len() == 2
+        // git gives no blame: no answer.
+        assert answers(.Blame { load: 1, name: "a.ts", text: "x\n", revision: "HEAD", ranges: [ribbon.edits.Range { start: 0, end: 1 }] }).is_empty()
+        let look_up = ribbon.ui.LookUp { name: "Foo", revision: .None, near: "a.ts", old_side: false, nested: false, in_diff: Set.new(), top: "/repo" }
+        let found = answers(.LookUp { job: 5, look_up: move look_up })
+        assert found.len() == 1 && found[0] is .LookUp { job, found: result, look_up: about, .. } && job == 5 && result.is_err() && about.name == "Foo"
+        let age = ribbon.ui.AgeKey { revision: .None, path: "a.ts", line: 3 }
+        let ages = answers(.Ages { top: "/repo", wanted: [ribbon.ui.AgeWanted { key: age.clone(), first: 1, last: 3 }] })
+        assert ages.len() == 1 && ages[0] is .Age { key: about, commit } && about == age && commit is .None
+        let review = answers(.PostReview { job: 6, pull_request: pull_request(), verdict: .Approve, summary: "", notes: [ribbon.notes.Note { id: "n1", path: "a.ts", first: 1, last: 1, summary: "s" }] })
+        assert review.len() == 1 && review[0] is .PostReview { job, posted, note_ids } && job == 6 && posted.is_err() && note_ids == ["n1"]
+        let comment = answers(.PostComment { job: 7, pull_request: pull_request(), note: ribbon.notes.Note { path: "a.ts", first: 1, last: 1, summary: "s" } })
+        assert comment.len() == 1 && comment[0] is .PostComment { job, posted, note_ids } && job == 7 && posted.is_err() && note_ids.is_empty()
+        let panes = answers(.FindPanes { job: 8, ids: ["n1"], no_pane: ribbon.ui.Notice { text: "none", failed: false } })
+        assert panes.len() == 1 && panes[0] is .FindPanes { job, ids, panes: result, no_pane } && job == 8 && ids == ["n1"] && result.is_err() && no_pane.text == "none"
+        let sent = answers(.Send { job: 9, pane: pane("claude"), text: "hi", ids: ["n1"] })
+        assert sent.len() == 1 && sent[0] is .Send { job, sent: result, .. } && job == 9 && result is .Failed(_)
+        let explained = answers(.Explain { id: "n1", notes_file: "/repo/.ribbon/notes.json" })
+        assert explained.len() == 1 && explained[0] is .ExplainFailed { id } && id == "n1"
+    }
+}
+
+fn open_error(path: str, pixels: ribbon.ui.Pixels) -> Option<str> needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let got = answers(.OpenFile { job: 1, path: path.clone(), screen: ribbon.ui.Rect { x: 0, y: 0, width: 100, height: 50 }, pixels })
+    if got.len() == 1 && got[0] is .OpenFile { error, .. } { error.clone() } else { .Some("no answer") }
+}
+
+test "opens an explanation in a popup" {
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Clock.Fixed, std.sys.Env.Fixed(environment([("REX_BLOCK", "b1")])?) } {
+        std.sys.Fs.make_dir_all("/repo")?
+        std.sys.Fs.write_atomic("/repo/n1.png", b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x01\x90\x00\x00\x00\xc8")?
+        assert open_error("/repo/n1.png", ribbon.ui.Pixels { width: 1000, height: 1000 }) == .None
+        // The fake command refuses other files, and says what it got.
+        let error = open_error("/repo/n2.md", ribbon.ui.Pixels {}) ?? ""
+        assert error.starts_with("rex could not open the popup: bad layer: rex api call -s b1 session.new_layer {\"session_id\":\"s1\",\"window_id\":\"w1\",\"bounds\":[0.08,0.06,0.84,0.86],\"focus\":true,")
+    }
+    assert ribbon.ui.png_size(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x01\x90\x00\x00\x00\xc8") is .Some(size) && size.0 == 400 && size.1 == 200
+    assert ribbon.ui.png_size(b"GIF89a") is .None
+    assert ribbon.ui.pane_share(VIEW, "w1", "b1") is .Some(share) && share.0 == 0.5 && share.1 == 1.0
+    assert ribbon.ui.pane_share(VIEW, "w1", "b9") is .None
+    assert ribbon.ui.pane_share("no", "w1", "b1") is .None
+}
+
+fn near(got: Vec<f64>, want: Vec<f64>) -> bool {
+    if got.len() != want.len() { return false }
+    for i in 0..got.len() {
+        let d = got[i] - want[i]
+        if d > 0.0001 || d < -0.0001 { return false }
+    }
+    true
+}
+
+test "fits the popup to the image" {
+    // 40 by 10 cells in a window of 200 by 50.
+    let small = ribbon.ui.FitInput { image_w: 400.0, image_h: 200.0, cell_w: 10.0, cell_h: 20.0, window_cols: 200.0, window_rows: 50.0 }
+    assert near(ribbon.ui.fit_bounds(small), [0.3925, 0.37, 0.215, 0.26])
+    // Too tall: 42 rows fit, and the columns shrink with them.
+    let tall = ribbon.ui.FitInput { image_h: 4000.0, ..small }
+    assert near(ribbon.ui.fit_bounds(tall), [0.4715, 0.05, 0.057, 0.9])
+    let tiny = ribbon.ui.FitInput { window_cols: 12.0, ..small }
+    assert near(ribbon.ui.fit_bounds(tiny), [0.08, 0.06, 0.84, 0.86])
+}
+
+namespace ribbon.ui
+
+test "waits for a command in a session of its own" {
+    provide { std.sys.Host } {
+        assert run_on_its_own(std.sys.command("true"))
+        assert !run_on_its_own(std.sys.command("false"))
+        assert !run_on_its_own(std.sys.command("ribbon-has-no-such-command"))
+    }
+}

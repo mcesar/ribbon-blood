@@ -1,0 +1,115 @@
+/// Pull request reviews and posting.
+namespace ribbon.ui
+
+/// `P`: starts a review of the pull request, with the open notes as its comments.
+pub fn App.ask_to_post(mut a: App) {
+    if a.pull_request is .None {
+        a.say("P reviews a pull request: open one with ribbon pr NUMBER")
+        return
+    }
+    let open = [i for i in 0..a.notes.len() if a.notes[i].is_open()]
+    a.review = .Some(ReviewDraft { notes: open, verdict: .None, summary: "" })
+}
+
+/// A key while making a review: c/a/r pick the verdict, then the summary is typed.
+pub fn App.apply_review_key(mut a: App, key: Key) {
+    let .Some(review) = std.mem.take(mut a.review) else { return }
+    if key.code == terminal.KEY_ESCAPE || key.is_ctrl('c') {
+        a.say("review canceled")
+        return
+    }
+    let .Some(verdict) = review.verdict else {
+        let picked: Option<ribbon.github.Verdict> = match key.code {
+            'c' => .Some(.Comment),
+            'a' => .Some(.Approve),
+            'r' => .Some(.RequestChanges),
+            _ => .None,
+        }
+        if picked is .None {
+            a.say("review canceled")
+        } else {
+            a.review = .Some(ReviewDraft { verdict: picked, ..review })
+        }
+        return
+    }
+    if key.code == terminal.KEY_ENTER {
+        a.post(review.notes, verdict, review.summary)
+        return
+    }
+    let summary = if key.code == terminal.KEY_BACKSPACE {
+        drop_last(review.summary)
+    } else {
+        "${review.summary}${key.text() ?? ""}"
+    }
+    a.review = .Some(ReviewDraft { summary, ..review })
+}
+
+/// Posts notes as one review. The answer marks them "posted", so they are not posted again and are no
+/// longer tasks for Claude.
+priv fn App.post(mut a: App, indexes: [u64], verdict: ribbon.github.Verdict, move summary: str) {
+    let .Some(pr) = a.pull_request.clone() else { return }
+    let notes = [a.notes[n].clone() for n in indexes if n < a.notes.len()]
+    if a.start_job("posting the review to PR #${pr.number}") is .Some(job) {
+        a.tasks.push(.PostReview { job, pull_request: pr, verdict, summary, notes })
+    }
+}
+
+/// Ctrl-P while typing a note: posts that note as a comment at once, not in a review.
+pub fn App.post_now(mut a: App, note: u64) {
+    let .Some(pr) = a.pull_request.clone() else { return }
+    if note >= a.notes.len() { return }
+    if a.start_job("posting the note to PR #${pr.number}") is .Some(job) {
+        a.tasks.push(.PostComment { job, pull_request: pr, note: a.notes[note].clone() })
+    }
+}
+
+pub fn App.take_review(mut a: App, posted: Result<Posted, str>, note_ids: [str]) needs { std.sys.Fs, std.sys.Env } {
+    match posted {
+        .Err(e) => a.fail(e.clone()),
+        .Ok(p) => a.say_posted(p.text, p.url, "notes", note_ids),
+    }
+}
+
+pub fn App.take_comment(mut a: App, posted: Result<str, str>, note_ids: [str]) needs { std.sys.Fs, std.sys.Env } {
+    match posted {
+        .Err(e) => a.fail(e.clone()),
+        .Ok(url) => a.say_posted("posted: $url", url, "note", note_ids),
+    }
+}
+
+/// Marks the notes as posted, and says so with `text`.
+priv fn App.say_posted(mut a: App, text: str, url: str, what: str, note_ids: [str])
+    needs { std.sys.Fs, std.sys.Env } {
+    try {
+        a.mark_posted(note_ids)?
+        a.say(text.clone())
+    } catch { e => a.fail("posted ($url), but could not mark the $what: ${e.message}") }
+}
+
+/// What to say about a posted review.
+pub fn review_text(verdict: ribbon.github.Verdict, comments: u64, elsewhere: u64, url: str) -> str {
+    let rest = if elsewhere > 0 { ", $elsewhere in the review text (lines not in the diff)" } else { "" }
+    "posted the review (${verdict.name()}) with $comments ${plural(comments, "comment")}$rest: $url"
+}
+
+/// Posts a review of the notes, on a worker.
+priv fn post_review(pr: ribbon.github.PullRequest, verdict: ribbon.github.Verdict, summary: str, notes: [ribbon.notes.Note]) -> Posted needs { std.sys.Process } fails { ribbon.github.Error } {
+    let lines = ribbon.github.commentable_lines(pr)?
+    let (comments, elsewhere) = ribbon.github.review(notes, lines)
+    let url = ribbon.github.post_review(pr, verdict, summary, comments, elsewhere)?
+    Posted { url: url.clone(), text: review_text(verdict, comments.len(), elsewhere.len(), url) }
+}
+
+/// Posts one note as a comment, on a worker.
+priv fn post_comment(pr: ribbon.github.PullRequest, note: ribbon.notes.Note) -> str needs { std.sys.Process } fails { ribbon.github.Error } {
+    let lines = ribbon.github.commentable_lines(pr)?
+    let (comments, _) = ribbon.github.review([note.clone()], lines)
+    if comments.is_empty() {
+        fail ribbon.github.Error { message: "note saved; its lines are not in the pull request's diff, so it can only go in the review text (P)" }
+    }
+    ribbon.github.post_comment(pr, comments[0])?
+}
+
+priv fn ids_of(notes: [ribbon.notes.Note]) -> Vec<str> {
+    [n.id.clone() for n in notes if !n.id.is_empty()]
+}

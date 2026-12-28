@@ -1,0 +1,309 @@
+/// The rows each side shows, with folds, and the scroll position they share.
+namespace ribbon.model
+
+/// One row of one side of the screen.
+@derive(Copy, Eq)
+pub enum Item {
+    /// A source line, by zero-based index.
+    Line(u64)
+    /// A run of hidden unchanged lines.
+    Fold(u64)
+    /// Filler on the shorter side, so both sides reach the next fold on the same row.
+    Blank
+}
+
+/// One fold of a display: its left row, its right row, and the first new line it hides, which
+/// names the fold for opening it. The rows differ after an opened fold with a quiet change.
+@derive(Copy, Eq)
+pub struct FoldRow {
+    pub left: u64
+    pub right: u64
+    pub new_line: u64
+}
+
+/// The rows each side shows, with unchanged runs folded away beyond the context of a change.
+/// Blocks and the scroll map are in display rows, so everything that draws works on rows.
+pub struct Display {
+    pub left: Vec<Item> = []
+    pub right: Vec<Item> = []
+    /// Shown changes, in display rows.
+    pub blocks: Vec<Block> = []
+    /// Every row range where the two sides differ in length (shown and quiet changes), for the
+    /// scroll map.
+    pub scroll_blocks: Vec<Block> = []
+    pub folds: Vec<FoldRow> = []
+}
+
+/// What folds must show: the folds opened by hand, named by the first new line they hide, and
+/// lines that must stay visible (lines with notes), on each side.
+pub struct Keep {
+    pub folds: Set<u64> = []
+    pub old: Set<u64> = []
+    pub new: Set<u64> = []
+}
+
+pub fn Keep.new() -> Keep { Keep {} }
+
+/// The length up to which unchanged runs are shown rather than folded into a one-row marker.
+const MIN_FOLD: u64 = 2
+/// The most definitions shown inside one fold.
+const MAX_FOLD_CONTEXT: u64 = 4
+/// The number of lines shown above a line with a note, inside a fold.
+const KEPT_ABOVE: u64 = 2
+
+/// Builds the rows. Unchanged lines beyond `context` lines of a change fold; `.None` shows every
+/// line.
+pub fn Display.new(m: Model, context: Option<u64>, keep: Keep) -> Display {
+    let d = Display {}
+    let a: u64 = 0
+    let b: u64 = 0
+    for i in 0..m.blocks.len() {
+        let block = m.blocks[i]
+        quiet_region(mut d, m, Block { a0: a, a1: block.a0, b0: b, b1: block.b0 }, i > 0, true, context, keep)
+        let shown = push_uneven(mut d, block)
+        d.blocks.push(shown)
+        a = block.a1
+        b = block.b1
+    }
+    quiet_region(mut d, m, Block { a0: a, a1: m.old.len(), b0: b, b1: m.new.len() }, !m.blocks.is_empty(), false, context, keep)
+    d
+}
+
+/// Adds `count` lines that show on both sides.
+priv fn push_level(mut d: Display, a: u64, b: u64, count: u64) {
+    for i in 0..count {
+        d.left.push(.Line(a + i))
+        d.right.push(.Line(b + i))
+    }
+}
+
+/// Adds lines whose sides may differ in length, as one scroll block, and gives their rows.
+priv fn push_uneven(mut d: Display, lines: Block) -> Block {
+    let a0 = d.left.len()
+    let b0 = d.right.len()
+    for i in lines.a0..lines.a1 { d.left.push(.Line(i)) }
+    for i in lines.b0..lines.b1 { d.right.push(.Line(i)) }
+    let rows = Block { a0, a1: d.left.len(), b0, b1: d.right.len() }
+    d.scroll_blocks.push(rows)
+    rows
+}
+
+/// Pads the shorter side after the change just added, so the rows that follow (context and a
+/// fold) sit level on both sides. The padding scrolls with that change, not its ribbon.
+priv fn pad_last_change(mut d: Display) {
+    let n = d.scroll_blocks.len()
+    if n == 0 { return }
+    let (left, right) = (d.left.len(), d.right.len())
+    for _ in left..right { d.left.push(.Blank) }
+    for _ in right..left { d.right.push(.Blank) }
+    d.scroll_blocks[n - 1].a1 += d.left.len() - left
+    d.scroll_blocks[n - 1].b1 += d.right.len() - right
+}
+
+/// Adds the stretch between two shown changes: unchanged lines plus quiet changes. Beyond
+/// `context` lines of a shown change it folds into one row per side; otherwise every line shows,
+/// and each quiet change becomes a scroll block so the sides stay aligned.
+priv fn quiet_region(mut d: Display, m: Model, s: Block, before: bool, after: bool, context: Option<u64>, keep: Keep) {
+    if context is .Some(n) {
+        let head = if before { n } else { 0 }
+        let tail = if after { n } else { 0 }
+        if head + tail + MIN_FOLD <= std.num.min(s.a1 - s.a0, s.b1 - s.b0) {
+            pad_last_change(mut d)
+            push_level(mut d, s.a0, s.b0, head)
+            fold_with_context(mut d, m, Block { a0: s.a0 + head, a1: s.a1 - tail, b0: s.b0 + head, b1: s.b1 - tail }, keep)
+            push_level(mut d, s.a1 - tail, s.b1 - tail, tail)
+            return
+        }
+    }
+    unfolded(mut d, m, s)
+}
+
+/// Adds every line of an unchanged stretch, with each quiet change in it as a scroll block so the
+/// sides stay aligned.
+priv fn unfolded(mut d: Display, m: Model, s: Block) {
+    let a = s.a0
+    let b = s.b0
+    for q in m.quiet {
+        if q.a0 < s.a0 || q.a1 > s.a1 || q.b0 < s.b0 || q.b1 > s.b1 { continue }
+        push_level(mut d, a, b, q.a0.saturating_sub(a))
+        push_uneven(mut d, q)
+        a = q.a1
+        b = q.b1
+    }
+    push_level(mut d, a, b, s.a1.saturating_sub(a))
+}
+
+priv fn any_in_range(set: Set<u64>, from: u64, to: u64) -> bool {
+    set.items_view().any({ line => line >= from && line < to })
+}
+
+/// Folds a stretch into one row per side, unless the fold was opened by hand.
+priv fn push_fold(mut d: Display, m: Model, s: Block, keep: Keep) {
+    if keep.folds.contains(s.b0) {
+        unfolded(mut d, m, s)
+        return
+    }
+    d.folds.push(FoldRow { left: d.left.len(), right: d.right.len(), new_line: s.b0 })
+    d.left.push(.Fold(s.a1 - s.a0))
+    d.right.push(.Fold(s.b1 - s.b0))
+}
+
+/// Folds a hidden stretch, but shows the definitions in it that hold the first new line after the
+/// fold (its function, class, and so on): "12 unchanged lines", the function line, "30 unchanged
+/// lines".
+priv fn fold_with_context(mut d: Display, m: Model, s: Block, keep: Keep) {
+    let shown: Vec<(u64, u64)> = []
+    if s.b1 < m.new.len() {
+        for b in ribbon.context.definitions(m.new, s.b1) {
+            if b < s.b0 || b >= s.b1 { continue }
+            // A quiet change just before the fold can leave the sides uneven, and then the line's
+            // old number falls outside the hidden lines.
+            if old_line(m, s.a0, s.b0, b) is .Some(a) && a >= s.a0 && a < s.a1 { shown.push((a, b)) }
+        }
+    }
+    shown.drop_front(shown.len().saturating_sub(MAX_FOLD_CONTEXT))
+    shown.push((s.a1, s.b1))
+    let a = s.a0
+    let b = s.b0
+    for (line_a, line_b) in shown {
+        let hidden_a = line_a - a
+        let hidden_b = line_b - b
+        let hidden = Block { a0: a, a1: line_a, b0: b, b1: line_b }
+        if hidden_a == 1 && hidden_b == 1 {
+            // One hidden line is shown instead of a marker for it.
+            push_level(mut d, a, b, 1)
+        } else if hidden_a > 0 || hidden_b > 0 {
+            let kept = any_in_range(keep.new, b, line_b) || any_in_range(keep.old, a, line_a)
+            if kept && !keep.folds.contains(b) {
+                fold_around(mut d, m, hidden, keep)
+            } else {
+                push_fold(mut d, m, hidden, keep)
+            }
+        }
+        if line_b < s.b1 { push_level(mut d, line_a, line_b, 1) }
+        a = line_a + 1
+        b = line_b + 1
+    }
+}
+
+/// Adds a hidden stretch with lines that must show (lines with notes): each of them shows with
+/// the lines just above it, and the rest folds. A stretch with a quiet change in it shows whole,
+/// since its sides do not pair line by line.
+priv fn fold_around(mut d: Display, m: Model, s: Block, keep: Keep) {
+    if s.a1 - s.a0 != s.b1 - s.b0 || m.quiet.any({ q => q.a0 < s.a1 && q.a1 > s.a0 }) {
+        unfolded(mut d, m, s)
+        return
+    }
+    let kept = [line for line in keep.new.items_view() if line >= s.b0 && line < s.b1]
+    for line in keep.old.items_view() {
+        if line >= s.a0 && line < s.a1 { kept.push(s.b0 + (line - s.a0)) }
+    }
+    kept.sort()
+    // Shown stretches, as new lines `start..end`.
+    let shown: Vec<ribbon.edits.Range> = []
+    for line in kept {
+        let start = std.num.max(line.saturating_sub(KEPT_ABOVE), s.b0)
+        let n = shown.len()
+        if n > 0 && start <= shown[n - 1].end + 1 {
+            shown[n - 1].end = std.num.max(shown[n - 1].end, line + 1)
+        } else {
+            shown.push(ribbon.edits.Range { start, end: line + 1 })
+        }
+    }
+    shown.push(ribbon.edits.Range { start: s.b1, end: s.b1 })
+    let b = s.b0
+    for part in shown {
+        let hidden = part.start - b
+        let a = s.a0 + (b - s.b0)
+        if hidden == 1 {
+            push_level(mut d, a, b, 1)
+        } else if hidden > 1 {
+            push_fold(mut d, m, Block { a0: a, a1: a + hidden, b0: b, b1: part.start }, keep)
+        }
+        push_level(mut d, a + hidden, part.start, part.len())
+        b = part.end
+    }
+}
+
+/// The old line paired with unchanged new line `b`, counting from a point where both sides are
+/// level. `.None` inside a quiet change (one whose differences are ignored).
+priv fn old_line(m: Model, a0: u64, b0: u64, b: u64) -> Option<u64> {
+    let line = b.to_i64() + a0.to_i64() - b0.to_i64()
+    for q in m.quiet {
+        if q.b0 < b0 || q.b0 > b { continue }
+        if b < q.b1 { return .None }
+        line += (q.a1 - q.a0).to_i64() - (q.b1 - q.b0).to_i64()
+    }
+    if line < 0 { .None } else { .Some(line.to_u64()) }
+}
+
+/// One stretch of the shared scroll axis.
+@derive(Copy)
+priv struct Segment {
+    start: u64
+    len: u64
+    a0: u64
+    la: u64
+    b0: u64
+    lb: u64
+}
+
+/// Maps one shared scroll position onto both sides. Equal lines advance both sides together;
+/// inside a change the longer side advances one line per step and the shorter side follows
+/// proportionally, so unchanged lines on both sides always sit on the same row.
+pub struct ScrollMap {
+    priv segments: Vec<Segment> = []
+    pub total: u64 = 0
+}
+
+/// The scroll map of two sides with the given scroll blocks.
+pub fn ScrollMap.new(blocks: [Block], old_len: u64, new_len: u64) -> ScrollMap {
+    let map = ScrollMap {}
+    let a: u64 = 0
+    let b: u64 = 0
+    for block in blocks {
+        push_segment(mut map, a, block.a0 - a, b, block.b0 - b)
+        push_segment(mut map, block.a0, block.a1 - block.a0, block.b0, block.b1 - block.b0)
+        a = block.a1
+        b = block.b1
+    }
+    push_segment(mut map, a, old_len - a, b, new_len - b)
+    map
+}
+
+priv fn push_segment(mut map: ScrollMap, a0: u64, la: u64, b0: u64, lb: u64) {
+    let len = std.num.max(la, lb)
+    if len == 0 { return }
+    map.segments.push(Segment { start: map.total, len, a0, la, b0, lb })
+    map.total += len
+}
+
+/// The last scroll position for a view of `height` rows.
+pub fn ScrollMap.max_position(s: ScrollMap, height: u64) -> u64 { s.total.saturating_sub(height) }
+
+/// The first visible old and new row for a scroll position.
+pub fn ScrollMap.tops(s: ScrollMap, position: u64) -> (u64, u64) {
+    // The first segment starts at 0, so only a map without segments has none here.
+    let after = s.segments.view_of().partition_point({ seg => seg.start <= position })
+    if after == 0 { return (0, 0) }
+    let seg = s.segments[after - 1]
+    let k = std.num.min(position - seg.start, seg.len)
+    (seg.a0 + seg.la * k / seg.len, seg.b0 + seg.lb * k / seg.len)
+}
+
+/// The scroll position that puts a row of one side at the top, or about there inside a change.
+pub fn ScrollMap.position_of_row(s: ScrollMap, row: u64, old_side: bool) -> u64 {
+    for seg in s.segments {
+        let (first, count) = if old_side { (seg.a0, seg.la) } else { (seg.b0, seg.lb) }
+        if row >= first && row < first + count {
+            // Rounded up, so `tops` at this position gives back this row.
+            return seg.start + ((row - first) * seg.len + count - 1) / count
+        }
+    }
+    s.total
+}
+
+/// The scroll position where the scroll block starting at old row `a0` and new row `b0` begins.
+pub fn ScrollMap.block_start(s: ScrollMap, a0: u64, b0: u64) -> Option<u64> {
+    s.segments.find({ seg => seg.a0 == a0 && seg.b0 == b0 }).map({ move seg => seg.start })
+}

@@ -1,0 +1,241 @@
+/// The status line: pieces of text with a priority, fitted to the width by dropping the least
+/// important ones; and the table of keys that the help box (`K`, `F1`) lists.
+///
+/// A span is generic over the style type, so this module does not depend on the renderer.
+namespace ribbon.status
+
+/// A piece of text with one style.
+pub struct Span<S> {
+    pub content: str
+    pub style: S
+}
+
+pub fn styled<S>(move content: str, move style: S) -> Span<S> { Span { content: move content, style: move style } }
+
+/// One piece of the status line. Pieces on the left are where you are and data; pieces on the
+/// right are keys.
+pub struct Piece<S> {
+    pub spans: Vec<Span<S>>
+    /// Higher stays longer when the line is too narrow.
+    pub priority: u8
+    pub right: bool
+}
+
+/// A piece for the left side.
+pub fn left<S>(priority: u8, move spans: Vec<Span<S>>) -> Piece<S> {
+    Piece { spans: move spans, priority, right: false }
+}
+
+/// A piece for the right side.
+pub fn right<S>(priority: u8, move spans: Vec<Span<S>>) -> Piece<S> {
+    Piece { spans: move spans, priority, right: true }
+}
+
+priv fn spans_width<S>(spans: [Span<S>]) -> u64 {
+    let width: u64 = 0
+    for s in spans { width += std.text.str_width(s.content) }
+    width
+}
+
+const LEFT_GAP: str = "  ·  "
+const RIGHT_GAP: str = "   "
+
+/// The text between two pieces of one side.
+priv fn gap(right: bool) -> str { if right { RIGHT_GAP } else { LEFT_GAP } }
+
+/// The width of one side: its pieces and the gaps between them.
+priv fn side_width<S>(pieces: [Piece<S>], right: bool) -> u64 {
+    let widths = [spans_width(p.spans) for p in pieces if p.right == right]
+    let gaps = widths.len().saturating_sub(1) * std.text.str_width(gap(right))
+    widths.fold(gaps) { sum, width => sum + width }
+}
+
+/// The width of the whole line: a space at each edge, and two between the sides.
+priv fn needed<S>(pieces: [Piece<S>]) -> u64 {
+    let left = side_width(pieces, false)
+    let right = side_width(pieces, true)
+    2 + left + right + (if left > 0 && right > 0 { 2 } else { 0 })
+}
+
+priv fn push_side<S: std.Clone>(mut spans: Vec<Span<S>>, pieces: [Piece<S>], right: bool, style: S) {
+    let first = true
+    for p in pieces {
+        if p.right != right { continue }
+        if !first { spans.push(styled(gap(right), style.clone())) }
+        first = false
+        spans.append_cloned(p.spans)
+    }
+}
+
+/// Fits the pieces in `columns` columns: the left ones from the left, the right ones against the
+/// right edge. While they do not fit, the piece with the lowest priority goes (the later one of
+/// two with the same priority). The result is the spans of the line.
+pub fn fit<S: std.Clone>(pieces: [Piece<S>], columns: u64, style: S) -> Vec<Span<S>> {
+    let kept = [p.clone() for p in pieces if spans_width(p.spans) > 0]
+    while !kept.is_empty() && needed(kept) > columns {
+        let lowest: u64 = 0
+        for i in 0..kept.len() {
+            if kept[i].priority <= kept[lowest].priority { lowest = i }
+        }
+        kept.try_remove(lowest)
+    }
+    let spans: Vec<Span<S>> = [styled(" ", style.clone())]
+    push_side(mut spans, kept, false, style)
+    let used = spans_width(spans) + side_width(kept, true) + 1
+    spans.push(styled(std.text.repeat(" ", columns.saturating_sub(used)), style.clone()))
+    push_side(mut spans, kept, true, style)
+    spans.push(styled(" ", style.clone()))
+    spans
+}
+
+/// A bar of `cells` cells, filled in proportion to `done` of `total`.
+pub fn bar(done: u64, total: u64, cells: u64) -> str {
+    let filled = if total == 0 { 0 } else { std.num.min((done * cells + total / 2) / total, cells) }
+    "${std.text.repeat("▰", filled)}${std.text.repeat("▱", cells - filled)}"
+}
+
+/// "5s ago", "3 min ago", "2 h ago".
+pub fn ago(seconds: u64) -> str {
+    if seconds <= 4 { return "just now" }
+    if seconds <= 59 { return "${seconds}s ago" }
+    if seconds <= 3599 { return "${seconds / 60} min ago" }
+    "${seconds / 3600} h ago"
+}
+
+/// One key of the help box and what it does.
+pub struct KeyHelp {
+    pub key: str
+    pub text: str
+}
+
+/// A titled group of keys.
+pub struct KeyGroup {
+    pub title: str
+    pub keys: Vec<KeyHelp>
+}
+
+priv fn key(name: str, text: str) -> KeyHelp { KeyHelp { key: name.clone(), text: text.clone() } }
+
+/// Every key, by group, for the help box.
+pub fn keys() -> Vec<KeyGroup> {
+    [
+        KeyGroup {
+            title: "Move"
+            keys: [
+                key("j / k, arrows, wheel", "scroll"),
+                key("space / Shift-space, PgDn / PgUp", "page down / up"),
+                key("d / u", "half page down / up"),
+                key("g / G", "top / end"),
+                key("h / l, H / L, 0", "scroll sideways"),
+                key(":", "go to lines by number: 42, 40-52, o42 (old side), main.rs:42"),
+                key("/", "search; then n / N for the next / previous match, Esc clears"),
+            ]
+        },
+        KeyGroup {
+            title: "Changes and files"
+            keys: [
+                key("n / N", "next / previous change"),
+                key("] / [", "next / previous file"),
+                key("f, Tab", "file list (type to filter)"),
+                key("m", "on moved code: go to the other end of the move"),
+                key("r", "on a repeated edit: list every place it is made"),
+                key("B", "who wrote the lines the change removes"),
+                key("U", "next changed lines no test ran"),
+                key("t / T", "next / previous stop of the guided tour"),
+            ]
+        },
+        KeyGroup {
+            title: "View"
+            keys: [
+                key("c", "whole file / changes only"),
+                key("z / Z", "open the fold on screen / close every opened fold"),
+                key("w", "wrap long lines"),
+                key("s", "split / unified layout"),
+                key("< / >", "old side alone / new side alone"),
+            ]
+        },
+        KeyGroup {
+            title: "Select and copy"
+            keys: [
+                key("v", "select lines with the keyboard: j/k extend, o other end, J/K move"),
+                key("click the line numbers", "select whole lines"),
+                key("y", "copy the selection; with none, a menu: path, file name, path:line, change"),
+                key("Y", "copy the change as a patch"),
+                key("e", "open the editor at the line"),
+                key("click a word", "highlight its uses; click it again or Esc to clear"),
+                key("i, Ctrl-click, Alt-click", "where the clicked (or selected) name is defined; in the box, click a name to go on, Backspace back"),
+                key("Esc", "clear the selection"),
+            ]
+        },
+        KeyGroup {
+            title: "Notes and Claude"
+            keys: [
+                key("a", "add a note for Claude on the selected lines; with none, on the lines of the note picked with } / { (the last one saved)"),
+                key("?", "ask Claude about the selected lines"),
+                key("} then ?", "on an answered question or explain request: ask a follow-up, which the same Claude session answers in its thread"),
+                key("E", "pseudo code or a diagram of the selected lines, from Claude, in a Rex popup (a headless Claude writes pseudo code when the claude command is installed); with no selection, on a request picked with } / {, open it again"),
+                key("} / {", "next / previous note"),
+                key("A", "list of all notes"),
+                key("x", "delete the note picked with } / {"),
+                key("S", "send the open notes to Claude's pane in Rex (the same Rex session); questions and E requests go on their own"),
+                key("F / D", "on a finding: fix it (Claude does) / dismiss it"),
+            ]
+        },
+        KeyGroup {
+            title: "Review"
+            keys: [
+                key("R", "mark the change reviewed, and go to the next one"),
+                key("P", "in ribbon pr: post a review (comment, approve, request changes)"),
+                key("Ctrl-P", "in the note box, in ribbon pr: post the note as a comment"),
+                key("Ctrl-R", "restart ribbon where it is, to run a new build; the status line says when there is one"),
+            ]
+        },
+        KeyGroup {
+            title: "Quit"
+            keys: [
+                key("q", "quit"),
+                key("Q", "quit, and stop git difftool's file loop"),
+                key("K, F1", "this list"),
+            ]
+        },
+    ]
+}
+
+/// A row of the help box: a group title or a key.
+@derive(Eq)
+pub enum HelpRow {
+    Title(str)
+    Key { key: str, text: str }
+}
+
+/// The words of a text, in small letters.
+priv fn lower_words(text: str) -> Vec<str> {
+    let words: Vec<str> = []
+    let word = ""
+    for c in text.chars() {
+        if std.text.is_whitespace(c) {
+            if !word.is_empty() { words.push(std.mem.take(mut word)) }
+        } else {
+            word.push_char(std.text.lower_char(c))
+        }
+    }
+    if !word.is_empty() { words.push(move word) }
+    words
+}
+
+/// The rows of the help box for a filter: group titles and keys. A filter keeps the keys whose
+/// words all appear in the key or its text.
+pub fn help_rows(filter: str) -> Vec<HelpRow> {
+    let words = lower_words(filter)
+    let rows: Vec<HelpRow> = []
+    for group in keys() {
+        let found = [
+            HelpRow.Key { key: k.key.clone(), text: k.text.clone() }
+            for k in group.keys
+            if ribbon.search.has_all_words(std.text.lower("${k.key} ${k.text}"), words)
+        ]
+        if !found.is_empty() { rows.push(.Title(group.title.clone())) }
+        rows.append_move(found)
+    }
+    rows
+}

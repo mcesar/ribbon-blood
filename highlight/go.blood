@@ -1,0 +1,74 @@
+namespace ribbon.highlight
+
+priv fn go_kind(word: str, next: u8, calls: bool) -> Kind {
+    match word {
+        "import" | "package" | "break" | "default" | "select" | "case" | "defer" | "go" | "else" | "goto" | "switch" | "fallthrough" | "if" | "range" | "continue" | "for" | "return" => .Keyword,
+        "var" | "func" | "struct" | "map" | "chan" | "type" | "interface" | "const" => .KeywordDeclaration,
+        "true" | "false" | "iota" | "nil" => .KeywordConstant,
+        "uint" | "uint8" | "uint16" | "uint32" | "uint64" | "int" | "int8" | "int16" | "int32" | "int64" | "float" | "float32" | "float64" | "complex64" | "complex128" | "byte" | "rune" | "string" | "bool" | "error" | "uintptr" => if next == '(' { .Builtin } else { .KeywordType },
+        "any" => .KeywordType,
+        "print" | "println" | "panic" | "recover" | "close" | "complex" | "real" | "imag" | "len" | "cap" | "append" | "copy" | "delete" | "new" | "make" | "clear" | "min" | "max" if next == '(' => .Builtin,
+        _ => if calls { .Function } else { .Name },
+    }
+}
+
+priv fn number_end(line: str, start: u64) -> u64 {
+    let end = start
+    while end < line.len() {
+        let c = line.byte(end)
+        let sign = c is '+' | '-' && end > start && line.byte(end - 1) is 'e' | 'E'
+            && !line.matches_at(start, "0x")
+        if !is_word(c) && c != '.' && !sign { break }
+        end += 1
+    }
+    end
+}
+
+/// What is open at the end of a line of Go.
+@derive(Copy, Eq)
+priv enum GoState { Code, Comment, RawString }
+
+/// The end and the kind of the piece at `at`.
+priv fn go_piece(mut state: GoState, line: str, at: u64) -> (u64, Kind) {
+    if !(state is .Code) {
+        let in_comment = state is .Comment
+        let (mark, kind): (str, Kind) = if in_comment { ("*/", .Comment) } else { ("`", .String) }
+        let .Some(end) = end_of_mark(line, mark, at) else { return (line.len(), kind) }
+        state = .Code
+        return (end, kind)
+    }
+    let c = line.byte(at)
+    let next = byte_at(line, at + 1)
+    match c {
+        '/' if next == '/' => {
+            // `//go:build` and `//nolint` are for tools, not for people.
+            let directive = at + 2 < line.len() && !is_space(line.byte(at + 2))
+            (line.len(), if directive { .Preproc } else { .Comment })
+        }
+        '/' if next == '*' => {
+            state = .Comment
+            (at + 2, .Comment)
+        }
+        '`' => {
+            state = .RawString
+            (at + 1, .String)
+        }
+        '"' | '\'' => (quoted_end(line, at), .String),
+        _ if is_digit(c) || (c == '.' && is_digit(next)) => (number_end(line, at), .Number),
+        _ if is_word(c) => {
+            let end = word_end(line, at)
+            let calls = byte_at(line, skip_space(line, end)) == '('
+            (end, go_kind(line[at..end], byte_at(line, end), calls))
+        }
+        _ if is_space(c) => (skip_space(line, at), .Text),
+        _ => {
+            let is_mark = "|^<>=!()[]{}.,;:~".contains(line[at..at + 1])
+            (at + 1, if is_mark { .Punctuation } else { .Operator })
+        }
+    }
+}
+
+priv fn scan_go(lines: [str]) -> Vec<Vec<Piece>> {
+    let state: GoState = .Code
+    [split_line(line) { at, _ => go_piece(mut state, line, at) } for line in lines]
+}

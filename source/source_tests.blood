@@ -1,0 +1,126 @@
+/// The cases ran in the repository of git/testdata/make_repo.sh, with two folders x and y added.
+namespace ribbon.source.tests
+
+/// Sources read paths from the current folder, so the cases need to be in the repository.
+extern service Folder { fn chdir(path: std.ffi.CStr) -> i32 = "chdir"; }
+
+@derive(std.Json)
+struct Case {
+    args: Vec<str>
+    browse: bool
+    untracked: bool
+    ignore_whitespace: bool
+    exclude: Vec<str>
+    name: str
+    kind: str
+    compared: str
+    old: str
+    new: str
+    signature: str
+    loaded: str
+}
+
+/// Goes to a folder.
+fn go_to(folder: str) needs { Folder } fails { std.Malformed } {
+    let done = provide { std.mem.Arena } { Folder.chdir(std.ffi.CStr.from_str(folder)?) }
+    assert done == 0
+}
+
+fn kind_name(kind: ribbon.source.Kind) -> str {
+    match kind {
+        .Patch => "patch",
+        .External => "external",
+        .Paths => "paths",
+        .Git => "git",
+        .Browse => "browse",
+    }
+}
+
+fn options_of(c: Case) -> ribbon.source.Options needs { std.sys.Env, std.sys.Fs } {
+    ribbon.source.Options {
+        kind: if c.browse { .Browse } else { ribbon.source.kind_of(c.args) },
+        args: c.args.clone(),
+        name: if c.name.is_empty() { .None } else { .Some(c.name.clone()) },
+        untracked: c.untracked,
+        ignore_whitespace: c.ignore_whitespace,
+        exclude: c.exclude.clone(),
+    }
+}
+
+/// The signature with `N` for each file time.
+fn without_times(signature: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    while (try signature.find_from("=", at)).ok() is .Some(equals) {
+        let end = equals + 1
+        while end < signature.len() && std.text.is_ascii_digit(signature.byte(end)) { end += 1 }
+        out.push(signature[at..equals + 1])
+        out.push(if end > equals + 1 { "N" } else { "" })
+        at = end
+    }
+    out.push(signature[at..])
+    out
+}
+
+fn show_loaded(options: ribbon.source.Options, top: str) -> str needs { std.sys.Process, std.sys.Fs, std.tasks.Tasks } {
+    let loaded = ribbon.source.load(options, ribbon.highlight.Highlighter.terminal(), true) catch {
+        ribbon.source.Error { message } => { return "error $message" }
+    }
+    let out = ""
+    for line in loaded.reports { out.push("$line\n") }
+    for pair in loaded.pairs {
+        out.push("path ${pair.path.clone() ?? ""}\n")
+        out.push(ribbon.edits.unified(ribbon.source.to_text(pair.old), ribbon.source.to_text(pair.new), "a/${pair.old_name}", "b/${pair.new_name}", 3))
+    }
+    out.replace(top, "TOP")
+}
+
+fn show(c: Case, top: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.tasks.Tasks } {
+    let o = options_of(c)
+    "${kind_name(o.kind)}, ${ribbon.source.compared_label(o) ?? "-"}, old ${ribbon.source.old_revision(o) ?? "-"}, new ${ribbon.source.new_revision(o) ?? "-"}\nsignature ${without_times(ribbon.source.signature(o))}\n${show_loaded(o, top)}"
+}
+
+/// Adds the two folders to the repository.
+fn add_folders(dir: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    for folder in ["x/sub", "y/sub"] { std.sys.Fs.make_dir_all("$dir/$folder")? }
+    let files: Vec<(str, str)> = [
+        ("x/one.txt", "a\r\nb\n"), ("y/one.txt", "a\nb\n"), ("x/sub/two.txt", "q\n"), ("y/sub/three.txt", "r\n"), ("y/bin", "a\0b"), ("x/bin", "a\0c"),
+        ("x/spaces.txt", "a  b\nc\n"), ("y/spaces.txt", "a b\nc\n"), ("x/same.txt", "s\n"), ("y/same.txt", "s\n"),
+    ]
+    for file in files { std.sys.write_text("$dir/${file.0}", file.1)? }
+    std.sys.Fs.write("$dir/x/bad.txt", b"ok\nlatin \xe9\xe9 end\n")?
+    std.sys.Fs.write("$dir/y/bad.txt", b"ok\nlatin \xc3\xa9\xff\xfe\n")?
+    std.sys.Fs.symlink("one.txt", "$dir/y/link")?
+    std.sys.Fs.symlink("sub", "$dir/y/dirlink")?
+}
+
+test "sources match the cases" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Folder } {
+        let temp = std.r#test.TempDir.with_prefix("ribbon-source")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let cmd = std.sys.command("sh")
+        std.sys.arg(mut cmd, "git/testdata/make_repo.sh")
+        std.sys.arg(mut cmd, temp.path())
+        let _ = std.sys.Process.run(cmd)?
+        add_folders(temp.path())?
+        let lines = std.sys.Fs.read_text("source/testdata/source_cases.jsonl")?.lines()
+        let cases: Vec<Case> = []
+        for line in lines { cases.push(std.json.decode<Case>(line)?) }
+        let back = std.sys.Fs.resolve(".")?
+        go_to(temp.path())?
+        let top = ribbon.git.top_level("") ?? "?"
+        let got: Vec<str> = []
+        for c in cases { got.push(show(c, top)) }
+        go_to(back)?
+        let wrong: Vec<str> = []
+        for i in 0..cases.len() {
+            let c = cases[i]
+            let want = "${c.kind}, ${c.compared}, old ${c.old}, new ${c.new}\nsignature ${c.signature}\n${c.loaded}"
+            if got[i] != want { wrong.push("[${std.text.join(c.args, "] [")}]\n got ${got[i]}\nwant $want") }
+        }
+        std.sys.Stdio.eprintln("${cases.len()} source cases, ${wrong.len()} wrong")
+        for i in 0..std.num.min(wrong.len(), 4) { std.sys.Stdio.eprintln(wrong[i]) }
+        assert cases.len() == 59
+        assert wrong.is_empty()
+    }
+}

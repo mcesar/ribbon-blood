@@ -1,0 +1,192 @@
+namespace ribbon.ui.key_tests
+
+fn definition(path: str, line: u64, first: u64, lines: Vec<str>) -> ribbon.define.Definition {
+    ribbon.define.Definition { path: path.clone(), line, first, lines: lines.clone() }
+}
+
+/// The lookup the app asked for last.
+fn asked(a: ribbon.ui.App) -> (u64, ribbon.ui.LookUp) fails { NotFound } {
+    if a.tasks.get(a.tasks.len() - 1)? is .LookUp { job, look_up } { return (job, look_up.clone()) }
+    fail NotFound {}
+}
+
+/// Answers the lookup the app asked for last.
+fn answer(mut a: ribbon.ui.App, found: Result<Vec<ribbon.define.Definition>, str>) fails { NotFound } {
+    let (job, look_up) = asked(a)?
+    a.tasks.clear()
+    assert a.finish_job(job)
+    a.take_look_up(move look_up, found.clone(), [])
+}
+
+fn open_box(a: ribbon.ui.App) -> ribbon.ui.DefinitionView fails { NotFound } {
+    let .Some(open) = a.definition else { fail NotFound {} }
+    open.clone()
+}
+
+test "i looks up the clicked or selected name" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let settings = ribbon.ui.tests.test_settings()
+        settings.old_revision = .Some("HEAD~1")
+        let a = app_with([code_file()], settings)
+        keys(mut a, "i")
+        assert notice(a) == "click a name, then press i (or Ctrl-click or Alt-click it)"
+        let (x, y) = cell_of(a, 0, false, 1)
+        click(mut a, x + 7, y, 0)
+        keys(mut a, "i")
+        let (job, look_up) = asked(a)?
+        assert job == 1 && look_up.name == "total" && look_up.revision.is_none() && look_up.near == "src/code.ts"
+        assert !look_up.old_side && !look_up.nested && look_up.in_diff.contains("src/code.ts") && look_up.top == "/nowhere"
+        assert a.job is .Some(running) && running.label == "looking up total"
+        // One job at a time.
+        keys(mut a, "i")
+        assert notice(a) == "still looking up total; Esc stops waiting" && a.tasks.len() == 1
+        press(mut a, terminal.KEY_ESCAPE)
+        // The old side is another commit. Ctrl-click and Alt-click ask at once.
+        let (old_x, old_y) = cell_of(a, 0, true, 1)
+        click(mut a, old_x + 15, old_y, terminal.MOD_CTRL)
+        let (_, old) = asked(a)?
+        assert old.name == "price" && old.old_side && old.revision == .Some("HEAD~1")
+        assert a.selection.is_none() && !a.dragging
+        press(mut a, terminal.KEY_ESCAPE)
+        // A selected name comes before the clicked one.
+        mouse(mut a, .Press, x + 22, y, 0)
+        mouse(mut a, .Drag, x + 24, y, 0)
+        keys(mut a, "i")
+        let (_, picked) = asked(a)?
+        assert picked.name == "tax"
+        press(mut a, terminal.KEY_ESCAPE)
+        click(mut a, x + 7, y, terminal.MOD_ALT)
+        let (_, alt) = asked(a)?
+        assert alt.name == "total"
+    }
+}
+
+test "a lookup opens the box, or says why not" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([code_file()])
+        let (x, y) = cell_of(a, 0, false, 1)
+        click(mut a, x + 7, y, terminal.MOD_CTRL)
+        answer(mut a, .Err("no git"))?
+        assert failed(a) && notice(a) == "cannot look up total: no git"
+        click(mut a, x + 7, y, terminal.MOD_CTRL)
+        answer(mut a, .Ok([]))?
+        assert !failed(a) && notice(a) == "no definition of total found"
+        a.new_revision = .Some("0123456789abcdef0123456789abcdef01234567")
+        click(mut a, x + 7, y, terminal.MOD_CTRL)
+        answer(mut a, .Ok([definition("lib/x.ts", 4, 3, ["// c", "const total = 1"])]))?
+        let open = open_box(a)?
+        assert open.name == "total" && open.source == "0123456789" && open.current == 0
+        assert a.tasks[0] is .Ages { top, wanted } && top == "/nowhere" && wanted.len() == 1 && wanted[0].first == 3 && wanted[0].last == 4
+        for close in [terminal.KEY_ESCAPE, 'q', 'i'] {
+            a.definition = .Some(open.clone())
+            assert press(mut a, close).is_none() && a.definition.is_none()
+        }
+        a.definition = .Some(open.clone())
+        assert press_with(mut a, 'c', terminal.MOD_CTRL).is_none() && a.definition.is_none()
+    }
+}
+
+test "keys and the wheel move in the box" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([code_file()])
+        let (x, y) = cell_of(a, 0, false, 1)
+        click(mut a, x + 7, y, terminal.MOD_CTRL)
+        answer(mut a, .Ok([definition("a.ts", 1, 1, ribbon.model.split_lines(ribbon.ui.tests.numbers(50))), definition("b.ts", 2, 2, ["b"])]))?
+        // 24 rows less the margin of 4, the title, the place and the keys.
+        let rows: u64 = 17
+        keys(mut a, "jjk")
+        assert open_box(a)?.scroll == 1
+        press(mut a, terminal.KEY_DOWN)
+        press(mut a, terminal.KEY_UP)
+        mouse(mut a, .WheelDown, 60, 10, 0)
+        assert open_box(a)?.scroll == 4
+        mouse(mut a, .WheelUp, 60, 10, 0)
+        keys(mut a, "g ")
+        assert open_box(a)?.scroll == rows
+        press(mut a, terminal.KEY_PAGE_DOWN)
+        press(mut a, terminal.KEY_PAGE_DOWN)
+        assert open_box(a)?.scroll == 50 - rows
+        press(mut a, terminal.KEY_PAGE_UP)
+        assert open_box(a)?.scroll == 50 - 2 * rows
+        keys(mut a, "G")
+        assert open_box(a)?.scroll == 50 - rows
+        keys(mut a, "n")
+        assert open_box(a)?.current == 1 && open_box(a)?.scroll == 0 && open_box(a)?.tokens.len() == 1
+        for (forward, back) in [(terminal.KEY_TAB, terminal.KEY_LEFT), (terminal.KEY_RIGHT, 'N' + 0)] {
+            press(mut a, forward)
+            assert open_box(a)?.current == 0
+            press(mut a, back)
+            assert open_box(a)?.current == 1
+        }
+        press_with(mut a, terminal.KEY_TAB, terminal.MOD_SHIFT)
+        assert open_box(a)?.current == 0
+        assert a.position == 0
+    }
+}
+
+test "a name in the box opens its own box, and Backspace goes back" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([code_file()])
+        let (x, y) = cell_of(a, 0, false, 1)
+        click(mut a, x + 7, y, terminal.MOD_CTRL)
+        answer(mut a, .Ok([definition("a.ts", 9, 9, ["type Row = {", "  cell: Cell", "}"])]))?
+        let place = ribbon.ui.definition_box(a.screen, 3)
+        // Number 11 takes two columns, with a space before it and two after it.
+        let code_x = place.x + 5
+        let code_y = place.y + ribbon.ui.DEFINITION_HEADER
+        for (cx, cy) in [(place.x, code_y), (code_x + 5, code_y - 1), (code_x + 5, code_y + 3), (code_x + 11, code_y), (0u64, 0u64)] {
+            click(mut a, cx, cy, 0)
+            assert a.job.is_none()
+        }
+        click(mut a, code_x + 8, code_y + 1, 0)
+        let (_, look_up) = asked(a)?
+        assert look_up.name == "Cell" && look_up.nested && look_up.near == "a.ts"
+        answer(mut a, .Ok([definition("b.ts", 1, 1, ["type Cell = 1"])]))?
+        assert open_box(a)?.name == "Cell" && a.definition_back.len() == 1
+        a.tasks.clear()
+        press(mut a, terminal.KEY_BACKSPACE)
+        assert open_box(a)?.name == "total" && a.definition_back.is_empty()
+        // The age of its lines is still missing, so it is asked for again.
+        assert a.tasks.len() == 1
+        keys(mut a, "b")
+        press_with(mut a, 'o', terminal.MOD_CTRL)
+        assert open_box(a)?.name == "total"
+    }
+}
+
+fn open(mut a: ribbon.ui.App, d: ribbon.define.Definition) {
+    a.definition = .Some(ribbon.ui.DefinitionView { name: "x", source: "working tree", revision: .None, old_side: false, results: [d.clone()], current: 0, scroll: 0, tokens: [] })
+}
+
+test "Enter and e go to the definition" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([long_file("src/a.ts"), code_file()])
+        let here = definition("src/a.ts", 20, 19, ["19", "20", "21"])
+        open(mut a, here)
+        press(mut a, terminal.KEY_ENTER)
+        assert a.definition.is_none() && selected(a) == "new 20-21"
+        // e opens the editor, when the file is there.
+        open(mut a, here)
+        keys(mut a, "e")
+        assert notice(a) == "src/a.ts is not in the working tree"
+        a.top = "/repo/"
+        std.sys.Fs.make_dir_all("/repo/src")?
+        std.sys.write_text("/repo/src/a.ts", "x")?
+        open(mut a, here)
+        keys(mut a, "e")
+        assert a.pending_edit is .Some(p) && p.path == "/repo/src/a.ts" && p.line == 19
+        // A file of the diff that is shorter than the definition is too old to show it.
+        a.pending_edit = .None
+        open(mut a, definition("src/a.ts", 60, 60, ["a", "b"]))
+        press(mut a, terminal.KEY_ENTER)
+        assert a.pending_edit is .Some(q) && q.line == 59
+    }
+}
+
+test "tells which lines of a definition the diff changes" {
+    let a = test_app([long_file("a.ts")])
+    assert a.definition_in_diff(false, definition("a.ts", 9, 9, ["9", "ten", "11"])) == .Some([1])
+    assert a.definition_in_diff(true, definition("a.ts", 49, 49, ["49", "50"])) == .Some([1])
+    assert a.definition_in_diff(false, definition("a.ts", 1, 1, ["1"])) == .Some([])
+    assert a.definition_in_diff(false, definition("b.ts", 1, 1, ["1"])) == .None
+}

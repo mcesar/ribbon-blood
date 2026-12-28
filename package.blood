@@ -1,0 +1,13 @@
+Package {
+    name: "ribbon"
+    version: "0.1.0"
+    entry: "ribbon.main"
+    ffi: Ffi { symbols: ["chdir"] }
+    deps: [
+        Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true },
+        Dep { name: "syntax", source: .Blood },
+        Dep { name: "image", source: .Blood },
+        Dep { name: "toml", source: .Blood },
+        Dep { name: "ui.tokens", source: .Blood },
+    ]
+}

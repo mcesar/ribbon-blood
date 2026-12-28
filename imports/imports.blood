@@ -1,0 +1,42 @@
+/// Finds which lines belong to import statements, for `--ignore-imports`.
+namespace ribbon.imports
+
+/// True for a line that starts an import: JavaScript and TypeScript `import` and `export … from`,
+/// Python `import` and `from … import`, Rust `use`, Go `import`.
+priv fn starts_import(line: str) -> bool {
+    let text = ribbon.text.trim_start(line)
+    for prefix in ["pub ", "pub(crate) "] {
+        if text.starts_with(prefix) {
+            text = text[prefix.len()..]
+            break
+        }
+    }
+    ribbon.text.starts_with_any(text, ["import ", "import{", "use "])
+        || (text.starts_with("import(") && !text.contains(").then"))
+        || (text.starts_with("from ") && text.contains(" import"))
+        || (text.starts_with("export ") && (text.contains(" from '") || text.contains(" from \"")))
+        || (text.starts_with("export {") && text.ends_with("{"))
+}
+
+/// Gives, for each line, true when it is part of an import statement. A statement continues while
+/// its brackets are open, so `import {` … `} from 'x'` and `use a::{` … `};` count whole.
+pub fn import_lines(lines: [str]) -> Vec<bool> {
+    let marks = Vec.with_capacity<bool>(lines.len())
+    let depth: i64 = 0
+    for line in lines {
+        if depth == 0 && !starts_import(line) {
+            marks.push(false)
+            continue
+        }
+        marks.push(true)
+        for c in line.chars() {
+            match c {
+                '{' | '(' | '[' => depth += 1,
+                '}' | ')' | ']' => depth -= 1,
+                _ => (),
+            }
+        }
+        depth = std.num.max(depth, 0)
+    }
+    marks
+}

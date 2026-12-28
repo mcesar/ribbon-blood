@@ -1,0 +1,340 @@
+/// The whole state of the viewer. Everything here works without a terminal.
+namespace ribbon.ui
+
+/// Which sides are on screen.
+@derive(Copy, Eq)
+pub enum Panes { Both, Old, New }
+
+/// A side, and a stream row on it.
+@derive(Copy, Eq)
+pub struct SideRow {
+    pub old_side: bool
+    pub row: u64
+}
+
+/// The word a click highlights, whole, on both sides; and how often it is on each side.
+pub struct WordUses {
+    pub word: str
+    pub old: u64
+    pub new: u64
+}
+
+/// A file and line (zero-based) to open in the editor after this event.
+pub struct PendingEdit {
+    pub path: str
+    pub line: u64
+}
+
+/// The places of one repeated edit (`r`), and the selected row.
+@derive(Copy)
+pub struct RepeatList {
+    pub group: u64
+    pub selected: u64
+}
+
+/// The last place clicked in the code.
+@derive(Copy)
+pub struct ClickedPlace {
+    pub old_side: bool
+    pub file: u64
+    pub line: u64
+    pub column: u64
+}
+
+/// One commit of the `B` list, and the lines it wrote.
+pub struct HistoryRow {
+    pub commit: ribbon.history.Commit
+    pub lines: str
+}
+
+pub struct HistoryList {
+    pub rows: Vec<HistoryRow>
+    pub selected: u64
+}
+
+/// A short message that replaces the key help until the next key.
+pub struct Notice {
+    pub text: str
+    /// An error is drawn in red, so it is seen.
+    pub failed: bool
+}
+
+/// `P`: the notes to post, then the verdict picked, then the summary typed.
+pub struct ReviewDraft {
+    pub notes: Vec<u64>
+    pub verdict: Option<ribbon.github.Verdict>
+    pub summary: str
+}
+
+/// A note being typed: where it goes, and its text so far.
+pub struct Draft {
+    pub path: str
+    pub old_side: bool
+    /// 1-based, inclusive.
+    pub first: u64
+    pub last: u64
+    pub anchor: str = ""
+    pub text: ribbon.textarea.TextArea
+    /// The screen row of the note's last line when typing started, to keep it in sight.
+    pub line_y: Option<u64> = .None
+    /// A question to the session that wrote the code (`?`), not a note.
+    pub question: bool = false
+    /// The question whose thread this draft goes on (`?` on a picked, answered question).
+    pub follow_up: Option<str> = .None
+}
+
+/// The definition box: where a name is defined.
+pub struct DefinitionView {
+    pub name: str
+    /// What was searched: "working tree" or a commit.
+    pub source: str
+    pub revision: Option<str>
+    /// The name was on the old side: Enter goes to the old side of a file in the diff.
+    pub old_side: bool
+    pub results: Vec<ribbon.define.Definition>
+    pub current: u64
+    /// The first line shown of the current result.
+    pub scroll: u64
+    /// The current result's lines, colored.
+    pub tokens: Vec<Vec<ribbon.highlight.Token>>
+}
+
+/// Claude's panes to pick from (`S` with more than one in the Rex session).
+pub struct PaneChoice {
+    pub panes: Vec<ribbon.rexpane.Pane>
+    pub selected: u64
+}
+
+/// The size of the screen in pixels.
+@derive(Copy)
+pub struct Pixels {
+    pub width: u64 = 0
+    pub height: u64 = 0
+}
+
+/// Selection columns for "the whole line", with room to add one.
+pub const LINE_END: u64 = 4_611_686_018_427_387_904
+
+pub struct App {
+    pub files: Vec<FileState> = []
+    pub stream: Stream
+    /// The scroll position both sides share.
+    pub position: u64 = 0
+    /// The columns scrolled to the right, on both sides.
+    pub hscroll: u64 = 0
+    /// The widest line in any file, to stop scrolling past all text.
+    pub max_width: u64 = 0
+    pub number_width: u64 = 0
+    pub theme: Theme
+    pub highlighter: ribbon.highlight.Highlighter
+    pub panes: Panes
+    /// The panes to go back to when the split layout returns.
+    pub split_panes: Panes
+    pub layout_mode: LayoutMode
+    /// The unified layout is on screen (from `layout_mode` and the terminal width).
+    pub unified: bool = false
+    pub whole_file: bool
+    /// Files with no changes: whole, on the new side alone.
+    pub browse: bool
+    pub context: u64
+    pub wrap: bool
+    pub scroll_off: u64
+    pub keys: Vec<KeyAlias>
+    pub opened: Set<FoldKey> = Set.new()
+    /// Counts reloads, so the ribbon image is drawn again for new changes.
+    pub generation: u64 = 0
+
+    // From the last frame:
+    pub screen: Rect
+    pub left_area: Rect
+    pub right_area: Rect
+    pub code_width: u64 = 0
+    pub body_rows: u64 = 0
+    /// The columns for the text of a note.
+    pub note_width: u64 = 0
+    /// The text columns of the note editor.
+    pub editor_columns: u64 = 0
+    /// The rows the key list can show.
+    pub help_height: u64 = 1
+
+    pub notice: Option<Notice> = .None
+    pub search: Option<ribbon.search.Search> = .None
+    pub selection: Option<ribbon.select.Selection> = .None
+    /// The mouse button that started the selection is down.
+    pub dragging: bool = false
+    /// The selection was made on the line numbers: whole lines, which the keys of `v` change.
+    pub gutter: bool = false
+    /// A keyboard selection (`v`) is being made: j/k move its end.
+    pub visual: bool = false
+    pub visual_anchor: SideRow
+    pub clicked: Option<ClickedPlace> = .None
+    pub word: Option<WordUses> = .None
+    /// The change n/N moved to last, by index.
+    pub picked_change: Option<u64> = .None
+    pub pending_edit: Option<PendingEdit> = .None
+
+    // Menus and boxes. Each takes the keys while it is open.
+    /// After `y` without a selection, the next key picks what to copy.
+    pub copy_menu: bool = false
+    /// After `E`, the next key picks pseudo code or a diagram.
+    pub explain_menu: bool = false
+    /// What was typed after `:`.
+    pub goto_text: Option<str> = .None
+    /// The selected row of the file list, and what was typed to filter it.
+    pub picker: Option<u64> = .None
+    pub picker_filter: str = ""
+    /// The first row shown of the key list, and what was typed to filter it.
+    pub help: Option<u64> = .None
+    pub help_filter: str = ""
+    pub repeat_list: Option<RepeatList> = .None
+    pub history_list: Option<HistoryList> = .None
+    /// The selected row of the list of notes.
+    pub note_list: Option<u64> = .None
+    pub note_draft: Option<Draft> = .None
+    pub review: Option<ReviewDraft> = .None
+    pub pane_choice: Option<PaneChoice> = .None
+    pub definition: Option<DefinitionView> = .None
+    /// The boxes a click in the definition box went on from, for Backspace.
+    pub definition_back: Vec<DefinitionView> = []
+    /// The newest commit of each definition's lines; `.None` when there is no history.
+    pub definition_ages: Map<AgeKey, Option<ribbon.history.Commit>> = Map.new()
+
+    /// The notes from the notes file, then from `--agent-context`, then the labels ribbon adds.
+    pub notes: Vec<ribbon.notes.Note> = []
+    /// Notes from this index on are labels (repeated edits, recent code, the tour).
+    pub label_start: u64 = 0
+    /// The note `}`/`{` or the list went to last.
+    pub picked_note: Option<u64> = .None
+    pub notes_file: str
+    pub agent_file: Option<str>
+    /// The times and sizes of the notes files when last read.
+    pub notes_stamp: str = ""
+    pub tour: Option<ribbon.tour.Tour> = .None
+    pub tour_file: str
+    pub tour_stop: Option<u64> = .None
+    pub moves: Vec<ribbon.moves.Move> = []
+    pub find_moves: bool
+    pub repeats: Vec<ribbon.repeats.Group> = []
+    /// The hashes of the changes marked reviewed.
+    pub reviewed: Set<str> = Set.new()
+    pub reviewed_file: str
+    pub old_revision: Option<str>
+    pub new_revision: Option<str>
+    pub recent_days: u64
+    pub coverage_file: Option<str>
+    /// The coverage file is older than a changed file: its marks may be wrong.
+    pub coverage_stale: bool = false
+    pub coverage_error: Option<str> = .None
+    pub top: str
+    pub pull_request: Option<ribbon.github.PullRequest>
+    /// The pull request's checks, such as "CI ✓ 9 passed".
+    pub checks: Option<str> = .None
+    pub compared: Option<str>
+
+    /// Claude's pane in Rex that requests are pasted into.
+    pub agent_pane: Option<ribbon.rexpane.Pane> = .None
+    /// The requests waiting to be pasted: for a pick, or for Claude's dialog to close.
+    pub to_send: Vec<str> = []
+    /// The requests handed to Claude and not answered yet.
+    pub answering: Set<str> = Set.new()
+    /// The explain requests made in this ribbon whose files have not opened yet.
+    pub asked: Set<str> = Set.new()
+
+    /// Work for the background, which the event loop takes after each event.
+    pub tasks: Vec<Task> = []
+    pub job: Option<Job> = .None
+    pub next_job: u64 = 0
+    /// Counts loads of the files: background answers for an older load are dropped.
+    pub load: u64 = 0
+    pub watching: bool
+    /// The files can be read again, so `Ctrl-R` can restart.
+    pub restartable: bool
+    /// The running program changed on disk, so `Ctrl-R` would run a new build.
+    pub new_build: bool = false
+
+    // The time, set by the event loop before each event and frame:
+    /// Seconds since 1970.
+    pub now: i64
+    /// Milliseconds since 1970, for the spinner and the ids of new notes.
+    pub now_ms: u64 = 0
+    /// When the changes were last read.
+    pub updated: i64
+
+    /// The git user, whose own removed code gets no label.
+    pub me: str = ""
+    /// The size of the screen in pixels, to fit a popup to an image; zeros when unknown.
+    pub pixels: Pixels = Pixels {}
+    /// The line to put back at the top on the first frame after a restart.
+    pub restore_top: Option<RestoredTop> = .None
+    /// The running program, and the time and size of its file when it started.
+    pub binary: str = ""
+    pub binary_stamp: str = ""
+}
+
+pub fn App.say(mut a: App, move text: str) { a.notice = .Some(Notice { text: move text, failed: false }) }
+
+pub fn App.fail(mut a: App, move text: str) { a.notice = .Some(Notice { text: move text, failed: true }) }
+
+/// Shows a job on the status line, and gives the id its answer must carry. One job at a time:
+/// `.None` when another one runs.
+pub fn App.start_job(mut a: App, move label: str) -> Option<u64> {
+    if a.job is .Some(running) {
+        let text = "still ${running.label}; Esc stops waiting"
+        a.say(text)
+        return .None
+    }
+    a.next_job += 1
+    a.notice = .None
+    a.job = .Some(Job { id: a.next_job, label: move label })
+    .Some(a.next_job)
+}
+
+/// Ends the job this answer is for. False when the person stopped waiting for it.
+pub fn App.finish_job(mut a: App, id: u64) -> bool {
+    let running = a.job is .Some(job) && job.id == id
+    if running { a.job = .None }
+    running
+}
+
+/// `noun`, with an "s" unless `n` is 1.
+pub fn plural(n: u64, noun: str) -> str { if n == 1 { noun.clone() } else { "${noun}s" } }
+
+/// One frame of a spinner, from the clock, so every spinner on screen turns together.
+pub fn App.spinner(a: App) -> str {
+    ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][a.now_ms / 100 % 10].clone()
+}
+
+/// The files, their moved code and repeated edits, read again from new diffs. Files whose text did
+/// not change keep their colors.
+pub fn App.set_files(mut a: App, move diffs: Vec<FileDiff>) {
+    let old = std.mem.take(mut a.files)
+    for d in move diffs {
+        let state = FileState.new(move d)
+        for f in mut old {
+            if f.diff.new_name == state.diff.new_name && f.diff.model.old == state.diff.model.old && f.diff.model.new == state.diff.model.new {
+                std.mem.swap(mut state.old.tokens, mut f.old.tokens)
+                std.mem.swap(mut state.new.tokens, mut f.new.tokens)
+                break
+            }
+        }
+        a.files.push(move state)
+    }
+    a.load += 1
+    let (widest, numbers) = measure(a.files)
+    a.max_width = widest
+    a.number_width = numbers
+    if a.find_moves { a.moves = mark_moves(mut a.files) }
+    a.repeats = mark_repeats(mut a.files)
+}
+
+/// Asks for the syntax colors of the sides that have none.
+pub fn App.ask_colors(mut a: App) {
+    for i in 0..a.files.len() {
+        for old_side in [true, false] {
+            if !a.files[i].side(old_side).tokens.is_empty() { continue }
+            let lines = a.files[i].diff.lines(old_side).to_vec()
+            if lines.is_empty() { continue }
+            a.tasks.push(.Highlight { load: a.load, file: i, old_side, name: a.files[i].diff.new_name.clone(), lines: move lines })
+        }
+    }
+}

@@ -1,0 +1,300 @@
+/// Coverage, blame and the history list, reviewed changes, repeated edits, and moved code.
+namespace ribbon.ui
+
+/// Reads the coverage file and marks the changed lines no test ran.
+pub fn App.mark_coverage(mut a: App) needs { std.sys.Fs } {
+    let .Some(path) = a.coverage_file.clone() else { return }
+    let coverage = ribbon.coverage.load(path) catch {
+        e => {
+            a.coverage_error = .Some(e.message)
+            return
+        }
+    }
+    a.coverage_error = .None
+    a.coverage_stale = false
+    for i in 0..a.files.len() {
+        let count = a.files[i].new_uncovered.len()
+        fill(mut a.files[i].new_uncovered, 0, count, false)
+        a.files[i].coverable = 0
+        let .Some(lines) = coverage.for_path(a.files[i].diff.new_name, a.top) else { continue }
+        for line in 0..count {
+            // Lines with no entry are not code (blank, comments, declarations).
+            if a.files[i].new.changed[line] && lines.lookup(line + 1) is .Some(hits) {
+                a.files[i].coverable += 1
+                a.files[i].new_uncovered[line] = hits == 0
+            }
+        }
+        if a.files[i].diff.path is .Some(file) && coverage.written is .Some(written) && stat_of(file) is .Some(stat) {
+            if stat.modified.ns > written.ns { a.coverage_stale = true }
+        }
+    }
+}
+
+/// `U`: selects the next added lines no test ran, after the current ones.
+pub fn App.next_uncovered(mut a: App) {
+    let places: Vec<(u64, u64)> = []
+    for file in 0..a.files.len() {
+        for line in 0..a.files[file].new_uncovered.len() {
+            if a.files[file].new_uncovered[line] { places.push((file, line)) }
+        }
+    }
+    if places.is_empty() {
+        if a.coverage_file.is_none() {
+            return a.say("no coverage file: give one with --coverage lcov.info")
+        }
+        if a.coverage_error is .Some(text) { return a.fail(text.clone()) }
+        return a.say("every changed line ran in the tests")
+    }
+    let next: u64 = 0
+    if a.selection is .Some(s) && a.line_of(s.old_side, s.bounds().0.row) is .Some(l) {
+        next = places.find_index({ p => p > (l.file, l.line) }) ?? 0
+    }
+    let (file, first) = places[next]
+    // A run of uncovered lines is selected together.
+    let last = first
+    while last + 1 < a.files[file].new_uncovered.len() && a.files[file].new_uncovered[last + 1] { last += 1 }
+    a.select_lines(file, false, first + 1, last + 1) catch {
+        Refused { message } => return a.fail(message)
+    }
+    let stale = if a.coverage_stale { "  (the coverage file is older than the changes)" } else { "" }
+    a.say("no test ran these lines  ·  ${places.len()} changed lines not covered$stale")
+}
+
+/// Asks who wrote the removed lines of every file, for the history list and the labels.
+pub fn App.ask_blame(mut a: App) {
+    let .Some(revision) = a.old_revision.clone() else { return }
+    for f in a.files {
+        let ranges: Vec<ribbon.edits.Range> = []
+        for line in 0..f.old.changed.len() {
+            if !f.old.changed[line] || f.old.moved[line].is_some() { continue }
+            let n = ranges.len()
+            if n > 0 && ranges[n - 1].end == line {
+                ranges[n - 1].end = line + 1
+            } else {
+                ranges.push(ribbon.edits.Range { start: line, end: line + 1 })
+            }
+        }
+        if ranges.is_empty() { continue }
+        let text = "${std.text.join(f.diff.model.old, "\n")}\n"
+        let name = f.diff.old_name.clone()
+        a.tasks.push(.Blame { load: a.load, name, text, revision: revision.clone(), ranges })
+    }
+}
+
+/// `B`: lists the commits that wrote the current change's removed lines, newest first.
+pub fn App.open_history(mut a: App) {
+    let .Some((file, block)) = a.current_change_at() else { return a.say("no change here") }
+    let b = a.files[file].diff.model.blocks[block]
+    if b.a0 == b.a1 { return a.say("this change removes no lines") }
+    let .Some(blame) = a.files[file].old_blame else {
+        return a.say(if a.old_revision.is_none() {
+            "no history: this diff does not come from git"
+        } else {
+            "still reading the history; try again in a moment"
+        })
+    }
+    // Each commit, and the lines (1-based) of the change it wrote.
+    let found: Vec<(ribbon.history.Commit, Vec<u64>)> = []
+    for line in b.a0..b.a1 {
+        let .Some(id) = blame.lines.lookup(line) else { continue }
+        let .Some(commit) = blame.commits.lookup(id) else { continue }
+        if found.find_index({ f => f.0.id == commit.id }) is .Some(i) {
+            found[i].1.push(line + 1)
+        } else {
+            found.push((commit, [line + 1]))
+        }
+    }
+    if found.is_empty() { return a.say("no history for these lines") }
+    found.sort_by { x, y => y.0.time.cmp(x.0.time) }
+    let rows: Vec<HistoryRow> = []
+    for (commit, lines) in move found {
+        let text = match lines.len() {
+            1 => "line ${lines[0]}",
+            n => "$n lines, ${lines[0]}–${lines[n - 1]}",
+        }
+        rows.push(HistoryRow { commit, lines: text })
+    }
+    a.history_list = .Some(HistoryList { rows, selected: 0 })
+}
+
+/// A key in the history list.
+pub fn App.apply_history_list(mut a: App, key: Key) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let .Some(list) = std.mem.take(mut a.history_list) else { return }
+    if key.code == terminal.KEY_ENTER {
+        return a.copy_text(list.rows[list.selected].commit.id, "commit id")
+    }
+    if key.code == terminal.KEY_ESCAPE || key.code == 'B' || key.code == 'q' { return }
+    list.selected = list_move(key, list.selected, list.rows.len(), false) ?? list.selected
+    a.history_list = .Some(move list)
+}
+
+/// Sets each block's reviewed flag, and its lines', from the hashes marked reviewed.
+pub fn App.mark_reviewed(mut a: App) {
+    for i in 0..a.files.len() {
+        for block in 0..a.files[i].block_hash.len() {
+            let reviewed = a.reviewed.contains(a.files[i].block_hash[block])
+            a.files[i].block_reviewed[block] = reviewed
+            // Every line of a block is in no other block, so this clears old marks too.
+            let b = a.files[i].diff.model.blocks[block]
+            fill(mut a.files[i].old.reviewed, b.a0, b.a1, reviewed)
+            fill(mut a.files[i].new.reviewed, b.b0, b.b1, reviewed)
+        }
+    }
+}
+
+/// The blocks a selection covers, as (file, block).
+priv fn App.blocks_in_selection(a: App) -> Vec<(u64, u64)> {
+    let found: Vec<(u64, u64)> = []
+    let .Some(s) = a.selection else { return found }
+    let rows = selection_rows(a, s)
+    for row in rows.start..rows.end {
+        let .Some(l) = a.line_of(s.old_side, row) else { continue }
+        let block = selection_block_at(a.files[l.file].diff.model.blocks, l.is_old, l.line)
+        if block is .Some(b) && !found.contains((l.file, b)) { found.push((l.file, b)) }
+    }
+    found
+}
+
+/// The changes `R` is about: those the selection covers, or else the current one, with every other
+/// place of a repeated edit: reviewing an edit once reviews all its places. In stream order.
+priv fn App.review_targets(a: App) -> Vec<(u64, u64)> {
+    let picked = a.blocks_in_selection()
+    if picked.is_empty() && a.current_change_at() is .Some(at) { picked.push(at) }
+    let targets = picked.clone()
+    for (file, block) in picked {
+        if a.files[file].block_repeat[block] is .Some(r) {
+            for p in a.repeats[r.group].places { targets.push((p.file, p.block)) }
+        }
+    }
+    targets.sort()
+    targets.dedup()
+    targets
+}
+
+/// `R`: marks the current change reviewed (or the changes the selection covers), then goes to the
+/// next change to review. On reviewed changes it takes the mark away.
+pub fn App.toggle_reviewed(mut a: App) needs { std.sys.Fs, std.sys.Clock } {
+    let targets = a.review_targets()
+    if targets.is_empty() { return a.say("no change here to mark") }
+    let mark = targets.any { t => !a.files[t.0].block_reviewed[t.1] }
+    let changes = [
+        ribbon.reviewed.Change {
+            hash: a.files[file].block_hash[block].clone(),
+            path: a.files[file].diff.new_name.clone(),
+        }
+        for (file, block) in targets
+    ]
+    ribbon.reviewed.set(a.reviewed_file, changes, mark) catch {
+        ribbon.notes.Error { message } => return a.fail(message),
+        std.sys.IoError { path, kind } => return a.fail("$path: $kind"),
+    }
+    for c in changes {
+        if mark { a.reviewed.insert(c.hash.clone()) } else { a.reviewed.remove(c.hash) }
+    }
+    a.mark_reviewed()
+    a.generation += 1
+    a.selection = .None
+    a.visual = false
+    let total = a.stream.blocks.len()
+    let done = a.reviewed_count()
+    if !mark { return a.say("not reviewed any more  ·  $done/$total reviewed") }
+    let places = if changes.len() > 1 { "${changes.len()} changes" } else { "change" }
+    // On to the next change that is not reviewed (and not a repeat already seen).
+    let here = a.change_index(targets[0].0, targets[0].1)
+    let starts = a.stream.change_starts(a.scroll_off)
+    for k in 1..starts.len() {
+        let next = (here + k) % starts.len()
+        if a.is_seen_repeat(next) { continue }
+        a.position = starts[next]
+        a.picked_change = .Some(next)
+        let undo = "(R on a reviewed change takes the mark away)"
+        return a.say("$places reviewed  ·  $done/$total reviewed  $undo")
+    }
+    a.say("$places reviewed  ·  all $total changes reviewed")
+}
+
+/// `r`: lists the places of the repeated edit at the current change.
+pub fn App.open_repeat_list(mut a: App) {
+    if a.current_change_at() is .Some(at) && a.files[at.0].block_repeat[at.1] is .Some(here) {
+        a.repeat_list = .Some(RepeatList { group: here.group, selected: here.place })
+    } else if a.repeats.is_empty() {
+        a.say("no edit is repeated in this diff")
+    } else {
+        a.say("this change is not repeated; ${a.repeats.len()} edits are (n goes to them)")
+    }
+}
+
+/// A key in the repeat list.
+pub fn App.apply_repeat_list(mut a: App, key: Key, list: RepeatList) {
+    let count = a.repeats[list.group].places.len()
+    if list_move(key, list.selected, count, false) is .Some(row) {
+        a.repeat_list = .Some(RepeatList { group: list.group, selected: row })
+    } else if key.code == terminal.KEY_ESCAPE || key.code == 'r' || key.code == 'q' {
+        a.repeat_list = .None
+    } else if key.code == terminal.KEY_ENTER {
+        let p = a.repeats[list.group].places[list.selected]
+        let index = a.change_index(p.file, p.block)
+        let starts = a.stream.change_starts(a.scroll_off)
+        if index < starts.len() {
+            a.position = starts[index]
+            a.picked_change = .Some(index)
+        }
+        a.repeat_list = .None
+    }
+}
+
+/// A moved block, by its index in the app's moves, and which end of it was found.
+@derive(Copy)
+priv struct MoveEnd {
+    index: u64
+    old_end: bool
+}
+
+priv fn App.moved_at(a: App, old_side: bool, row: u64) -> Option<MoveEnd> {
+    let l = a.line_of(old_side, row)?
+    let index = a.files[l.file].side(l.is_old).moved[l.line]?
+    .Some(MoveEnd { index, old_end: l.is_old })
+}
+
+/// The moved block at the selection, or else the topmost one on screen, on either side.
+priv fn App.move_here(a: App) -> Option<MoveEnd> {
+    if a.selection is .Some(s) {
+        let rows = selection_rows(a, s)
+        for row in rows.start..rows.end {
+            if a.moved_at(s.old_side, row) is .Some(m) { return .Some(m) }
+        }
+    }
+    let sides: Vec<bool> = if a.panes is .Both && !a.unified { [true, false] } else { [a.panes is .Old] }
+    let best: Option<MoveEnd> = .None
+    let best_y = std.num.max(a.body_rows, 1)
+    for old_side in sides {
+        let shown = a.shown_rows(old_side, a.side_top(old_side), best_y)
+        for y in 0..shown.len() {
+            if a.moved_at(old_side, shown[y]) is .Some(m) {
+                best = .Some(m)
+                best_y = y
+                break
+            }
+        }
+    }
+    best
+}
+
+/// `m`: on moved code, selects where it went (or where it came from).
+pub fn App.jump_to_other_end(mut a: App) {
+    let .Some(here) = a.move_here() else {
+        return a.say(if a.moves.is_empty() {
+            "no moved code in this diff"
+        } else {
+            "no moved code on screen (it shows in purple)"
+        })
+    }
+    let m = a.moves[here.index]
+    let from = "${a.files[m.old_file].diff.old_name}:${m.old.start + 1}–${m.old.end}"
+    let to = "${a.files[m.new_file].diff.new_name}:${m.new.start + 1}–${m.new.end}"
+    let (file, lines) = if here.old_end { (m.new_file, m.new) } else { (m.old_file, m.old) }
+    a.select_lines(file, !here.old_end, lines.start + 1, lines.end) catch {
+        Refused { message } => return a.fail(message)
+    }
+    a.say("moved from $from to $to  (m: back)")
+}

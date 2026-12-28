@@ -1,0 +1,104 @@
+/// Slow work: what a worker does for each task, and what the app does with each answer.
+namespace ribbon.ui
+
+/// Runs one task on a worker, and sends its answers.
+pub fn work(task: Task, highlighter: ribbon.highlight.Highlighter, send: (move Answer) -> ()) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    match task {
+        .Highlight { load, file, old_side, name, lines } => send(.Highlight { load, file, old_side, tokens: highlighter.highlight(name, lines) }),
+        .Blame { load, name, text, revision, ranges } => {
+            if ribbon.history.blame_lines("", name, text, revision, ranges) is .Some(blame) { send(.Blame { load, name: name.clone(), blame: blame.clone() }) }
+        }
+        .LookUp { job, look_up } => {
+            let result = try ribbon.define.find(
+                look_up.top,
+                look_up.revision,
+                look_up.name,
+                look_up.near,
+                { path => look_up.in_diff.contains(path) },
+            )
+            let found = (move result).map_err { move e => e.message }
+            let tokens = if found is .Ok(definitions) && !definitions.is_empty() {
+                highlighter.highlight(definitions[0].path, definitions[0].lines)
+            } else {
+                []
+            }
+            send(.LookUp { job, look_up: look_up.clone(), found, tokens })
+        }
+        .Ages { top, wanted } => {
+            for w in wanted {
+                let commit = ribbon.history.last_change(top, w.key.path, w.key.revision, w.first, w.last)
+                send(.Age { key: w.key.clone(), commit: move commit })
+            }
+        }
+        .PostReview { job, pull_request, verdict, summary, notes } => {
+            let result = try post_review(pull_request, verdict, summary, notes)
+            let posted = (move result).map_err { move e => e.message }
+            send(.PostReview { job, posted, note_ids: ids_of(notes) })
+        }
+        .PostComment { job, pull_request, note } => {
+            let posted = (try post_comment(pull_request, note)).map_err { move e => e.message }
+            send(.PostComment { job, posted, note_ids: ids_of([note.clone()]) })
+        }
+        .FindPanes { job, ids, no_pane } => {
+            let panes = (try ribbon.rexpane.claudes()).map_err { move e => "$e" }
+            send(.FindPanes { job, ids: ids.clone(), panes, no_pane: no_pane.clone() })
+        }
+        .Send { job, pane, text, ids } => send(.Send { job, pane: pane.clone(), ids: ids.clone(), sent: send_text(pane, text) }),
+        .Explain { id, notes_file } => {
+            if !run_explain(id, notes_file) { send(.ExplainFailed { id: id.clone() }) }
+        }
+        .OpenFile { job, path, screen, pixels } => {
+            let error = (try open_popup(path, screen, pixels)).err().map { move e => e.message }
+            send(.OpenFile { job, error })
+        }
+    }
+}
+
+/// Takes an answer from a worker.
+pub fn App.take(mut a: App, move answer: Answer) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    match move answer {
+        .Highlight { load, file, old_side, tokens } => {
+            if load == a.load && file < a.files.len() {
+                if old_side { a.files[file].old.tokens = move tokens } else { a.files[file].new.tokens = move tokens }
+            }
+        }
+        .Blame { load, name, blame } => {
+            if load == a.load && a.files.find_index({ f => f.diff.old_name == name }) is .Some(file) {
+                a.files[file].old_blame = .Some(move blame)
+                a.add_labels()
+                a.rebuild_rows()
+            }
+        }
+        .LookUp { job, look_up, found, tokens } => {
+            if a.finish_job(job) { a.take_look_up(move look_up, move found, move tokens) }
+        }
+        .Age { key, commit } => a.definition_ages.insert(move key, move commit),
+        .PostReview { job, posted, note_ids } => {
+            if a.finish_job(job) { a.take_review(posted, note_ids) }
+        }
+        .PostComment { job, posted, note_ids } => {
+            if a.finish_job(job) { a.take_comment(posted, note_ids) }
+        }
+        .FindPanes { job, ids, panes, no_pane } => {
+            let waited = a.finish_job(job)
+            // A search that failed found no pane.
+            let found = (move panes).ok() ?? []
+            a.take_panes(waited, move ids, found, move no_pane)
+        }
+        .Send { job, pane, ids, sent } => {
+            let waited = a.finish_job(job)
+            a.take_sent(waited, pane, move ids, sent)
+        }
+        .OpenFile { job, error } => {
+            if a.finish_job(job) && error is .Some(e) { a.fail(e.clone()) }
+        }
+        .ExplainFailed { id } => a.explain_fallback(id),
+        .Reload { files } => {
+            if a.reload(move files) { a.ask_colors() }
+        }
+        .Checks { line } => { a.checks = .Some(move line) }
+    }
+    // Files that waited for other work to end. Opening one clears the notice, so an error stays, and
+    // the file opens after the next answer or change of the notes.
+    if !(a.notice is .Some(n) && n.failed) { a.open_answered() }
+}

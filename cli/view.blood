@@ -1,0 +1,151 @@
+/// `ribbon view FILE`: shows the file of an explain request, in the Rex popup ribbon opens.
+namespace ribbon.cli
+
+/// A PNG shows as a Kitty image that fits the terminal, until q, Enter or Esc; other files show
+/// with syntax colors in less.
+priv fn view(arguments: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty, std.os.Libc } fails { Error } {
+    if arguments.len() != 1 { fail Error { message: "usage: ribbon view FILE" } }
+    let path = arguments[0]
+    let data = std.sys.Fs.read(path) catch {
+        std.sys.IoError { kind, .. } => fail Error { message: ribbon.source.file_problem(path, kind) }
+    }
+    if std.text.eq_ignore_ascii_case(std.path.extension(path) ?? "", "png") {
+        view_image(data)?
+    } else {
+        page(colored(path, std.text.from_utf8_lossy(data)))?
+    }
+}
+
+/// The text with syntax colors from the terminal's palette.
+priv fn colored(path: str, text: str) -> str {
+    let highlighter = ribbon.highlight.Highlighter.terminal()
+    let body = text.strip_suffix("\n") ?? text
+    let out = ""
+    for line in highlighter.highlight(path, body.split("\n")) {
+        for token in line {
+            match token.paint {
+                .Comment => out.push("\x1b[2;3m${token.text}\x1b[0m"),
+                .Ansi(color) => out.push("\x1b[3${color}m${token.text}\x1b[0m"),
+                _ => out.push(token.text),
+            }
+        }
+        out.push("\n")
+    }
+    out
+}
+
+/// Shows a text in less.
+priv fn page(text: str) needs { std.sys.Env, std.sys.Process } fails { Error } {
+    let cmd = std.sys.command("less")
+    cmd.args = ["-R"]
+    // Not the person's LESS: -F would quit at once on a short file and close the popup.
+    let variables: Vec<str> = ["LESS="]
+    for (name, value) in std.sys.Env.vars() {
+        if name != "LESS" { variables.push("$name=$value") }
+    }
+    cmd.env = .Some(variables)
+    // In ribbon's own process group: less reads its keys from the terminal.
+    let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let less = std.sys.spawn_io(cmd, options) catch {
+        std.sys.IoError { kind: .NotFound, .. } => fail Error { message: "exec: \"less\": executable file not found in $$PATH" }
+        e => fail Error { message: "$e" }
+    }
+    // less can end before it reads everything.
+    let _ = try less.write_all(text)
+    less.close_stdin()
+    let status = std.sys.IoChild.wait(move less) catch {
+        e => fail Error { message: "$e" }
+    }
+    if !(status is .Code(0)) { fail Error { message: exit_problem(status) } }
+}
+
+/// The width and height in the header of a PNG.
+priv fn png_size(data: [u8]) -> (u64, u64) fails { Error } {
+    if data.len() < 8 { fail Error { message: "unexpected EOF" } }
+    if !data[..8].eq(b"\x89PNG\r\n\x1a\n") { fail Error { message: "png: invalid format: not a PNG file" } }
+    if data.len() < 24 { fail Error { message: "unexpected EOF" } }
+    (std.bytes.load_u32_be(data, 16).to_u64(), std.bytes.load_u32_be(data, 20).to_u64())
+}
+
+const IMAGE_CHUNK: u64 = 4096
+
+/// The columns an image takes: as many as fit, without growing past its own size.
+priv fn image_columns(width: u64, height: u64, size: std.sys.Winsize) -> u64 {
+    let (cell_w, cell_h): (f64, f64) = if size.x_pixels > 0 && size.y_pixels > 0 {
+        (size.x_pixels.to_f64() / size.cols.to_f64(), size.y_pixels.to_f64() / size.rows.to_f64())
+    } else {
+        (8.0, 16.0)
+    }
+    let (w, h) = (width.to_f64(), height.to_f64())
+    let by_height = (size.rows - 1).to_f64() * cell_h * w / h / cell_w
+    let fit = std.num.min(std.num.min((size.cols - 1).to_f64(), w / cell_w), by_height)
+    std.num.max(fit.to_u64(), 1)
+}
+
+/// The Kitty graphics commands that clear the screen and show a PNG, given in base64.
+priv fn image_commands(encoded: str, columns: u64) -> str {
+    let out = "\x1b_Ga=d\x1b\\\x1b[2J\x1b[H"
+    let at: u64 = 0
+    while at < encoded.len() {
+        let end = std.num.min(at + IMAGE_CHUNK, encoded.len())
+        let more = if end < encoded.len() { "m=1" } else { "m=0" }
+        out.push("\x1b_G")
+        if at == 0 { out.push("a=T,f=100,q=2,c=$columns,") }
+        out.push("$more;${encoded[at..end]}\x1b\\")
+        at = end
+    }
+    out
+}
+
+const RESIZE_CHECK_NS: u64 = 100_000_000
+
+/// Shows a PNG with the Kitty graphics protocol, and draws it again when the terminal is resized.
+priv fn view_image(data: [u8]) needs { std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.os.Libc } fails { Error } {
+    let (width, height) = png_size(data)?
+    let encoded = std.enc.base64_str(data, .Standard)
+    try {
+        let input = std.sys.Fs.open("/dev/stdin", .Read)?
+        defer std.sys.Fs.close_quiet(move input)
+        let before = std.sys.Tty.raw_mode(input)?
+        let shown = try show_image(encoded, width, height)
+        let _ = try std.sys.Stdio.write_out("\x1b_Ga=d\x1b\\\x1b[?25h")
+        std.sys.Tty.restore(input, before)?
+        if shown is .Err(e) { fail e }
+    } catch {
+        std.sys.IoError { kind, .. } => fail Error { message: terminal_problem(kind) }
+    }
+}
+
+/// What the system says of /dev/null as a terminal.
+const NO_SUCH_DEVICE: i32 = 19
+
+/// Why the input can't be used as a terminal, in the words of the system.
+priv fn terminal_problem(kind: std.sys.IoKind) -> str {
+    if kind is .Other(code) {
+        if code == std.os.ENOTTY { return "inappropriate ioctl for device" }
+        if code == NO_SUCH_DEVICE { return "operation not supported by device" }
+    }
+    "$kind"
+}
+
+/// Draws the image, at each new size of the terminal, until a key closes it.
+priv fn show_image(encoded: str, width: u64, height: u64) needs { std.sys.Stdio, std.os.Libc } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("\x1b[?25l")?
+    let drawn: Option<std.sys.Winsize> = .None
+    let keys = std.bytes.Bytes.new()
+    while true {
+        if (try std.os.term_winsize(1)).ok() is .Some(size) {
+            if drawn != .Some(size) && size.cols > 0 && size.rows > 0 {
+                std.sys.Stdio.write_out(image_commands(encoded, image_columns(width, height, size)))?
+                drawn = .Some(size)
+            }
+        }
+        keys.clear()
+        let count = std.sys.read_fd_within(0, "stdin", mut keys, RESIZE_CHECK_NS, true) catch {
+            std.sys.IoError { kind: .TimedOut, .. } => continue
+            _ => return
+        }
+        // q, Enter, Esc or Ctrl-C.
+        if count == 0 || keys.view_of().any({ key => key is 'q' | '\r' | 27 | 3 }) { return }
+    }
+}

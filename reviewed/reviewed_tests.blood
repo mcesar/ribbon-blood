@@ -1,0 +1,167 @@
+/// Runs the cases that a small Rust program made with the original ribbon's `reviewed.rs`.
+namespace ribbon.reviewed.tests
+
+@derive(std.Json)
+struct Op {
+    op: str
+    changes: Option<Vec<Vec<str>>>
+    reviewed: Option<bool>
+    text: Option<str>
+}
+
+@derive(std.Json)
+struct Step {
+    op: Op
+    error: Option<str>
+    loaded: Option<Vec<str>>
+    file: Option<str>
+}
+
+@derive(std.Json)
+struct Case {
+    kind: str
+    path: Option<str>
+    old: Option<Vec<str>>
+    new: Option<Vec<str>>
+    hash: Option<str>
+    setup: Option<str>
+    error: Option<str>
+    ops: Option<Vec<Step>>
+}
+
+/// Reviewed files are the same when they have the same marks, whatever their times.
+fn same_file(got: str, want: str) -> bool {
+    let .Ok(a) = try std.json.decode<std.json.Value>(got) else { return got == want }
+    let .Ok(b) = try std.json.decode<std.json.Value>(want) else { return false }
+    ribbon.fields.tests.same(ribbon.fields.tests.without(a, is_time), ribbon.fields.tests.without(b, is_time))
+}
+
+fn is_time(key: str, _value: std.json.Value) -> bool { key == "at" }
+
+fn load_sorted(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let hashes = ribbon.reviewed.load(path).items()
+    hashes.sort()
+    hashes
+}
+
+/// Runs one step on the reviewed file, and returns why it failed.
+fn run_step(path: str, op: Op) -> Option<str> needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    match op.op {
+        "set" => {
+            let changes: Vec<ribbon.reviewed.Change> = []
+            for c in op.changes.clone() ?? [] { changes.push(ribbon.reviewed.Change { hash: c[0].clone(), path: c[1].clone() }) }
+            try { ribbon.reviewed.set(path, changes, op.reviewed ?? false)? } catch {
+                ribbon.notes.Error { message } => { return .Some(message.clone()) }
+                _ => ?
+            }
+        }
+        "write" => {
+            std.sys.Fs.make_dir_all(ribbon.notes.dir_of(path))?
+            std.sys.Fs.write_atomic(path, op.text.clone() ?? "")?
+        }
+        "delete" => {
+            let _ = try std.sys.Fs.remove(path)
+        }
+        _ => {}
+    }
+    .None
+}
+
+/// True when the Rust code can read the file only because it skips fields of the wrong type.
+fn has_wrong_types(path: str) -> bool needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) ?? "null"
+    let .Ok(value) = try ribbon.fields.parse(text) else { return false }
+    let .Ok(f) = try ribbon.fields.Fields.of(value, "it") else { return true }
+    let .Ok(marks) = try f.take_list("reviewed") else { return true }
+    for m in marks ?? [] {
+        let .Ok(mark) = try ribbon.fields.Fields.of(m, "it") else { return true }
+        if (try mark.take_text("hash")).is_err() || (try mark.take_text("path")).is_err() || (try mark.take_int("at")).is_err() { return true }
+    }
+    (try f.take_int("version")).is_err()
+}
+
+fn check_step(path: str, step: Step, mut t: ribbon.fields.tests.Tally) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let name = "step ${t.cases}, ${step.op.op}"
+    t.cases += 1
+    let stricter = (step.op.op == "set" || step.op.op == "load") && has_wrong_types(path)
+    let failure = run_step(path, step.op)?
+    if stricter {
+        t.skipped += 1
+        t.expect(step.op.op == "load" || failure.is_some(), "$name: a file with wrong types was changed")
+        // Go on from the file that the Rust code wrote.
+        if step.file is .Some(text) { std.sys.Fs.write_atomic(path, text)? }
+        return
+    }
+    t.expect(failure.is_some() == step.error.is_some(), "$name: ${failure.clone() ?? "no error"}")
+    if step.op.op == "load" { t.expect(load_sorted(path) == (step.loaded.clone() ?? []), "$name: other marks") }
+    let text = (try std.sys.Fs.read_text(path)).ok()
+    if step.file is .Some(want) {
+        t.expect(same_file(text.clone() ?? "", want), "file after $name:\n${text.clone() ?? "none"}\nwant\n$want")
+    } else {
+        t.expect(text.is_none(), "a file after $name")
+    }
+}
+
+test "matches the Rust cases" {
+    provide { std.sys.Host } {
+        let t = ribbon.fields.tests.Tally.new()
+        let steps = ribbon.fields.tests.Tally.new()
+        let dir = std.test.TempDir.with_prefix("ribbon-reviewed")?
+        defer std.test.TempDir.close_quiet(move dir)
+        for line in std.sys.Fs.read_text("reviewed/testdata/reviewed_cases.jsonl")?.lines() {
+            let c = std.json.decode<Case>(line)?
+            t.cases += 1
+            match c.kind {
+                "hash" => t.expect(ribbon.reviewed.hunk_hash(c.path.clone() ?? "", c.old.clone() ?? [], c.new.clone() ?? []) == (c.hash.clone() ?? ""), "hash $line"),
+                "io" => {
+                    let setup = c.setup.clone() ?? ""
+                    let root = std.path.join(dir.path(), setup)
+                    let file = ribbon.reviewed.reviewed_file(ribbon.notes.notes_file(root))
+                    if setup == "dir-is-file" {
+                        std.sys.Fs.make_dir_all(root)?
+                        std.sys.Fs.write_atomic(std.path.join(root, ".ribbon"), "x")?
+                    } else {
+                        std.sys.Fs.make_dir_all(file)?
+                    }
+                    let failed = try {
+                        ribbon.reviewed.set(file, [ribbon.reviewed.Change { hash: "h", path: "a" }], true)?
+                        false
+                    } catch { _ => true }
+                    t.expect(failed == c.error.is_some(), "io $setup")
+                }
+                "ops" => {
+                    let file = ribbon.reviewed.reviewed_file(ribbon.notes.notes_file(std.path.join(dir.path(), "ops")))
+                    for step in c.ops.clone() ?? [] { check_step(file, step, mut steps)? }
+                }
+                _ => t.wrong.push("unknown kind ${c.kind}"),
+            }
+        }
+        t.print("reviewed")
+        steps.print("reviewed file steps")
+        assert t.wrong.is_empty()
+        assert steps.wrong.is_empty()
+        assert t.cases == 503
+        assert steps.cases == 200
+    }
+}
+
+test "marks survive by content" {
+    let a = ribbon.reviewed.hunk_hash("a.rs", ["x"], ["y"])
+    assert a != ribbon.reviewed.hunk_hash("a.rs", ["x"], ["y2"])
+    assert a != ribbon.reviewed.hunk_hash("b.rs", ["x"], ["y"])
+    assert ribbon.reviewed.hunk_hash("a.rs", ["x", "y"], []) != a
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("ribbon-reviewed")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let file = ribbon.reviewed.reviewed_file(ribbon.notes.notes_file(dir.path()))
+        let first = ribbon.reviewed.Change { hash: a.clone(), path: "a.rs" }
+        ribbon.reviewed.set(file, [first.clone(), ribbon.reviewed.Change { hash: "b", path: "b.rs" }], true)?
+        let both = ribbon.reviewed.load(file)
+        assert both.len() == 2 && both.contains(a) && both.contains("b")
+        // A field ribbon doesn't know stays.
+        std.sys.Fs.write_atomic(file, std.sys.Fs.read_text(file)?.replace("\"path\": \"b.rs\"", "\"path\": \"b.rs\", \"by\": [1]"))?
+        ribbon.reviewed.set(file, [first.clone()], false)?
+        assert ribbon.reviewed.load(file).items() == ["b"]
+        assert std.sys.Fs.read_text(file)?.contains("\"by\": [")
+    }
+}

@@ -1,0 +1,31 @@
+namespace ribbon.repeats.tests
+
+fn model(old: str, new: str) -> ribbon.model.Model {
+    ribbon.model.from_lines(ribbon.model.split_lines(old), ribbon.model.split_lines(new), .None)
+}
+
+fn place(file: u64, block: u64) -> ribbon.repeats.Place { ribbon.repeats.Place { file, block } }
+
+test "groups the same edit in different lines and files" {
+    let a = model("let a = fetch(url);\nkeep\nreturn fetch(url);\n", "let a = fetch(url, ctx);\nkeep\nreturn fetch(url, ctx);\n")
+    // Two lines in one change, each with the edit: one more place, not a new edit.
+    let b = model("x\nfoo(fetch(url))\nbar(fetch(url))\ny\n", "x\nfoo(fetch(url, ctx))\nbar(fetch(url, ctx))\ny\n")
+    let c = model("count = 1\n", "count = 2\n")
+    let groups = ribbon.repeats.find([a, b, c], { _, _ => false })
+    assert groups.len() == 1
+    assert groups[0].places == [place(0, 0), place(0, 1), place(1, 0)]
+    assert groups[0].what == "adds `, ctx`"
+    // Left out (moved code, for example), the rest is still a group of two.
+    let rest = ribbon.repeats.find([a, b], { file, _ => file == 1 })
+    assert rest.len() == 1
+    assert rest[0].places == [place(0, 0), place(0, 1)]
+    assert ribbon.repeats.find([a, b], { file, block => file == 1 || block == 1 }).is_empty()
+}
+
+test "whole lines added in many files" {
+    let a = model("use std::io;\nfn a() {}\n", "use std::io;\nuse tracing::info;\nfn a() {}\n")
+    let b = model("fn b() {}\n", "use tracing::info;\nfn b() {}\n")
+    let groups = ribbon.repeats.find([a, b], { _, _ => false })
+    assert groups.len() == 1
+    assert groups[0].what == "adds `use tracing::info;`"
+}

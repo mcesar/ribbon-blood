@@ -1,0 +1,325 @@
+/// What each key and mouse event does.
+namespace ribbon.ui
+
+/// Applies one input event. `page` is the rows of one page, and `max_position` the last scroll
+/// position. Gives how to quit, if the event quits.
+pub fn App.apply(mut a: App, move input: Input, page: u64, max_position: u64) -> Option<Outcome> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    match input {
+        .Key(key) => return a.apply_key(key, page, max_position),
+        .Mouse(mouse) => a.apply_mouse(mouse),
+        .Paste(text) => a.paste(text),
+    }
+    .None
+}
+
+/// Pasted text goes to the note being typed, when no box is open over it.
+priv fn App.paste(mut a: App, text: str) {
+    if a.definition.is_some() || a.picker.is_some() { return }
+    if std.mem.take(mut a.note_draft) is .Some(draft) {
+        draft.text.insert_str(text)
+        a.note_draft = .Some(move draft)
+    }
+}
+
+/// The rows one turn of the wheel scrolls.
+const WHEEL_ROWS: i64 = 3
+
+priv fn App.apply_mouse(mut a: App, mouse: Mouse) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    if a.definition.is_some() {
+        // The wheel scrolls the box; other mouse events stay out of the diff behind it.
+        match mouse.kind {
+            .Press => a.click_in_definition(mouse.x, mouse.y),
+            .WheelDown => a.scroll_definition(WHEEL_ROWS),
+            .WheelUp => a.scroll_definition(-WHEEL_ROWS),
+            _ => (),
+        }
+        return
+    }
+    if a.picker.is_some() || a.note_draft.is_some() || a.goto_text.is_some() || a.is_typing_search() { return }
+    if a.select_with_mouse(mouse) {
+        // Lines picked on the line numbers act like `v`: j/k, o, and J/K go on from them.
+        a.visual = a.gutter && a.selection.is_some()
+        return
+    }
+    if a.wheel_sideways(mouse) is .Some(columns) { return a.set_hscroll(columns) }
+    if mouse.kind is .WheelDown { a.scroll_by(WHEEL_ROWS) }
+    if mouse.kind is .WheelUp { a.scroll_by(-WHEEL_ROWS) }
+    if a.selection.is_none() { a.visual = false }
+}
+
+priv fn App.is_typing_search(a: App) -> bool { a.search is .Some(s) && s.editing }
+
+priv fn App.set_hscroll(mut a: App, columns: u64) {
+    a.hscroll = std.num.min(columns, a.max_width.saturating_sub(a.code_width / 2))
+}
+
+/// A key goes to the box that is open, or else to the diff.
+priv fn App.apply_key(mut a: App, key: Key, page: u64, max_position: u64) -> Option<Outcome> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if key.code == terminal.KEY_ESCAPE && a.job is .Some(job) {
+        let text = "stopped waiting: ${job.label}"
+        a.job = .None
+        a.say(text)
+        return .None
+    }
+    // These boxes keep the message on the status line.
+    let keeps_notice = (a.help.is_some() || a.definition.is_some()
+        || a.picker.is_some() || a.review.is_some())
+    if !keeps_notice { a.notice = .None }
+    if a.help is .Some(first) {
+        a.apply_help_key(key, first)
+    } else if a.definition.is_some() {
+        a.apply_definition_key(key)
+    } else if a.picker is .Some(selected) {
+        a.apply_picker(key, selected)
+    } else if a.review.is_some() {
+        a.apply_review_key(key)
+    } else if a.copy_menu {
+        a.apply_copy_menu(key)
+    } else if a.explain_menu {
+        a.apply_explain_menu(key)
+    } else if a.history_list.is_some() {
+        a.apply_history_list(key)
+    } else if a.pane_choice.is_some() {
+        a.apply_pane_choice(key)
+    } else if a.repeat_list is .Some(list) {
+        a.apply_repeat_list(key, list)
+    } else if a.note_list.is_some() {
+        a.apply_note_list(key)
+    } else if a.note_draft.is_some() {
+        a.apply_draft_key(key)
+    } else if a.is_typing_search() {
+        a.apply_search_key(key)
+    } else if a.goto_text.is_some() {
+        a.apply_goto_key(key)
+    } else {
+        return a.apply_diff_key(a.remap(key), page, max_position)
+    }
+    .None
+}
+
+/// Makes a key from the config file's `[keys]` table act as the key it names.
+priv fn App.remap(a: App, key: Key) -> Key {
+    for k in a.keys {
+        // Shift is part of the character itself ("K"), so it is not compared.
+        if k.from.code == key.code && k.from.mods == (key.mods & (terminal.MOD_ALT | terminal.MOD_CTRL)) {
+            return Key { code: k.to.code, mods: k.to.mods }
+        }
+    }
+    key
+}
+
+/// A key in the diff view, with no box open.
+priv fn App.apply_diff_key(mut a: App, key: Key, page: u64, max_position: u64) -> Option<Outcome> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if a.visual && a.apply_visual_key(key) { return .None }
+    if a.key_sideways(key) is .Some(columns) {
+        a.set_hscroll(columns)
+        return .None
+    }
+    let left: Option<Outcome> = .None
+    let code = key.code
+    if code == terminal.KEY_ESCAPE {
+        left = a.escape()
+    } else if code == 'q' {
+        left = .Some(.Quit)
+    } else if code == 'Q' || key.is_ctrl('c') {
+        left = .Some(.QuitAll)
+    } else if key.is_ctrl('r') {
+        left = a.restart()
+    } else if rows_for(key, page) is .Some(rows) {
+        a.scroll_by(rows)
+    } else if code == 'g' || code == terminal.KEY_HOME {
+        a.position = 0
+    } else if code == 'G' || code == terminal.KEY_END {
+        a.position = max_position
+    } else {
+        a.run_action(key)
+    }
+    if a.selection.is_none() { a.visual = false }
+    left
+}
+
+/// How many rows a key scrolls the view.
+priv fn rows_for(key: Key, page: u64) -> Option<i64> {
+    let rows = page.to_i64()
+    let code = key.code
+    if code == 'j' || code == terminal.KEY_DOWN || code == terminal.KEY_ENTER { return .Some(1) }
+    if code == 'k' || code == terminal.KEY_UP { return .Some(-1) }
+    if key.is_ctrl('f') || (code == ' ' && !key.shift()) || code == terminal.KEY_PAGE_DOWN { return .Some(rows) }
+    if key.is_ctrl('b') || code == ' ' || code == terminal.KEY_PAGE_UP { return .Some(-rows) }
+    if code == 'd' { return .Some(rows / 2) }
+    if code == 'u' { .Some(-(rows / 2)) } else { .None }
+}
+
+/// True for a key about changes: there are none when browsing.
+priv fn needs_changes(code: u32) -> bool {
+    code is 'n' | 'N' | 'p' | 'Y' | 'r' | 'R' | 'm' | 'U' | 'B' | 'c' | '<' | '>'
+}
+
+/// The keys that run one action.
+priv fn App.run_action(mut a: App, key: Key) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let code = key.code
+    if a.search.is_some() && code is 'n' | 'N' | 'p' { return a.step_match(code == 'n') }
+    if a.browse && needs_changes(code) { return a.say("no changes: browsing files") }
+    if code == terminal.KEY_F1 { return a.open_help() }
+    if key.is_tab() { return a.open_picker() }
+    match code {
+        'y' => { if a.selection.is_some() { a.copy_selection() } else { a.copy_menu = true } }
+        'E' => a.explain(),
+        'n' => a.step_change(true),
+        'N' | 'p' => a.step_change(false),
+        '/' => { a.search = .Some(ribbon.search.Search { editing: true, origin: ribbon.search.Origin { position: a.position, hscroll: a.hscroll } }) }
+        'Y' => a.copy_change(),
+        'e' => a.request_edit(),
+        'i' => a.show_definition(),
+        'a' => {
+            a.start_note()
+            a.visual = false
+        }
+        '?' => {
+            a.start_draft(true)
+            a.visual = false
+        }
+        'v' => a.start_visual(),
+        'S' => a.send_notes(),
+        'r' => a.open_repeat_list(),
+        't' => a.step_tour(true),
+        'T' => a.step_tour(false),
+        'U' => a.next_uncovered(),
+        'B' => a.open_history(),
+        'R' => a.toggle_reviewed(),
+        'm' => a.jump_to_other_end(),
+        ':' => { a.goto_text = .Some("") }
+        'K' => a.open_help(),
+        '}' => a.step_note(true),
+        '{' => a.step_note(false),
+        'x' => a.delete_picked_note(),
+        'P' => a.ask_to_post(),
+        'F' => a.decide_picked("open"),
+        'D' => a.decide_picked("dismissed"),
+        'A' => a.open_note_list(),
+        'z' => a.open_fold_on_screen(),
+        'Z' => a.close_folds(),
+        'w' => {
+            // The event loop builds the rows again at the new width.
+            a.wrap = !a.wrap
+            a.hscroll = 0
+        }
+        // The event loop switches the layout.
+        's' => { a.layout_mode = if a.unified { .Split } else { .Unified } }
+        '<' => a.show_pane(.Old),
+        '>' => a.show_pane(.New),
+        ']' => a.next_file(),
+        '[' => a.previous_file(),
+        'c' => a.toggle_whole_file(),
+        'f' => a.open_picker(),
+        _ => (),
+    }
+}
+
+/// Clears the search, the word mark or the selection, in that order, and quits when there is none.
+priv fn App.escape(mut a: App) -> Option<Outcome> {
+    if a.search.is_some() {
+        a.search = .None
+    } else if a.word.is_some() {
+        a.word = .None
+    } else if a.selection.is_some() {
+        a.selection = .None
+    } else {
+        return .Some(.Quit)
+    }
+    .None
+}
+
+priv fn App.open_help(mut a: App) {
+    a.help = .Some(0)
+    a.help_filter = ""
+}
+
+/// Opens the file list on the current file, unfiltered.
+priv fn App.open_picker(mut a: App) {
+    a.picker_filter = ""
+    a.picker = .Some(a.current_file())
+}
+
+priv fn App.delete_picked_note(mut a: App) needs { std.sys.Env, std.sys.Fs } {
+    if a.picked_note is .Some(note) && a.note_on_screen(note) {
+        a.delete_note(note)
+    } else {
+        a.say("go to a note with } or { first")
+    }
+}
+
+/// Sets the status of the finding picked on screen, or goes to the next finding.
+priv fn App.decide_picked(mut a: App, status: str) needs { std.sys.Env, std.sys.Fs } {
+    if a.picked_note is .Some(note) && a.notes[note].is_undecided() && a.note_on_screen(note) {
+        a.decide(note, status, true)
+    } else {
+        a.next_finding()
+    }
+}
+
+priv fn App.open_note_list(mut a: App) {
+    if a.label_start == 0 { return a.say("no notes (a adds one)") }
+    a.note_list = .Some(a.picked_note ?? 0)
+}
+
+priv fn App.close_folds(mut a: App) {
+    if a.opened.is_empty() { return a.say("no opened folds") }
+    a.opened = Set.new()
+    a.rebuild_rows()
+}
+
+/// Shows one side alone, or both when it is shown alone already.
+priv fn App.show_pane(mut a: App, pane: Panes) {
+    if a.unified { return a.say("the unified layout shows both versions; s splits it") }
+    a.panes = if a.panes == pane { .Both } else { pane }
+    a.selection = .None
+}
+
+priv fn App.next_file(mut a: App) {
+    let file = a.current_file()
+    if file + 1 < a.files.len() { a.position = a.stream.header_position(file + 1) }
+}
+
+/// Goes to the top of this file first, then to the previous file.
+priv fn App.previous_file(mut a: App) {
+    let file = a.current_file()
+    let here = a.stream.header_position(file)
+    a.position = if a.position > here || file == 0 { here } else { a.stream.header_position(file - 1) }
+}
+
+/// Goes to the next or previous change from the one picked last, while it is on screen (n/N pick a
+/// change even when the view can't scroll to it); otherwise from the scroll position. Repeats of an
+/// edit already read are skipped.
+priv fn App.step_change(mut a: App, forward: bool) {
+    let starts = a.stream.change_starts(a.scroll_off)
+    let index = a.change_beside(starts, forward)
+    let skipped: u64 = 0
+    while index is .Some(i) && a.is_seen_repeat(i) {
+        skipped += 1
+        index = beside(i, forward, starts.len())
+    }
+    if skipped > 0 {
+        a.say("skipped $skipped ${plural(skipped, "change")} already reviewed or repeating an edit shown before")
+    }
+    if index is .Some(i) {
+        a.picked_change = .Some(i)
+        a.position = starts[i]
+    }
+}
+
+/// The index after or before `i`, in a list of `count`.
+priv fn beside(i: u64, forward: bool, count: u64) -> Option<u64> {
+    let next = if forward { i + 1 } else { i.wrapping_sub(1) }
+    if next < count { .Some(next) } else { .None }
+}
+
+priv fn App.change_beside(a: App, starts: [u64], forward: bool) -> Option<u64> {
+    if a.picked_change is .Some(picked) && a.change_on_screen(picked) { return beside(picked, forward, starts.len()) }
+    if forward { return starts.find_index { s => s > a.position } }
+    let before: Option<u64> = .None
+    for i in 0..starts.len() {
+        if starts[i] < a.position { before = .Some(i) }
+    }
+    before
+}

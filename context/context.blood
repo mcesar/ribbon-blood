@@ -1,0 +1,101 @@
+/// Finds the lines that open the blocks around a line (function, class, `if`), by indentation,
+/// for the context rows pinned under the file title.
+namespace ribbon.context
+
+const TAB_WIDTH: u64 = 4
+
+priv fn indent(line: str) -> u64 {
+    let width: u64 = 0
+    for c in line.chars() {
+        if !ribbon.text.is_space(c) { break }
+        width += if c == '\t' { TAB_WIDTH } else { 1 }
+    }
+    width
+}
+
+/// True for a line that starts a block: it ends with an opening bracket, `=>`, `->` or `:`, or it
+/// starts with a definition keyword.
+priv fn opens_block(line: str) -> bool {
+    let text = ribbon.text.trim(line)
+    if ribbon.text.ends_with_any(text, ["{", "(", "[", "=>", "->", ":"]) { return true }
+    let defines = ribbon.text.starts_with_any(text, ["function ", "fn ", "def ", "class ", "impl ", "struct ", "enum ", "interface ", "trait ", "mod ", "async ", "export "])
+        || (text.starts_with("pub ") && text.contains("fn "))
+    defines && !text.ends_with(";")
+}
+
+priv fn closes_first(line: str) -> bool {
+    ribbon.text.starts_with_any(ribbon.text.trim_start(line), [")", "]", "}"])
+}
+
+/// True for a character of a name: a letter or a number of any script, `_` or `$`.
+pub fn is_name_char(c: std.text.Char) -> bool {
+    std.text.is_alphanumeric(c) || c == '_' || c == '$'
+}
+
+/// True for a line that starts a function, method or type definition, as opposed to an `if`, a
+/// loop or an object literal.
+pub fn is_definition(line: str) -> bool {
+    let text = ribbon.text.trim(line)
+    for prefix in ["export ", "default ", "pub(crate) ", "pub ", "public ", "private ", "protected ", "static ", "async ", "unsafe ", "const fn "] {
+        if text.starts_with(prefix) { text = ribbon.text.trim_start(text[prefix.len()..]) }
+    }
+    if ribbon.text.starts_with_any(text, ["function", "fn ", "def ", "class ", "impl", "struct ", "enum ", "interface ", "trait ", "mod ", "type "]) {
+        return true
+    }
+    // `const load = async (id) => {`, `const View = ({`, `handler = function () {`
+    if (try text.find(" = ")).ok() is .Some(at) {
+        let value: view str = text[at + 3..]
+        while value.starts_with("async ") { value = value[6..] }
+        value = ribbon.text.trim_start(value)
+        let opens = text.contains("=>") || ribbon.text.ends_with_any(text, ["(", "({"])
+        return (value.starts_with("(") && opens) || value.starts_with("function")
+    }
+    // A method: `name(args) {`, but not `if (a) {` or a call with a callback, `run(async () => {`.
+    let name_end = text.find("(") ?? 0
+    if name_end == 0 { return false }
+    let name: view str = text[..name_end]
+    for c in name.chars() {
+        if !is_name_char(c) { return false }
+    }
+    let keywords = ["if", "for", "while", "switch", "catch", "return", "else"]
+    !keywords.any({ word => word == name }) && !text.contains("=>") && text.ends_with("{")
+}
+
+/// The indexes of the definitions (functions, methods, classes) around `line`, outermost first.
+pub fn definitions(lines: [str], line: u64) -> Vec<u64> {
+    [i for i in enclosing(lines, line, std.u64.MAX) if is_definition(lines[i])]
+}
+
+/// The indexes of the lines that open the blocks around `line`, outermost first, at most `limit`
+/// (the innermost ones).
+pub fn enclosing(lines: [str], line: u64, limit: u64) -> Vec<u64> {
+    let found: Vec<u64> = []
+    if lines.is_empty() { return found }
+    let i = std.num.min(line, lines.len() - 1)
+    while ribbon.text.is_blank(lines[i]) {
+        if i == 0 { return found }
+        i -= 1
+    }
+    let level = indent(lines[i])
+    while i > 0 && level > 0 {
+        i -= 1
+        let start = indent(lines[i])
+        if start >= level || ribbon.text.is_blank(lines[i]) || !opens_block(lines[i]) { continue }
+        level = start
+        // `) {` ends a signature that started higher up, at the same indentation.
+        if closes_first(lines[i]) {
+            let j = i
+            while j > 0 {
+                j -= 1
+                if !ribbon.text.is_blank(lines[j]) && indent(lines[j]) <= level && !closes_first(lines[j]) {
+                    i = j
+                    break
+                }
+            }
+        }
+        found.push(i)
+    }
+    found.reverse()
+    found.drop_front(found.len().saturating_sub(limit))
+    found
+}

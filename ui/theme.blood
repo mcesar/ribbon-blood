@@ -1,0 +1,150 @@
+/// All colors on screen. The terminal theme colors syntax with the terminal's ANSI palette and
+/// tints changed rows with the terminal's own red and green, mixed into its background. An RGB
+/// theme does the same with the theme's colors.
+namespace ribbon.ui
+
+// How much of the change color goes into a changed row and into its changed words. A faint row
+// with clearly stronger words keeps the edit itself easy to spot.
+const ROW_TINT: f32 = 0.10
+const WORD_TINT: f32 = 0.42
+/// How much of the text color lightens selected text.
+pub const SELECTION_TINT: f32 = 0.22
+/// A clicked word's uses: a little of a warm yellow over the background, lighter than a search
+/// match, so change colors still show through.
+pub const CLICKED_COLOR: ribbon.highlight.Rgb = ribbon.highlight.Rgb { r: 229, g: 192, b: 123 }
+pub const CLICKED_TINT: f32 = 0.28
+
+const INSERT_COLOR: ribbon.highlight.Rgb = ribbon.highlight.Rgb { r: 98, g: 186, b: 108 }
+const DELETE_COLOR: ribbon.highlight.Rgb = ribbon.highlight.Rgb { r: 224, g: 98, b: 88 }
+/// Moved lines, on both sides.
+const MOVED_COLOR: ribbon.highlight.Rgb = ribbon.highlight.Rgb { r: 150, g: 125, b: 230 }
+
+pub fn rgb(c: ribbon.highlight.Rgb) -> terminal.Color { terminal.rgb(c.r, c.g, c.b) }
+
+/// Blends two colors: `amount` of `a` in `b`.
+pub fn mix(a: ribbon.highlight.Rgb, b: ribbon.highlight.Rgb, amount: f32) -> ribbon.highlight.Rgb {
+    ribbon.highlight.Rgb { r: mix_one(a.r, b.r, amount), g: mix_one(a.g, b.g, amount), b: mix_one(a.b, b.b, amount) }
+}
+
+priv fn mix_one(a: u8, b: u8, amount: f32) -> u8 {
+    let rest: f32 = 1.0 - amount
+    let sum = a.to_f32() * amount + b.to_f32() * rest
+    std.num.min((sum.to_f64() + 0.5).to_u64(), 255).to_u8()
+}
+
+/// The row tint and the stronger word tint of a changed line.
+@derive(Copy)
+pub struct Tints {
+    pub row: terminal.Color
+    pub strong: terminal.Color
+}
+
+@derive(Copy)
+pub struct Theme {
+    /// The colors of an RGB theme; `.None` for the terminal palette.
+    pub rgb: Option<ribbon.highlight.Colors>
+    /// The background the tints mix into: the RGB theme's, or the one the terminal reported.
+    pub tint_base: Option<ribbon.highlight.Rgb>
+    /// Comment text: halfway between text and background, so it reads on tinted rows too.
+    pub comment: terminal.Color
+    /// The colors that selected text is lightened with: the text color mixed into each cell's own
+    /// background, so syntax colors and the change tints stay. `.None` when the colors are
+    /// unknown: then selected text is reversed.
+    pub selection: Option<ribbon.highlight.Colors>
+    pub ribbons: ribbon.ribbons.RibbonColors
+}
+
+pub fn Theme.new(colors: Option<ribbon.highlight.Colors>, reported: ribbon.termcolors.TermColors) -> Theme {
+    let known: Option<ribbon.highlight.Colors> = if colors.is_some() {
+        colors
+    } else if reported.foreground is .Some(foreground) && reported.background is .Some(background) {
+        .Some(ribbon.highlight.Colors { background, foreground })
+    } else {
+        .None
+    }
+    let base: Option<ribbon.highlight.Rgb> = if colors is .Some(c) { .Some(c.background) } else { reported.background }
+    let (insert, delete) = if colors.is_some() {
+        (INSERT_COLOR, DELETE_COLOR)
+    } else {
+        (reported.green ?? INSERT_COLOR, reported.red ?? DELETE_COLOR)
+    }
+    // Unknown colors mean no tints either, so the palette's gray stays readable.
+    let comment = if known is .Some(k) { rgb(mix(k.foreground, k.background, 0.6)) } else { DARK_GRAY }
+    Theme { rgb: colors, tint_base: base, comment, selection: known, ribbons: ribbon.ribbons.RibbonColors { insert, delete, background: base } }
+}
+
+priv fn theme_style(fg: terminal.Color, bg: terminal.Color) -> Style {
+    Style { fg: .Some(fg), bg: .Some(bg) }
+}
+
+pub fn Theme.base(t: Theme) -> Style {
+    let .Some(c) = t.rgb else { return theme_style(.Default, .Default) }
+    theme_style(rgb(c.foreground), rgb(c.background))
+}
+
+pub fn Theme.muted(t: Theme) -> terminal.Color {
+    if t.rgb is .Some(c) { rgb(mix(c.foreground, c.background, 0.45)) } else { DARK_GRAY }
+}
+
+/// The header, status line and fold rows.
+pub fn Theme.panel(t: Theme) -> Style {
+    let .Some(c) = t.rgb else { return theme_style(.Default, .Default) }
+    theme_style(rgb(c.foreground), rgb(mix(c.foreground, c.background, 0.12)))
+}
+
+/// A box drawn over the diff.
+pub fn Theme.overlay(t: Theme) -> Style {
+    if t.rgb is .Some(_) { t.panel() } else { theme_style(.Default, BLACK) }
+}
+
+/// An error on the status line.
+pub fn Theme.failed(t: Theme) -> Style { theme_style(WHITE, t.change_color(true)).with(BOLD) }
+
+/// A question on the status line, which waits for a key.
+pub fn Theme.asking(t: Theme) -> Style { theme_style(BLACK, YELLOW).with(BOLD) }
+
+pub fn Theme.file_title(t: Theme) -> Style {
+    let title = t.panel().with(BOLD)
+    if t.rgb is .Some(_) { title } else { title.with_fg(YELLOW) }
+}
+
+/// Red on the old side, green on the new side, whatever the change.
+priv fn Theme.side_rgb(t: Theme, old_side: bool) -> ribbon.highlight.Rgb {
+    if old_side { t.ribbons.delete } else { t.ribbons.insert }
+}
+
+/// Moved lines have one color on both sides, so a move does not read as a removal and an addition.
+pub fn Theme.moved_color(t: Theme) -> terminal.Color {
+    if t.tint_base is .None { MAGENTA } else { rgb(MOVED_COLOR) }
+}
+
+pub fn Theme.moved_tints(t: Theme) -> Option<Tints> {
+    let tint = rgb(mix(MOVED_COLOR, t.tint_base?, ROW_TINT))
+    .Some(Tints { row: tint, strong: tint })
+}
+
+/// Changed line numbers and, without tints, changed text.
+pub fn Theme.change_color(t: Theme, old_side: bool) -> terminal.Color {
+    if t.tint_base is .Some(_) { rgb(t.side_rgb(old_side)) } else if old_side { RED } else { GREEN }
+}
+
+/// The tints of a changed line. `seen` is for a repeat of an edit already read: half as strong.
+/// `.None` when the terminal did not report its background: then changed text is colored instead.
+pub fn Theme.tints(t: Theme, old_side: bool, seen: bool) -> Option<Tints> {
+    let base = t.tint_base?
+    let color = t.side_rgb(old_side)
+    let part: f32 = if seen { 0.5 } else { 1.0 }
+    .Some(Tints {
+        row: rgb(mix(color, base, ROW_TINT * part)),
+        strong: rgb(mix(color, base, WORD_TINT * part)),
+    })
+}
+
+pub fn Theme.token_style(t: Theme, row: Style, paint: ribbon.highlight.Paint) -> Style {
+    match paint {
+        .Rgb(c) => row.with_fg(rgb(c)),
+        .Comment => row.with_fg(t.comment).with(ITALIC),
+        .Ansi(idx) if idx >= 1 && idx <= 6 => row.with_fg(terminal.Color.Ansi { idx }),
+        _ => row.with_fg(t.base().fg ?? .Default),
+    }
+}

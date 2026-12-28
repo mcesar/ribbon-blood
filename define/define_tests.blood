@@ -1,0 +1,156 @@
+/// The tests are in the module's own namespace, because the cases check its private functions.
+namespace ribbon.define
+
+priv fn text_of(c: std.json.Value, key: str) -> str fails { NotFound } {
+    let .Some(text) = c.get(key)?.as_str() else { fail std.NotFound {} }
+    text
+}
+
+priv fn number_of(c: std.json.Value, key: str) -> u64 fails { NotFound } {
+    let .Some(n) = c.get(key)?.as_u64() else { fail std.NotFound {} }
+    n
+}
+
+priv fn show_option(n: Option<u8>) -> str {
+    if n is .Some(v) { "$v" } else { "null" }
+}
+
+/// Runs one case, and gives the result as the JSON text that the case holds.
+priv fn answer(c: std.json.Value) -> str fails { NotFound, std.json.Bad } {
+    match text_of(c, "f")? {
+        "rank" => show_option(rank(text_of(c, "text")?, text_of(c, "name")?)),
+        "is_method" => "${is_method(text_of(c, "text")?, text_of(c, "name")?)}",
+        "is_name" => "${is_name(text_of(c, "word")?)}",
+        "word_at" => std.json.encode<Option<str>>(word_at(text_of(c, "line")?, number_of(c, "column")?)),
+        "find_word" => {
+            let ranges: Vec<Vec<u64>> = []
+            for r in find_word(text_of(c, "line")?, text_of(c, "word")?) { ranges.push([r.start, r.end]) }
+            std.json.encode<Vec<Vec<u64>>>(ranges)
+        }
+        "parse" => {
+            let matches: Vec<str> = []
+            for m in parse(text_of(c, "output")?, c.get("revision")?.as_str()) {
+                matches.push("[${std.json.encode<str>(m.path)},${m.line},${std.json.encode<str>(m.text)}]")
+            }
+            "[${std.text.join(matches, ",")}]"
+        }
+        "extent" => {
+            let (first, last) = extent(std.json.decode<Vec<str>>(c.get("lines")?.encode())?, number_of(c, "index")?)
+            "[$first,$last]"
+        }
+        _ => fail std.NotFound {},
+    }
+}
+
+test "answers like the Rust cases" {
+    provide { std.sys.Host } {
+        let cases: u64 = 0
+        let wrong: u64 = 0
+        let by_kind: Map<str, u64> = Map.new()
+        for line in std.sys.Fs.read_text("define/testdata/rust_cases.jsonl")?.lines_views() {
+            let c = std.json.Value.parse(line)?
+            let kind = text_of(c, "f")?
+            by_kind.insert(kind.clone(), (by_kind.get(kind) ?? 0) + 1)
+            cases += 1
+            let got = answer(c)?
+            if got != c.get("out")?.encode() {
+                wrong += 1
+                if wrong <= 8 { std.sys.Stdio.eprintln("got $got for $line") }
+            }
+        }
+        by_kind.for_each({ kind, n => std.sys.Stdio.eprintln("  $kind: $n") })
+        std.sys.Stdio.eprintln("define: $cases cases, $wrong wrong")
+        assert wrong == 0
+        assert cases == 65001
+    }
+}
+
+test "finds the word under a column" {
+    assert word_at("  let total: PriceRow = x;", 14) == .Some("PriceRow")
+    assert word_at("  let total: PriceRow = x;", 20) == .Some("PriceRow")
+    assert word_at("  let total: PriceRow = x;", 21) == .None
+    assert word_at("a.$$scope", 3) == .Some("$$scope")
+    assert word_at("x = 42", 4) == .None
+}
+
+test "ranks definitions and skips imports and comments" {
+    assert rank("export interface PriceRow {", "PriceRow") == .Some(0)
+    assert rank("pub(crate) struct PriceRow<T> {", "PriceRow") == .Some(0)
+    assert rank("export const PriceRow = styled.div``", "PriceRow") == .Some(2)
+    assert rank("import type PriceRow from './row';", "PriceRow") == .None
+    assert rank("// the type PriceRow holds", "PriceRow") == .None
+    assert rank("const PriceRows = []", "PriceRow") == .None
+    assert rank("  type PriceRow,", "PriceRow") == .None
+    assert rank("the “type PriceRow” alias", "PriceRow") == .Some(0)
+    assert rank("—type PriceRow = 1", "PriceRow") == .Some(0)
+    assert rank("export { type PriceRow } from './row';", "PriceRow") == .None
+    assert rank("type PriceRow struct {", "PriceRow") == .Some(0)
+    assert rank("func (r *Repo) Save(ctx context.Context) error {", "Save") == .Some(1)
+    assert rank("macro_rules! bail {", "bail") == .Some(1)
+}
+
+test "finds whole words" {
+    assert find_word("rate = priceRate + rate_x + rate;", "rate") == [ribbon.edits.Range { start: 0, end: 4 }, ribbon.edits.Range { start: 28, end: 32 }]
+    assert find_word("é rate", "rate") == [ribbon.edits.Range { start: 3, end: 7 }]
+    assert find_word("rates", "rate").is_empty()
+}
+
+test "finds methods" {
+    for line in [
+        "  getLines(billId: string, qr: QueryRunner): Promise<Line[]>;",
+        "    async getLines(billId: string, qr: QueryRunner): Promise<Line[]> {",
+        "  private static getLines<T>(rows: T[]): T[] {",
+        "  getLines() {",
+        "  getLines?(id: string): void;",
+        "  async getLines(",
+        "  getLines(billId: string,",
+        "  getLines = async (id) => {",
+        "  readonly getLines: Fn = (id: string) => [];",
+        "  *getLines() {",
+    ] {
+        assert rank(line, "getLines") == .Some(1)
+    }
+    for line in ["  getLines(bill.id, qr);", "getLines(a).then(x)", "  getLines: jest.fn(),", "  getLines = 5;", "  getLines(", "  getLines({ a: 1,", "  getLinesMore(a: T) {"] {
+        assert rank(line, "getLines") == .None
+    }
+}
+
+test "parses grep output" {
+    assert parse("src/a.ts:12:type A = 1;\n", .None) == [Match { path: "src/a.ts", line: 12, text: "type A = 1;" }]
+    assert parse("HEAD~1:src/a.ts:3:x: y\n", .Some("HEAD~1")) == [Match { path: "src/a.ts", line: 3, text: "x: y" }]
+}
+
+test "takes the whole definition" {
+    assert extent(ribbon.model.split_lines("x\n/** A row. */\nexport interface Row {\n  id: string;\n  nested: { a: 1 };\n}\nafter"), 2) == (1, 5)
+    assert extent(ribbon.model.split_lines("type Id =\n  | string\n  | number;\nnext"), 0) == (0, 2)
+    assert extent(ribbon.model.split_lines("type Id int\nfunc x() {}"), 0) == (0, 0)
+    assert extent(ribbon.model.split_lines("#[derive(Debug)]\npub struct P {\n    a: u8,\n}\n"), 1) == (0, 3)
+    assert extent(ribbon.model.split_lines("fn f(\n    a: u8,\n) -> u8\nwhere\n    T: X,\n{\n    a\n}\nz"), 0) == (0, 7)
+    assert extent(ribbon.model.split_lines("class A:\n    x = 1\n\n    def f(self):\n        pass\nB = 2"), 0) == (0, 4)
+}
+
+test "looks up a name in a repository" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("ribbon-define")?
+        let top = dir.path().clone()
+        defer std.r#test.TempDir.close(move dir)?
+        git(top, ["init", "-q"])?
+        std.sys.write_text(std.path.join(top, "a.ts"), "import { Row } from './b'\nconst Row = 1;\n")?
+        std.sys.write_text(std.path.join(top, "b.ts"), "// A row.\nexport interface Row {\n\tid: string;\n}\n")?
+        git(top, ["add", "."])?
+        git(top, ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "x"])?
+        std.sys.write_text(std.path.join(top, "new.test.ts"), "type Row = 2;\n")?
+        let found = find(top, .None, "Row", "a.ts", { path => path == "b.ts" })?
+        assert found.len() == 3
+        assert found[0].path == "b.ts" && found[0].line == 2 && found[0].first == 1
+        assert found[0].lines == ["// A row.", "export interface Row {", "    id: string;", "}"]
+        assert found[1].path == "new.test.ts"
+        assert found[2].path == "a.ts" && found[2].line == 2
+        // A commit does not hold the new file.
+        assert find(top, .Some("HEAD"), "Row", "a.ts", { _ => false })?.len() == 2
+        assert find(top, .None, "Nothing", "a.ts", { _ => false })?.is_empty()
+        assert (try find(top, .None, "a b", "a.ts", { _ => false })).is_err()
+        let error = (try find(top, .Some("nope"), "Row", "a.ts", { _ => false })).err()
+        assert error is .Some(e) && e.message.contains("nope")
+    }
+}

@@ -1,0 +1,18 @@
+namespace ribbon.text.tests
+
+test "trims and squashes Unicode white space" {
+    assert ribbon.text.trim_start("\u{a0}\t a b ") == "a b "
+    assert ribbon.text.trim_end(" a b \u{3000}") == " a b"
+    assert ribbon.text.trim("\u{2028} \u{a0}") == ""
+    assert ribbon.text.trim("") == ""
+    assert ribbon.text.squash(" a\u{a0}\u{a0}b\tc é ") == "a b c é"
+    assert ribbon.text.is_blank(" \u{a0}") && !ribbon.text.is_blank(" é")
+    assert ribbon.text.trim_start_of("**?a*", "*?") == "a*"
+    assert ribbon.text.trim_start_of("**", "*") == ""
+}
+
+test "is_space agrees with std around every kind of white space" {
+    // Each run of white space in Unicode with its neighbours, and the edges of visible ASCII.
+    let sample = "\0\u{8}\t\n\u{b}\u{c}\r\u{e}\u{1c}\u{1f} !~\u{7f}\u{84}\u{85}\u{86}\u{9f}\u{a0}\u{a1}é\u{1680}\u{180e}\u{1fff}\u{2000}\u{2007}\u{200a}\u{200b}\u{2028}\u{2029}\u{202f}\u{205f}\u{2060}\u{3000}\u{3001}\u{feff}"
+    for c in sample.chars() { assert ribbon.text.is_space(c) == std.text.is_whitespace(c) }
+}

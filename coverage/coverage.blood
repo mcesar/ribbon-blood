@@ -1,0 +1,88 @@
+/// Reads test coverage from an lcov file (`lcov.info`, which most test runners can write): which
+/// lines ran in the tests. Ribbon marks the added lines that no test ran.
+namespace ribbon.coverage
+
+/// The hits per line (1-based), by the path the lcov file names.
+pub struct Coverage {
+    pub files: Map<str, Map<u64, u64>>
+    /// When the lcov file was written, to tell when it is older than the changes.
+    pub written: Option<std.time.Timestamp> = .None
+}
+
+@derive(Show)
+pub struct ReadError {
+    pub message: str
+}
+
+/// The line number and hits of the `number,hits[,checksum]` in a `DA:` record.
+priv fn parse_hits(data: str) -> (u64, u64) fails { std.Malformed, std.Overflow, NotFound } {
+    let fields = data.split(",")
+    let number = ribbon.text.trim(fields[0])
+    // A line number may have a plus sign, a count may not.
+    if number.starts_with("+") { number = number[1..] }
+    (std.num.parse_u64(number)?, std.num.parse_u64(ribbon.text.trim(fields.get(1)?))?)
+}
+
+/// Reads the text of an lcov file.
+pub fn parse(text: str) -> Coverage {
+    let files: Map<str, Map<u64, u64>> = Map.new()
+    let current: Option<str> = .None
+    for line in text.split_views("\n") {
+        if line.starts_with("SF:") {
+            current = .Some(ribbon.text.trim(line[3..]).to_owned())
+        } else if line.starts_with("DA:") && current is .Some(path) {
+            let (number, hits) = parse_hits(line[3..]) catch { _ => continue }
+            let at = files.ensure_default(path.clone())
+            files.with_value_mut(at, { mut lines => lines.insert(number, hits) })
+        } else if ribbon.text.trim(line) == "end_of_record" {
+            current = .None
+        }
+    }
+    Coverage { files }
+}
+
+/// Reads an lcov file.
+pub fn load(path: str) -> Coverage needs { std.sys.Fs } fails { ReadError } {
+    let bytes = std.sys.Fs.read(path) catch {
+        e => fail ReadError { message: "cannot read coverage $path: ${e.kind}" }
+    }
+    let coverage = parse(std.text.from_utf8_lossy(bytes))
+    coverage.written = stat(path).map({ move s => s.modified })
+    coverage
+}
+
+priv fn stat(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
+    (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))).ok()
+}
+
+/// The lcov file to use: the one given, or `coverage/lcov.info` or `lcov.info` at the top of the
+/// repository when one exists.
+pub fn find(given: Option<str>, top: str) -> Option<str> needs { std.sys.Fs } {
+    if given is .Some(path) { return .Some(path.clone()) }
+    for name in ["coverage/lcov.info", "lcov.info"] {
+        let path = std.path.join(top, name)
+        if stat(path) is .Some(found) && found.kind is .File { return .Some(path) }
+    }
+    .None
+}
+
+priv fn relative(name: str, top: str) -> view str {
+    let out: view str = name
+    if out.starts_with(top) { out = ribbon.text.trim_start_of(out[top.len()..], "/") }
+    while out.starts_with("./") { out = out[2..] }
+    out
+}
+
+/// The lines of a file in the diff, by its path from the top of the repository. lcov paths can be
+/// absolute, or relative to a package folder: the longest one that ends the other path matches. Of
+/// two matches of the same length, the greater name wins.
+pub fn Coverage.for_path(c: Coverage, path: str, top: str) -> Option<view Map<u64, u64>> {
+    let best: Option<str> = .None
+    for name in c.files.keys_view() {
+        let r = relative(name, top)
+        if r != path && !path.ends_with("/$r") && !r.ends_with("/$path") { continue }
+        let worse = best is .Some(b) && (name.len() < b.len() || (name.len() == b.len() && name <= b))
+        if !worse { best = .Some(name.clone()) }
+    }
+    c.files.get_view(best?)
+}

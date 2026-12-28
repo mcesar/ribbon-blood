@@ -1,0 +1,131 @@
+namespace ribbon.highlight
+
+/// What a piece of code is. The order is the order of the colors in the theme table.
+@derive(Copy, Eq, Show, std.arena.Ordinal)
+pub enum Kind {
+    Text
+    Comment
+    Preproc
+    Keyword
+    KeywordConstant
+    KeywordDeclaration
+    KeywordType
+    Name
+    Attribute
+    Builtin
+    /// A name the language gives a value to, such as `self`.
+    Pseudo
+    Class
+    Constant
+    Decorator
+    Entity
+    Function
+    Tag
+    Variable
+    Literal
+    String
+    Number
+    Operator
+    Punctuation
+    Heading
+    Subheading
+    Emphasis
+    Strong
+    Inserted
+    Deleted
+}
+
+/// One piece of a line, from the end of the piece before it to `end`.
+@derive(Copy, Eq, Show)
+pub struct Piece {
+    pub end: u64
+    pub kind: Kind
+}
+
+/// Adds the text up to `end`, joined with the piece before it when both are of one kind.
+priv fn add(mut out: Vec<Piece>, end: u64, kind: Kind) {
+    let n = out.len()
+    let start = if n > 0 { out[n - 1].end } else { 0 }
+    if end <= start { return }
+    if n > 0 && out[n - 1].kind == kind {
+        out[n - 1].end = end
+    } else {
+        out.push(Piece { end, kind })
+    }
+}
+
+priv fn is_word(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || is_digit(c) || c == '_' || c >= 128
+}
+
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+priv fn is_space(c: u8) -> bool { c == ' ' || (c >= 9 && c <= 13) }
+
+/// The byte at `at`, or 0 past the end.
+priv fn byte_at(s: str, at: u64) -> u8 { if at < s.len() { s.byte(at) } else { 0 } }
+
+/// The first byte at or after `start` that `skip` does not hold for. Inlined because it is hot;
+/// `std.text.skip_bytes` calls its closure for each byte.
+@inline(always)
+priv fn skip_while(s: str, start: u64, skip: u8 -> bool) -> u64 {
+    let end = start
+    while end < s.len() && skip(s.byte(end)) { end += 1 }
+    end
+}
+
+priv fn word_end(s: str, start: u64) -> u64 { skip_while(s, start, is_word) }
+
+/// The end of a name that can hold dashes, as in CSS and HTML.
+priv fn dashed_end(s: str, start: u64) -> u64 {
+    skip_while(s, start) { c => is_word(c) || c == '-' }
+}
+
+/// The end of a name such as `pytest.mark.skip`.
+priv fn dotted_end(s: str, start: u64) -> u64 {
+    skip_while(s, start) { c => is_word(c) || c == '.' }
+}
+
+priv fn skip_space(s: str, start: u64) -> u64 { skip_while(s, start, is_space) }
+
+/// The end of the character at `at`, so that no piece splits one.
+priv fn char_end(s: str, at: u64) -> u64 { skip_while(s, at + 1) { c => c & 0xC0 == 0x80 } }
+
+/// The end of the string whose quote is at `at`: past its closing quote, or the end of the line.
+priv fn quoted_end(s: str, at: u64) -> u64 {
+    let quote = s.byte(at)
+    let i = at + 1
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == quote { return i + 1 }
+        i = if c == '\\' { char_end(s, std.num.min(i + 1, s.len() - 1)) } else { i + 1 }
+    }
+    s.len()
+}
+
+/// Where `needle` starts at or after `from`.
+priv fn index_from(s: str, needle: str, from: u64) -> Option<u64> { (try s.find_from(needle, from)).ok() }
+
+/// Where the first `mark` at or after `from` ends.
+priv fn end_of_mark(s: str, mark: str, from: u64) -> Option<u64> {
+    index_from(s, mark, from).map { move at => at + mark.len() }
+}
+
+/// The only piece of a line that is all of one kind.
+priv fn whole(line: str, kind: Kind) -> Vec<Piece> {
+    if line.is_empty() { [] } else { [Piece { end: line.len(), kind }] }
+}
+
+/// Splits a line with `next`, which gives the end and the kind of the piece at a byte. Before that
+/// piece, `next` can add others itself.
+@inline(always)
+priv fn split_line(line: str, next: (u64, mut Vec<Piece>) -> (u64, Kind)) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    let at: u64 = 0
+    while at < line.len() {
+        let (end, kind) = next(at, mut out)
+        add(mut out, end, kind)
+        at = end
+    }
+    out
+}

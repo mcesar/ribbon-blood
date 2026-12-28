@@ -1,0 +1,38 @@
+namespace ribbon.ui.tests
+
+fn row_text(b: ribbon.ui.Buffer, y: u64) -> str {
+    let out = ""
+    for x in 0..b.width { if b.cells[y * b.width + x].width > 0 { out.push(b.cells[y * b.width + x].symbol) } }
+    out
+}
+
+test "text is cut at whole symbols, and wide symbols take two cells" {
+    let b = ribbon.ui.Buffer.new(8, 2)
+    assert b.put(0, 0, "a漢b", 3, ribbon.ui.Style {}) == 3
+    assert row_text(b, 0) == "a漢     "
+    assert b.cells[2].width == 0
+    // The wide symbol does not fit in the last column.
+    assert b.put(0, 1, "ação漢", 5, ribbon.ui.Style {}) == 4
+    assert row_text(b, 1) == "ação    "
+    assert b.put(6, 1, "x\ty\u{1b}z", 9, ribbon.ui.Style {}) == 8
+    assert row_text(b, 1) == "ação  xy"
+}
+
+test "a style patches a cell and keeps what it does not name" {
+    let b = ribbon.ui.Buffer.new(2, 1)
+    let base = ribbon.ui.Style {}.with_bg(ribbon.ui.BLUE).with(ribbon.ui.BOLD)
+    b.clear(b.area(), base)
+    b.put(0, 0, "x", 1, ribbon.ui.Style {}.with_fg(ribbon.ui.RED).with(ribbon.ui.ITALIC))
+    assert b.cells[0].bg == ribbon.ui.BLUE && b.cells[0].fg == ribbon.ui.RED
+    assert b.cells[0].attributes == ribbon.ui.BOLD | ribbon.ui.ITALIC
+}
+
+test "the terminal's grid gets the same text and colors" {
+    let b = ribbon.ui.Buffer.new(6, 1)
+    b.put(1, 0, "漢é", 5, ribbon.ui.Style {}.with_fg(terminal.rgb(1, 2, 3)))
+    let grid = terminal.new_grid(6, 1)
+    b.show_on(mut grid)
+    assert terminal.cell_text(grid, 1, 0) == "漢"
+    assert terminal.cell_text(grid, 3, 0) == "é"
+    assert terminal.cell_style(grid, 3, 0).fg == terminal.rgb(1, 2, 3)
+}

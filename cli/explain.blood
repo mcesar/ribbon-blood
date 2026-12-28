@@ -1,0 +1,94 @@
+/// `ribbon explain ID`: a headless Claude writes the file of an explain request.
+namespace ribbon.cli
+
+/// What `claude -p` answers.
+@derive(std.Json)
+struct ClaudeAnswer { result: str = "", is_error: bool = false }
+
+/// The words for how a program ended, when it did not succeed.
+pub fn exit_problem(status: std.sys.Exit) -> str {
+    match status {
+        .Code(code) => "exit status $code",
+        .Signal(number) => "signal $number",
+        .Unknown => "$status",
+    }
+}
+
+/// The command that starts the headless Claude. It can read, write, and compile Typst.
+pub fn claude_command(top: str, prompt: str, model: str, effort: str) -> std.sys.Command {
+    let cmd = std.sys.command("claude")
+    cmd.args = [
+        "-p", prompt.clone(), "--model", model.clone(), "--effort", effort.clone(), "--no-session-persistence", "--output-format", "json",
+        "--allowedTools", "Read", "Write", "Bash(typst compile:*)",
+    ]
+    std.sys.in_dir(mut cmd, top)
+    cmd
+}
+
+/// What the headless Claude is asked.
+pub fn explain_prompt(note: ribbon.notes.Note, top: str) -> str {
+    let artifact = std.path.join(top, note.artifact)
+    "Explain request on ${note.path}:${ribbon.notes.lines(note)}: ${note.summary}\nWrite $artifact: ${ribbon.notes.explain_format(top, note.artifact)}.\nRead only the code you need. When the PNG is written, answer with one sentence that says what the lines do, and nothing else."
+}
+
+/// The answer in one sentence, or what went wrong. `written` tells whether the file is new.
+pub fn explain_answer(output: str, artifact: str, written: bool) -> str fails { Error } {
+    let answer = std.json.decode<ClaudeAnswer>(output) ?? ClaudeAnswer { is_error: true }
+    if answer.is_error { fail Error { message: "claude -p gave no answer:\n$output" } }
+    if !written { fail Error { message: "claude -p did not write $artifact:\n${answer.result}" } }
+    ribbon.text.trim(answer.result).to_owned()
+}
+
+/// Runs the headless Claude for a request, and gives its answer. The default model and effort are
+/// Sonnet at low effort: in a comparison of five requests they took about 11 seconds and were as
+/// correct as the Claude session that wrote the code.
+priv fn ask_claude(note: ribbon.notes.Note, top: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Error } {
+    let model = std.sys.Env.var_non_empty("RIBBON_EXPLAIN_MODEL") ?? "sonnet"
+    let effort = std.sys.Env.var_non_empty("RIBBON_EXPLAIN_EFFORT") ?? "low"
+    let artifact = std.path.join(top, note.artifact)
+    let started = std.sys.Clock.wall()
+    let run = std.sys.Process.run_status(claude_command(top, explain_prompt(note, top), model, effort)) catch {
+        e => fail Error { message: "claude -p failed: $e\n" }
+    }
+    if !(run.status is .Code(0)) {
+        fail Error { message: "claude -p failed: ${exit_problem(run.status)}\n${run.stderr}" }
+    }
+    let info = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(artifact))
+    let written = info is .Ok(file) && file.modified.ns >= started.ns
+    explain_answer(run.stdout, artifact, written)?
+}
+
+/// `ribbon explain ID`. ribbon starts it on `E` for pseudo code, so the answer needs no Claude
+/// session: the one-sentence reply goes into the note. If it fails, the request stays open, and the
+/// viewer sends it to Claude's pane in Rex. The error is in .ribbon/taken/ID.log.
+priv fn explain(arguments: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Error } {
+    if arguments.len() != 1 { fail Error { message: "usage: ribbon explain ID" } }
+    let id = arguments[0]
+    let top = top_or_dot()
+    let file = ribbon.notes.notes_file(top)
+    let notes = ribbon.notes.load(file, true) catch {
+        ribbon.notes.Error { message } => fail Error { message }
+    }
+    let .Some(note) = notes.find { n => n.id == id && n.is_explain() && !n.artifact.is_empty() } else {
+        fail Error { message: "no explain request $id in $file" }
+    }
+    if !note.is_open() { return 0 }
+    ribbon.notes.mark_taken(file, id, std.sys.Process.pid().to_u64()) catch {
+        std.sys.IoError { path, kind } => fail Error { message: ribbon.source.file_problem(path, kind) }
+    }
+    defer ribbon.notes.untake(file, id)
+    let log = std.path.join(ribbon.notes.taken_dir(file), "$id.log")
+    ribbon.notes.write_template(top, note.artifact)
+    let answer = ask_claude(note, top) catch {
+        e => {
+            let _ = try std.sys.write_text(log, e.message)
+            fail e
+        }
+    }
+    let _ = try std.sys.Fs.remove(log)
+    ribbon.notes.answer(file, id, answer) catch {
+        ribbon.notes.Error { message } => fail Error { message }
+        std.sys.IoError { path, kind } => fail Error { message: ribbon.source.file_problem(path, kind) }
+    }
+    0
+}

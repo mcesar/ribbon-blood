@@ -1,0 +1,664 @@
+/// Notes, questions, the tour, labels, the note list and typing a note.
+namespace ribbon.ui
+
+/// Where the note editor sits: up to 90 columns wide, tall enough for its text, just below the line
+/// the note is on, or above it when there is no room below.
+pub fn note_editor_area(area: Rect, text_rows: u64, line_y: Option<u64>) -> Rect {
+    let width = std.num.clamp(area.width.saturating_sub(4), std.num.min(20, area.width), 90)
+    let rows = std.num.clamp(text_rows, 3, 16) + 2
+    let room = area.height.saturating_sub(2)
+    let height = std.num.max(std.num.min(rows, room), std.num.min(3, area.height))
+    // The last row is the status line.
+    let bottom = area.y + area.height.saturating_sub(1)
+    let y = match line_y {
+        .Some(line) if line + 1 + height <= bottom => line + 1,
+        .Some(line) if line >= area.y + height => line - height,
+        _ => area.y + area.height.saturating_sub(height) / 3,
+    }
+    Rect { x: area.x + (area.width - width) / 2, y, width, height }
+}
+
+/// The text columns in the note editor: its width without the border and a space on each side.
+pub fn note_editor_columns(area: Rect) -> u64 {
+    note_editor_area(area, 0, .None).width.saturating_sub(4)
+}
+
+/// The name of the person in git's settings, or "".
+pub fn user_name() -> str needs { std.sys.Process } {
+    let .Ok(out) = try std.sys.Process.run_status(ribbon.git.command("", ["config", "user.name"])) else { return "" }
+    ribbon.text.trim(out.stdout).to_owned()
+}
+
+/// The times and sizes of the notes files.
+priv fn App.notes_stamp_now(a: App) -> str needs { std.sys.Fs } {
+    let agent = if a.agent_file is .Some(path) { ribbon.git.stamp(path) } else { "" }
+    "${ribbon.git.stamp(a.notes_file)}|$agent|${ribbon.git.stamp(a.tour_file)}"
+}
+
+/// Reads both notes files. A file that can't be read keeps the notes on screen and says why.
+pub fn App.load_notes(mut a: App) needs { std.sys.Fs, std.sys.Env } {
+    a.notes_stamp = a.notes_stamp_now()
+    let loaded = try { ribbon.notes.load(a.notes_file, true)? } catch {
+        e => {
+            a.fail(e.message.clone())
+            return
+        }
+    }
+    if a.agent_file.clone() is .Some(path) {
+        try { loaded.append_move(ribbon.notes.load(path, false)?) } catch {
+            e => a.fail(e.message.clone()),
+        }
+    }
+    a.notes = move loaded
+    a.label_start = a.notes.len()
+    a.open_answered()
+    a.load_tour()
+    a.add_labels()
+    if a.picked_note is .Some(n) && n >= a.label_start { a.picked_note = .None }
+}
+
+/// Reads the tour file. A new tour starts before its first stop.
+priv fn App.load_tour(mut a: App) needs { std.sys.Fs } {
+    let found = try { ribbon.tour.load(a.tour_file)? } catch {
+        e => {
+            a.fail(e.message.clone())
+            return
+        }
+    }
+    // The same stops with new line ranges (the code above them moved): keep the place.
+    if !(a.tour is .Some(old) && found is .Some(new) && same_stops(old, new)) {
+        if found is .Some(new) && (a.tour is .Some(_) || !new.stops.is_empty()) {
+            a.say("a tour with ${new.stops.len()} stops: t starts it")
+        }
+        a.tour_stop = .None
+    }
+    a.tour = move found
+}
+
+/// Whether two tours have the same title and stops, but for their line ranges.
+priv fn same_stops(x: ribbon.tour.Tour, y: ribbon.tour.Tour) -> bool {
+    if x.title != y.title || x.stops.len() != y.stops.len() { return false }
+    for i in 0..x.stops.len() {
+        let a = x.stops[i]
+        let b = y.stops[i]
+        if a.path != b.path || a.old_side != b.old_side || a.text != b.text { return false }
+    }
+    true
+}
+
+/// The tour's stop on screen, with its index and the number of stops.
+priv fn App.current_stop(a: App) -> Option<(ribbon.tour.Stop, u64, u64)> {
+    let tour = a.tour?
+    let index = a.tour_stop?
+    .Some((tour.stops.get_cloned(index)?, index, tour.stops.len()))
+}
+
+/// One step in a list of `count` items: forward to `next`, or back to the item before `before`.
+/// `.None` past either end.
+priv fn note_step(forward: bool, before: u64, next: u64, count: u64) -> Option<u64> {
+    if forward {
+        if next < count { .Some(next) } else { .None }
+    } else if before > 0 {
+        .Some(before - 1)
+    } else {
+        .None
+    }
+}
+
+/// `t` and `T`: the next or previous stop of the tour, its lines and its text framed in yellow.
+pub fn App.step_tour(mut a: App, forward: bool) {
+    let .Some(tour) = a.tour.clone() else {
+        a.say("no tour: ask Claude for one (it writes .ribbon/tour.json)")
+        return
+    }
+    let count = tour.stops.len()
+    // With no stop yet, forward goes to the first stop and back to the last.
+    let after = a.tour_stop.map({ move s => s + 1 }) ?? 0
+    let next = note_step(forward, a.tour_stop ?? count, after, count)
+    let .Some(index) = next else {
+        a.say(if forward { "the tour is over (T goes back)" } else { "this is the first stop" })
+        return
+    }
+    let stop = tour.stops[index].clone()
+    a.tour_stop = .Some(index)
+    a.add_labels()
+    a.rebuild_rows()
+    try {
+        let (file, last) = a.stop_lines(stop, index)?
+        a.show_lines(file, stop.old_side, stop.first, last)?
+        let title = if tour.title is .Some(t) { "$t: " } else { "" }
+        a.say("${title}stop ${index + 1}/$count  (t next, T back)")
+    } catch {
+        e => a.fail("stop ${index + 1}/$count: ${e.message}"),
+    }
+}
+
+/// The file of a stop and its last line, inside the file.
+priv fn App.stop_lines(a: App, stop: ribbon.tour.Stop, index: u64) -> (u64, u64) fails { Refused } {
+    let file = a.file_named(stop.path, stop.old_side)?
+    let last = std.num.min(stop.last, a.files[file].diff.lines(stop.old_side).len())
+    if stop.first > last {
+        fail Refused { message: "stop ${index + 1} is past the end of ${stop.path}" }
+    }
+    (file, last)
+}
+
+/// Puts the labels after the real notes: the text of the tour's stop, one under the first place of
+/// each repeated edit, and one on recent code that a change removes.
+pub fn App.add_labels(mut a: App) {
+    a.notes.truncate(a.label_start)
+    a.label_start = a.notes.len()
+    let labels: Vec<ribbon.notes.Note> = []
+    if a.current_stop() is .Some((stop, index, count)) {
+        // The line above the stop's lines goes under the line before them.
+        if stop.first > 1 {
+            labels.push(ribbon.notes.Note {
+                path: stop.path.clone(),
+                old_side: stop.old_side,
+                first: stop.first - 1,
+                last: stop.first - 1,
+                summary: "",
+                kind: ribbon.notes.KIND_TOUR_TOP,
+            })
+        }
+        labels.push(ribbon.notes.Note {
+            path: stop.path.clone(),
+            old_side: stop.old_side,
+            first: stop.first,
+            last: stop.last,
+            summary: if stop.text.is_empty() { "(no text)" } else { stop.text.clone() },
+            author: "tour ${index + 1}/$count",
+            kind: ribbon.notes.KIND_TOUR,
+        })
+    }
+    for group in a.repeats {
+        let .Some(p) = group.places.get_view(0) else { continue }
+        let others = group.places.len() - 1
+        let d = a.files[p.file].diff
+        labels.push(label_note(d, d.model.blocks[p.block],
+            "same edit in ${group.places.len()} places",
+            "${group.what}. The $others other ${plural(others, "place")} show dimmer; n skips them, r lists them."))
+    }
+    // Removed code that someone else wrote recently. Removing your own recent code is normal work;
+    // removing another person's recent fix is worth a look.
+    for f in 0..a.files.len() {
+        for b in 0..a.files[f].block_recent.len() { a.files[f].block_recent[b] = false }
+        if a.recent_days == 0 { continue }
+        for b in 0..a.files[f].diff.model.blocks.len() {
+            let block = a.files[f].diff.model.blocks[b]
+            let .Some(c) = newest_removed(a.files[f], block, a.me) else { continue }
+            if a.now - c.time >= a.recent_days.to_i64() * 86_400 { continue }
+            a.files[f].block_recent[b] = true
+            labels.push(label_note(a.files[f].diff, block, "recent code removed",
+                "Removes code added ${ribbon.history.age(c.time, a.now)} by ${c.author} in ${c.short_id()}: ${c.summary}. B shows who wrote these lines."))
+        }
+    }
+    a.notes.append_move(move labels)
+}
+
+/// The newest commit by someone else among the lines a change removes, without moved lines.
+priv fn newest_removed(state: FileState, block: ribbon.model.Block, me: str) -> Option<ribbon.history.Commit> {
+    let blame = state.old_blame?
+    let newest: Option<ribbon.history.Commit> = .None
+    for line in block.a0..block.a1 {
+        if state.old.moved[line] is .Some(_) { continue }
+        let .Some(id) = blame.lines.get_view(line) else { continue }
+        let .Some(c) = blame.commits.get_view(id) else { continue }
+        if !c.is_committed() || c.author == me { continue }
+        // Of equal times, the last commit wins.
+        if newest is .Some(n) && c.time < n.time { continue }
+        newest = .Some(c.to_owned())
+    }
+    newest
+}
+
+/// A label under a change's new lines when it has some, so both sides stay level, else under its old
+/// lines.
+priv fn label_note(
+    d: FileDiff,
+    b: ribbon.model.Block,
+    move author: str,
+    move summary: str,
+) -> ribbon.notes.Note {
+    let old_side = b.b1 <= b.b0
+    let line = if old_side { b.a1 } else { b.b1 }
+    let path = d.name(old_side).to_owned()
+    ribbon.notes.Note { path, old_side, first: line, last: line, summary, author }
+}
+
+/// Reads the notes again when a notes file changed. Returns true when it did.
+pub fn App.refresh_notes(mut a: App) -> bool needs { std.sys.Fs, std.sys.Env } {
+    if a.notes_stamp_now() == a.notes_stamp { return false }
+    a.load_notes()
+    a.rebuild_rows()
+    true
+}
+
+/// Scrolls to a note, with its line above it. A note on the hidden side shows both sides.
+pub fn App.go_to_note(mut a: App, note: u64) {
+    let .Some(at) = a.note_row(note) else {
+        a.say("${a.notes[note].path} is not in this diff")
+        return
+    }
+    let hidden = if at.old_side { a.panes is .New } else { a.panes is .Old }
+    if hidden { a.panes = .Both }
+    a.picked_note = .Some(note)
+    let position = a.stream.scroll.position_of_row(at.row, at.old_side)
+    a.position = position.saturating_sub(a.scroll_off + 1)
+}
+
+/// A note's scroll position, when its file is in the diff.
+priv fn App.note_position(a: App, note: u64) -> Option<u64> {
+    a.note_row(note).map { move at => a.stream.scroll.position_of_row(at.row, at.old_side) }
+}
+
+/// A note's scroll position and index, in the order of the stream.
+@derive(Copy, Eq, Ord)
+priv struct NotePlace {
+    position: u64
+    note: u64
+}
+
+/// The places of the shown notes from the notes files; with `undecided`, only of the findings that
+/// wait for a decision.
+priv fn App.note_places(a: App, undecided: bool) -> Vec<NotePlace> {
+    let order: Vec<NotePlace> = []
+    for note in 0..a.label_start {
+        if undecided && !a.notes[note].is_undecided() { continue }
+        if a.note_position(note) is .Some(position) { order.push(NotePlace { position, note }) }
+    }
+    order.sort()
+    order
+}
+
+/// `}` and `{`: the next or previous note in the stream.
+pub fn App.step_note(mut a: App, forward: bool) {
+    let order = a.note_places(false)
+    if order.is_empty() {
+        a.say("no notes (a adds one)")
+        return
+    }
+    let here = a.picked_on_screen().and_then { move n => order.find_index { p => p.note == n } }
+    // With no picked note on screen, the notes around the scroll position.
+    let below = order.view_of().partition_point { p => p.position <= a.position }
+    let after = here.map({ move i => i + 1 }) ?? below
+    let target = note_step(forward, here ?? below, after, order.len())
+    if target is .Some(i) {
+        a.go_to_note(order[i].note)
+    } else {
+        a.say(if forward { "no more notes below" } else { "no more notes above" })
+    }
+}
+
+/// A change of the notes file.
+priv enum NotesEdit {
+    Add(ribbon.notes.Note)
+    Status { id: str, status: str }
+    Remove(str)
+    FollowUp { id: str, text: str }
+}
+
+priv fn edit_notes(path: str, edit: NotesEdit) needs { std.sys.Fs } fails { Refused } {
+    try {
+        match edit {
+            .Add(note) => ribbon.notes.add(path, note)?,
+            .Status { id, status } => ribbon.notes.set_status(path, id, status)?,
+            .Remove(id) => ribbon.notes.remove(path, id)?,
+            .FollowUp { id, text } => ribbon.notes.follow_up(path, id, text)?,
+        }
+    } catch {
+        ribbon.notes.Error { message } => { fail Refused { message: message.clone() } }
+        std.sys.IoError { path: at, kind } => { fail Refused { message: "$at: $kind" } }
+    }
+}
+
+/// Changes the notes file. False when it failed, and the status line says why.
+priv fn App.edit_notes(mut a: App, edit: NotesEdit) -> bool needs { std.sys.Fs } {
+    try {
+        edit_notes(a.notes_file, edit)?
+        true
+    } catch {
+        e => {
+            a.fail(e.message.clone())
+            false
+        }
+    }
+}
+
+/// Shows the notes after a change of the notes file.
+priv fn App.show_notes(mut a: App) needs { std.sys.Fs, std.sys.Env } {
+    a.load_notes()
+    a.rebuild_rows()
+}
+
+/// Deletes a note: the one `x` picked in the list, or the one picked last while it is on screen.
+pub fn App.delete_note(mut a: App, note: u64) needs { std.sys.Fs, std.sys.Env } {
+    if note >= a.notes.len() { return }
+    if !a.notes[note].editable || a.notes[note].id.is_empty() {
+        a.fail("notes from --agent-context can't be deleted")
+        return
+    }
+    if !a.edit_notes(.Remove(a.notes[note].id.clone())) { return }
+    a.say("note deleted")
+    a.picked_note = .None
+    a.show_notes()
+}
+
+/// `F` and `D`: marks a finding to fix ("open") or dismisses it, then goes to the next one.
+pub fn App.decide(mut a: App, note: u64, status: str, advance: bool) needs { std.sys.Fs, std.sys.Env } {
+    if note >= a.notes.len() { return }
+    let id = a.notes[note].id.clone()
+    if !a.notes[note].is_finding() || !a.notes[note].editable || id.is_empty() {
+        a.say("F and D act on findings from a code review")
+        return
+    }
+    if !a.edit_notes(.Status { id: id.clone(), status: status.clone() }) { return }
+    a.show_notes()
+    a.pick_note_id(id)
+    let left = a.notes.count { n => n.is_undecided() }
+    if advance && left > 0 { a.next_finding() }
+    let done = if status == "open" { "to fix" } else { "dismissed" }
+    if left == 0 {
+        a.say("finding $done; all decided: ask Claude to fix the open ones")
+    } else {
+        a.say("finding $done; $left left  (F fix  D dismiss)")
+    }
+}
+
+/// Goes to the next finding that waits for a decision, after the picked note; at the end, the first
+/// one.
+pub fn App.next_finding(mut a: App) {
+    let order = a.note_places(true)
+    if order.is_empty() {
+        let undecided = a.notes.any { n => n.is_undecided() }
+        a.say(if undecided { "the findings are on files not in this diff (A lists them)" } else { "no findings to decide" })
+        return
+    }
+    let here = a.picked_note.and_then({ move picked => a.note_position(picked) }) ?? a.position
+    let next = order.find_index { p =>
+        p.position > here || (p.position == here && a.picked_note != .Some(p.note))
+    }
+    a.go_to_note(order[next ?? 0].note)
+    a.say("finding:  F fix (Claude does it)  D dismiss")
+}
+
+/// `a`: starts a note where `draft_target` says.
+pub fn App.start_note(mut a: App) { a.start_draft(false) }
+
+/// The index of the note picked with `}` and `{`, while it is on screen.
+pub fn App.picked_on_screen(a: App) -> Option<u64> {
+    a.picked_note.filter { n => n < a.label_start && a.note_on_screen(n) }
+}
+
+/// `a` writes a note; `?` asks a question.
+pub fn App.start_draft(mut a: App, question: bool) {
+    // `?` with nothing selected, on an answered question or explain request picked with } / {: a
+    // follow-up in its thread.
+    if question && a.selection is .None && a.picked_on_screen() is .Some(picked) {
+        let n = a.notes[picked].clone()
+        if n.is_ask() && n.editable && !n.id.is_empty() && (!n.reply.is_empty() || !n.thread.is_empty()) {
+            a.note_draft = .Some(Draft {
+                path: n.path.clone(),
+                old_side: n.old_side,
+                first: n.first,
+                last: n.last,
+                text: ribbon.textarea.TextArea.new(),
+                question: true,
+                follow_up: .Some(n.id.clone()),
+            })
+            return
+        }
+    }
+    let .Some(draft) = a.draft_target() else {
+        a.say("select lines, or scroll to a change, to add a note")
+        return
+    }
+    a.note_draft = .Some(Draft { question, ..draft })
+}
+
+/// Lines of one version of a file: zero-based, inclusive.
+@derive(Copy)
+priv struct LineSpan {
+    file: u64
+    old_side: bool
+    first: u64
+    last: u64
+}
+
+/// The selected lines of code. They end up on the last line's file and version (the unified column
+/// mixes both).
+priv fn App.selected_span(a: App) -> Option<LineSpan> {
+    let s = a.selection?
+    let (start, end) = s.bounds()
+    let lines: Vec<LineRef> = []
+    for row in start.row..std.num.min(end.row + 1, a.stream.side(s.old_side).len()) {
+        if a.line_of(s.old_side, row) is .Some(l) { lines.push(l) }
+    }
+    let last = lines.get_cloned(lines.len().saturating_sub(1))?
+    // The first line of the same file and version; at the latest the last line itself.
+    let first = lines[lines.find_index({ l => l.is_old == last.is_old && l.file == last.file })?]
+    .Some(LineSpan { file: last.file, old_side: last.is_old, first: first.line, last: last.line })
+}
+
+/// The lines of the note picked with `}` and `{`, when it is on screen and its file is in the diff.
+priv fn App.picked_note_span(a: App) -> Option<LineSpan> {
+    let n = a.notes[a.picked_on_screen()?]
+    let file = (try a.file_named(n.path, n.old_side)).ok()?
+    let (first, last) = (n.first.saturating_sub(1), n.last.saturating_sub(1))
+    .Some(LineSpan { file, old_side: n.old_side, first, last })
+}
+
+/// The lines of the tour stop on screen, so `a`, `?` and `E` act on it with nothing selected.
+priv fn App.tour_span(a: App) -> Option<LineSpan> {
+    let (stop, _, _) = a.current_stop()?
+    let file = (try a.file_named(stop.path, stop.old_side)).ok()?
+    let old_side = stop.old_side && !a.browse
+    let end = std.num.min(stop.last, a.files[file].diff.lines(old_side).len())
+    if stop.first == 0 || stop.first > end { return .None }
+    let from = a.line_row(file, old_side, stop.first - 1)?
+    let to = a.line_row(file, old_side, end - 1)?
+    // Any of its lines on screen: a long stop is taller than the screen.
+    let top = a.side_top(from.old_side)
+    if to.row < top || from.row >= top + a.body_rows { return .None }
+    .Some(LineSpan { file, old_side, first: stop.first - 1, last: end - 1 })
+}
+
+/// Whether a line (zero-based) is one of the lines of the tour stop on screen.
+pub fn App.in_tour_stop(a: App, path: str, old_side: bool, line: u64) -> bool {
+    let .Some((stop, _, _)) = a.current_stop() else { return false }
+    stop.path == path && (stop.old_side && !a.browse) == old_side && stop.first <= line + 1 && line + 1 <= stop.last
+}
+
+/// The line `e` would open.
+priv fn App.focus_span(a: App) -> Option<LineSpan> {
+    let (file, line) = a.focus()?
+    .Some(LineSpan { file, old_side: false, first: line, last: line })
+}
+
+/// Where a note goes: the selected lines; else the lines of the note picked with } / { (saving a note
+/// or question picks it), while it is on screen; else the tour stop's; else the line `e` would open.
+pub fn App.draft_target(a: App) -> Option<Draft> {
+    let s = if a.selection is .Some(_) {
+        a.selected_span()?
+    } else {
+        a.picked_note_span() ?? (a.tour_span() ?? a.focus_span()?)
+    }
+    let lines = a.files[s.file].diff.lines(s.old_side)
+    if s.last >= lines.len() { return .None }
+    // The screen row of the last line, so the editor does not cover it.
+    let line_y: Option<u64> = .None
+    if a.line_row(s.file, s.old_side, s.last) is .Some(at) {
+        let top = a.side_top(at.old_side)
+        let area = if at.old_side { a.left_area } else { a.right_area }
+        if at.row >= top && at.row < top + a.body_rows { line_y = .Some(area.y + at.row - top) }
+    }
+    .Some(Draft {
+        path: a.files[s.file].diff.name(s.old_side).to_owned(),
+        old_side: s.old_side,
+        first: s.first + 1,
+        last: s.last + 1,
+        anchor: lines[s.last].clone(),
+        text: ribbon.textarea.TextArea.new(),
+        line_y,
+    })
+}
+
+/// A key while a note is typed. Enter saves; Shift-Enter (or Alt-Enter, or Ctrl-J, for terminals that
+/// don't tell Shift-Enter apart) starts a new line; Ctrl-P saves and posts it at once in
+/// `ribbon pr`; Esc cancels.
+pub fn App.apply_draft_key(mut a: App, key: Key) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let .Some(draft) = a.note_draft else { return }
+    let enter = key.code == terminal.KEY_ENTER
+    if key.code == terminal.KEY_ESCAPE || key.is_ctrl('c') {
+        a.note_draft = .None
+        return
+    }
+    let new_line = (enter && (key.shift() || key.alt())) || key.is_ctrl('j')
+    if !new_line && (enter || key.code == 'p') {
+        if draft.text.is_blank() { return }
+        // Ctrl-P (or Ctrl-Enter, where the terminal sends it) posts at once.
+        let post_now = key.ctrl() && a.pull_request is .Some(_)
+        if post_now || enter {
+            a.save_draft(post_now)
+            return
+        }
+    }
+    let text = draft.text.clone()
+    if new_line { text.insert(std.text.Char('\n')) } else { edit_text(mut text, key, a.editor_columns) }
+    a.note_draft = .Some(Draft { text: move text, ..draft.clone() })
+}
+
+/// The keys that move in the text, delete, or type.
+priv fn edit_text(mut text: ribbon.textarea.TextArea, key: Key, columns: u64) {
+    let jump = key.ctrl() || key.alt()
+    match key.code {
+        code if code == terminal.KEY_BACKSPACE => if jump { text.delete_word() } else { text.backspace() },
+        code if code == terminal.KEY_DELETE => text.delete(),
+        code if code == terminal.KEY_LEFT => if jump { text.word_left() } else { text.left() },
+        code if code == terminal.KEY_RIGHT => if jump { text.word_right() } else { text.right() },
+        code if code == terminal.KEY_UP => text.vertical(columns, false),
+        code if code == terminal.KEY_DOWN => text.vertical(columns, true),
+        code if code == terminal.KEY_HOME => text.home(columns),
+        code if code == terminal.KEY_END => text.end(columns),
+        'w' if key.ctrl() => text.delete_word(),
+        'a' if key.ctrl() => text.home(columns),
+        'e' if key.ctrl() => text.end(columns),
+        // Terminals send Alt-Left and Alt-Right as Alt-B and Alt-F (Esc b, Esc f).
+        'b' if key.alt() => text.word_left(),
+        'f' if key.alt() => text.word_right(),
+        'd' if key.alt() => text.delete_word_forward(),
+        _ => {
+            if key.is_tab() {
+                text.insert_str("\t")
+            } else if key.text() is .Some(typed) {
+                text.insert_str(typed)
+            }
+        }
+    }
+}
+
+/// Saves the note being typed, and with `post_now` posts it to the pull request too.
+priv fn App.save_draft(mut a: App, post_now: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let .Some(draft) = std.mem.take(mut a.note_draft) else { return }
+    if draft.follow_up is .Some(id) {
+        a.save_follow_up(draft, id)
+        return
+    }
+    let note = ribbon.notes.Note {
+        id: a.new_note_id(),
+        path: draft.path.clone(),
+        old_side: draft.old_side,
+        first: draft.first,
+        last: draft.last,
+        anchor: .Some(draft.anchor.clone()),
+        summary: ribbon.text.trim(draft.text.text()).to_owned(),
+        author: "you",
+        status: "open",
+        kind: if draft.question { "question" } else { "" },
+        editable: true,
+    }
+    let to_pane = draft.question && a.via_pane()
+    if to_pane { a.take_for_pane(note.id) }
+    try { a.add_note(note)? } catch {
+        e => {
+            if to_pane { ribbon.notes.untake(a.notes_file, note.id) }
+            // Keep the text, so nothing typed is lost.
+            a.note_draft = .Some(draft.clone())
+            a.fail(e.message.clone())
+            return
+        }
+    }
+    let no_pane = "question saved: no Claude pane in this Rex session, so ask Claude to answer it"
+    if draft.question {
+        a.hand_off_or_say(to_pane, note.id, no_pane)
+    } else {
+        a.say("note saved in ${a.notes_file}")
+    }
+    if post_now && a.picked_note is .Some(n) { a.post_now(n) }
+}
+
+/// The time in milliseconds, which is unique enough for one person's notes.
+pub fn App.new_note_id(a: App) -> str { "n${a.now_ms}" }
+
+/// Adds the draft to its note's thread.
+priv fn App.save_follow_up(mut a: App, draft: Draft, id: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let text = ribbon.text.trim(draft.text.text()).to_owned()
+    if text.is_empty() { return }
+    let to_pane = a.via_pane()
+    if to_pane { a.take_for_pane(id) }
+    if !a.edit_notes(.FollowUp { id: id.clone(), text }) {
+        if to_pane { ribbon.notes.untake(a.notes_file, id) }
+        a.note_draft = .Some(draft.clone())
+        return
+    }
+    a.selection = .None
+    a.show_notes()
+    a.pick_note_id(id)
+    // An explain request's file opens again once Claude writes it.
+    if a.picked_note is .Some(n) && a.notes[n].is_explain() { a.asked.insert(id.clone()) }
+    let no_pane = "follow-up saved: no Claude pane in this Rex session, so ask Claude to answer it"
+    a.hand_off_or_say(to_pane, id, no_pane)
+}
+
+/// Writes a note to the notes file, shows it, and picks it.
+pub fn App.add_note(mut a: App, note: ribbon.notes.Note) needs { std.sys.Fs, std.sys.Env } fails { Refused } {
+    edit_notes(a.notes_file, .Add(note.clone()))?
+    a.selection = .None
+    a.show_notes()
+    a.pick_note_id(note.id)
+}
+
+/// Picks the note with the id, or none when there is no such note.
+pub fn App.pick_note_id(mut a: App, id: str) { a.picked_note = a.notes.find_index { n => n.id == id } }
+
+/// Sets the status of the notes with these ids to "posted", and loads the notes again.
+pub fn App.mark_posted(mut a: App, ids: [str]) needs { std.sys.Fs, std.sys.Env } fails { Refused } {
+    let marked = try {
+        for id in ids { edit_notes(a.notes_file, .Status { id: id.clone(), status: "posted" })? }
+    }
+    a.show_notes()
+    marked?
+}
+
+/// A key in the note list.
+pub fn App.apply_note_list(mut a: App, key: Key) needs { std.sys.Fs, std.sys.Env } {
+    let .Some(selected) = a.note_list else { return }
+    if list_move(key, selected, a.label_start, false) is .Some(row) {
+        a.note_list = .Some(row)
+        return
+    }
+    match key.code {
+        code if code == terminal.KEY_ESCAPE || code == 'A' || code == 'q' => { a.note_list = .None }
+        code if code == terminal.KEY_ENTER => {
+            a.go_to_note(selected)
+            a.note_list = .None
+        }
+        'x' => {
+            a.delete_note(selected)
+            a.note_list = if a.label_start > 0 { .Some(std.num.min(selected, a.label_start - 1)) } else { .None }
+        }
+        'F' => a.decide(selected, "open", false),
+        'D' => a.decide(selected, "dismissed", false),
+        _ => {}
+    }
+}

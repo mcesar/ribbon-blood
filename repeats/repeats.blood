@@ -1,0 +1,112 @@
+/// Finds the same edit made in many places, such as `fetch(url)` becoming `fetch(url, ctx)` in 30
+/// calls: changes whose removed and added words are the same, wherever they are.
+namespace ribbon.repeats
+
+/// One change: a file and a block index in it.
+@derive(Copy, Eq)
+pub struct Place {
+    pub file: u64
+    pub block: u64
+}
+
+/// One edit and every change that makes it, in stream order.
+pub struct Group {
+    pub places: Vec<Place>
+    /// A short description, such as "adds `, ctx`" or "`old` → `new`".
+    pub what: str
+}
+
+/// Fewer characters than this are too little to tell one edit from a coincidence, like `1` → `2`.
+const MIN_LETTERS: u64 = 4
+
+/// The most characters of an edit's text in its description.
+const MAX_SHOWN: u64 = 40
+
+/// Joins the word ranges of a line. Ranges next to each other (or apart only by spaces) are one
+/// piece of the edit.
+priv fn words(line: str, ranges: [ribbon.edits.Range]) -> str {
+    let pieces: Vec<ribbon.edits.Range> = []
+    for r in ranges {
+        let n = pieces.len()
+        if n > 0 && ribbon.text.is_blank(line[pieces[n - 1].end..r.start]) {
+            pieces[n - 1].end = r.end
+        } else {
+            pieces.push(r)
+        }
+    }
+    std.text.join([ribbon.text.squash(line[p.start..p.end]) for p in pieces], " … ")
+}
+
+priv fn whole_lines(lines: [str]) -> str {
+    std.text.join([ribbon.text.squash(line) for line in lines if !ribbon.text.is_blank(line)], "\n")
+}
+
+/// An edit's text: for each changed line pair, the removed and the added words (whole lines,
+/// without spacing, when a line has no word changes or the line counts differ).
+priv fn signature(m: ribbon.model.Model, block: ribbon.model.Block) -> Vec<(str, str)> {
+    let count = block.a1 - block.a0
+    if count != block.b1 - block.b0 {
+        return [(whole_lines(m.old[block.a0..block.a1]), whole_lines(m.new[block.b0..block.b1]))]
+    }
+    // The same edit on several lines of one change is still that one edit.
+    let pairs: Vec<(str, str)> = []
+    for i in 0..count {
+        let (old, new) = (block.a0 + i, block.b0 + i)
+        let pair = if m.old_inline[old].is_empty() && m.new_inline[new].is_empty() {
+            (ribbon.text.squash(m.old[old]), ribbon.text.squash(m.new[new]))
+        } else {
+            (words(m.old[old], m.old_inline[old]), words(m.new[new], m.new_inline[new]))
+        }
+        if !pairs.contains(pair) { pairs.push(move pair) }
+    }
+    pairs
+}
+
+/// The first line of the text, cut when it is long.
+priv fn short(text: str) -> str {
+    let line = text.split("\n")[0]
+    let starts = [at for (at, _) in line.char_indices()]
+    if starts.len() > MAX_SHOWN { "${line[..starts[MAX_SHOWN]]}…" } else { line.clone() }
+}
+
+priv fn describe(signature: [(str, str)]) -> str {
+    let (old, new) = signature[0]
+    let first = if old.is_empty() {
+        "adds `${short(new)}`"
+    } else if new.is_empty() {
+        "removes `${short(old)}`"
+    } else {
+        "`${short(old)}` → `${short(new)}`"
+    }
+    match signature.len() {
+        1 => first,
+        2 => "$first (and one more edit)",
+        n => "$first (and ${n - 1} more edits)",
+    }
+}
+
+priv fn letters(text: str) -> u64 {
+    let count: u64 = 0
+    for c in text.chars() {
+        if !std.text.is_whitespace(c) { count += 1 }
+    }
+    count
+}
+
+/// The edits made in more than one place. `skip(file, block)` leaves out changes that are already
+/// explained, such as moved code.
+pub fn find(models: [view ribbon.model.Model], skip: (u64, u64) -> bool) -> Vec<Group> {
+    let groups: Map<Vec<(str, str)>, Vec<Place>> = Map.new()
+    for file in 0..models.len() {
+        for block in 0..models[file].blocks.len() {
+            if skip(file, block) { continue }
+            let edit = signature(models[file], models[file].blocks[block])
+            let count: u64 = 0
+            for (old, new) in edit { count += letters(old) + letters(new) }
+            if count < MIN_LETTERS { continue }
+            groups.push_entry(move edit, Place { file, block })
+        }
+    }
+    // The map keeps the order of the first place of each edit.
+    [Group { places: e.1.clone(), what: describe(e.0) } for e in groups.into_entries() if e.1.len() > 1]
+}

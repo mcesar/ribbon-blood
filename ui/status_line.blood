@@ -1,0 +1,219 @@
+/// The status line: a question, what is being typed, a message, or facts about the review.
+namespace ribbon.ui
+
+pub fn draw_status(mut buf: Buffer, a: App, area: Rect, file: u64) {
+    let panel = a.theme.panel().with_fg(a.theme.muted())
+    if a.status_message(panel) is .Some((style, text)) {
+        buf.clear(area, style)
+        buf.put(area.x, area.y, text, area.width, style)
+        return
+    }
+    buf.clear(area, panel)
+    let fitted = ribbon.status.fit(a.status_pieces(file, panel), area.width, panel)
+    let spans = [styled(s.content, s.style) for s in fitted]
+    buf.put_line(area.x, area.y, spans, area.width)
+}
+
+/// What takes the whole line, with its style: a question, what is being typed, or a message.
+priv fn App.status_message(a: App, panel: Style) -> Option<(Style, str)> {
+    let asking = a.theme.asking()
+    if a.review is .Some(review) { return .Some((asking, a.review_question(review))) }
+    if a.explain_menu { return .Some((asking, " explain with:  p pseudo code  d diagram   Esc cancel")) }
+    if a.visual && a.notice is .None {
+        let lines = a.selected_lines()
+        let tour_keys = if a.tour_stop is .Some(_) { "t/T tour  " } else { "" }
+        let change_keys = if a.browse { "" } else { "R reviewed  Y change  " }
+        return .Some((panel, " VISUAL $lines ${plural(lines, "line")}   ${tour_keys}j/k extend  o other end  J/K move  y copy  a note  ? ask  E explain  ${change_keys}e edit  Esc cancel"))
+    }
+    if a.copy_menu {
+        return .Some((asking, " copy:  p path  a absolute path  f file name  l path:line  c change   Esc cancel"))
+    }
+    if a.note_draft is .Some(_) { return .Some((panel, " typing a note")) }
+    if a.goto_text is .Some(text) {
+        return .Some((panel, " :$text█   line: 42  lines: 40-52  old side: o42  other file: main.rs:42   Enter go  Esc cancel"))
+    }
+    if a.job is .Some(job) { return .Some((panel, " ${a.spinner()} ${job.label}…   Esc stop waiting")) }
+    if a.notice is .Some(n) {
+        return .Some(if n.failed { (a.theme.failed(), " ✗ ${n.text}") } else { (panel, " ${n.text}") })
+    }
+    let .Some(found) = a.search else { return .None }
+    .Some((panel, if found.editing {
+        " /${found.query}█   ${found.matches.len()} matches   Enter done  Esc cancel"
+    } else {
+        " match ${found.current + 1}/${found.matches.len()}   /${found.query}   n/N next/previous  Esc clear search  K keys"
+    }))
+}
+
+priv fn App.review_question(a: App, review: ReviewDraft) -> str {
+    let .Some(pr) = a.pull_request else { return "" }
+    if review.verdict is .Some(v) { return " ${v.name()} · summary (optional): ${review.summary}█   Enter post  Esc cancel" }
+    let count = review.notes.len()
+    let notes = if count == 0 { "no notes" } else if count == 1 { "1 note as a comment" } else { "$count notes as comments" }
+    " review PR #${pr.number} (${pr.repo}) with $notes:   c comment  a approve  r request changes   Esc cancel"
+}
+
+priv fn text_piece(priority: u8, style: Style, move text: str) -> ribbon.status.Piece<Style> {
+    ribbon.status.left(priority, [ribbon.status.styled(text, style)])
+}
+
+/// A key, and what it does.
+priv fn key_piece(priority: u8, strong: Style, style: Style, key: str, text: str) -> ribbon.status.Piece<Style> {
+    ribbon.status.right(priority, [ribbon.status.styled(key.clone(), strong), ribbon.status.styled(" $text", style)])
+}
+
+/// Where you are, data about the review, and the keys for this spot.
+priv fn App.status_pieces(a: App, file: u64, style: Style) -> Vec<ribbon.status.Piece<Style>> {
+    let theme = a.theme
+    let strong = style.with_fg(theme.base().fg ?? .Default).with(BOLD)
+    let orange = style.with_fg(ORANGE)
+    let green = style.with_fg(theme.change_color(false))
+    let red = style.with_fg(theme.change_color(true))
+    let out: Vec<ribbon.status.Piece<Style>> = []
+
+    // Where you are.
+    let mode = if a.browse { "" } else if a.unified { "UNIFIED" } else {
+        match a.panes {
+            .Old => "OLD SIDE ONLY",
+            .New => "NEW SIDE ONLY",
+            .Both => "",
+        }
+    }
+    out.push(text_piece(9, strong, mode))
+    if file < a.files.len() {
+        let spans: Vec<ribbon.status.Span<Style>> = [ribbon.status.styled(fit_path(a.files[file].diff.new_name, 40), strong)]
+        if a.files.len() > 1 { spans.push(ribbon.status.styled(" ${file + 1}/${a.files.len()}", style)) }
+        out.push(ribbon.status.left(10, move spans))
+    }
+    let total = a.stream.blocks.len()
+    if total > 0 { out.push(text_piece(9, style, "change ${a.current_change()}/$total")) }
+    if a.focus() is .Some((f, line)) && f == file {
+        out.push(text_piece(4, style, "line ${line + 1}"))
+    }
+    if a.compared is .Some(text) { out.push(text_piece(5, style, text.clone())) }
+    let selected = a.selected_lines()
+    if selected > 0 { out.push(text_piece(8, style, "$selected ${plural(selected, "line")} selected")) }
+    if a.word is .Some(w) {
+        let text = if a.unified || w.old == w.new || w.old == 0 || w.new == 0 {
+            "${w.word}: ${uses(std.num.max(w.old, w.new))}"
+        } else {
+            "${w.word}: ${uses(w.old)} old, ${uses(w.new)} new"
+        }
+        out.push(text_piece(8, style.with_fg(rgb(CLICKED_COLOR)), text))
+    }
+
+    // What needs you. A note is open or undecided, never both.
+    let undecided: u64 = 0
+    let questions: u64 = 0
+    let open: u64 = 0
+    for n in a.notes.view_of()[..a.label_start] {
+        if n.is_undecided() {
+            undecided += 1
+        } else if n.is_open() {
+            if n.is_ask() { questions += 1 } else { open += 1 }
+        }
+    }
+    if undecided > 0 { out.push(text_piece(8, orange, "$undecided ${plural(undecided, "finding")} to decide")) }
+    if questions > 0 { out.push(text_piece(7, orange, "$questions ${plural(questions, "question")} waiting")) }
+    if open > 0 {
+        out.push(text_piece(7, style, "$open open ${plural(open, "note")}"))
+    } else if a.label_start > 0 {
+        out.push(text_piece(7, style, "${a.label_start} ${plural(a.label_start, "note")}"))
+    }
+    if a.agent_pane is .Some(_) { out.push(text_piece(6, green, "● Claude in Rex")) }
+    if a.new_build { out.push(text_piece(8, orange, "new build: Ctrl-R restarts")) }
+    if a.pull_request is .Some(pr) { out.push(text_piece(7, style, "PR #${pr.number}")) }
+    if a.checks is .Some(checks) {
+        let color = if checks.contains("✗") || checks.contains("fail") { red } else if checks.contains("✓") { green } else { style }
+        out.push(text_piece(6, color, checks.clone()))
+    }
+
+    // Progress and data.
+    if total > 0 {
+        let done = a.reviewed_count()
+        let color = if done == total { green } else { style }
+        out.push(ribbon.status.left(6, [ribbon.status.styled(ribbon.status.bar(done, total, 6), color), ribbon.status.styled(" $done/$total reviewed", style)]))
+    }
+    if a.tour is .Some(tour) && !tour.stops.is_empty() {
+        let count = tour.stops.len()
+        out.push(text_piece(5, style, if a.tour_stop is .Some(i) { "tour ${i + 1}/$count" } else { "tour of $count stops" }))
+    }
+    let coverable: u64 = 0
+    let uncovered: u64 = 0
+    let added: u64 = 0
+    let removed: u64 = 0
+    for f in a.files {
+        coverable += f.coverable
+        added += f.added
+        removed += f.removed
+        uncovered += f.new_uncovered.count { u => u }
+    }
+    if coverable > 0 {
+        let stale = if a.coverage_stale { " (coverage older than the changes)" } else { "" }
+        out.push(text_piece(4, if uncovered > 0 { orange } else { green }, "${(coverable - uncovered) * 100 / coverable}% tested$stale"))
+    }
+    if !a.browse {
+        out.push(ribbon.status.left(3, [ribbon.status.styled("+$added", green), ribbon.status.styled(" ", style), ribbon.status.styled("−$removed", red)]))
+    }
+    if a.watching { out.push(text_piece(4, style, "live, updated ${a.updated_ago()}")) }
+    if !a.moves.is_empty() { out.push(text_piece(2, style, "${a.moves.len()} ${plural(a.moves.len(), "move")}")) }
+    if !a.repeats.is_empty() { out.push(text_piece(2, style, "${a.repeats.len()} repeated ${plural(a.repeats.len(), "edit")}")) }
+    if a.hscroll > 0 { out.push(text_piece(1, style, "col ${a.hscroll + 1}")) }
+
+    // Keys for this spot, the most useful first; the key list always.
+    let keys = a.here_keys()
+    for i in 0..keys.len() {
+        let priority = 5 + std.num.min(keys.len() - i, 3)
+        out.push(key_piece(priority.to_u8(), strong, style, keys[i].0, keys[i].1))
+    }
+    out.push(key_piece(10, strong, style, "K", "keys"))
+    out
+}
+
+priv fn uses(n: u64) -> str { "$n ${plural(n, "use")}" }
+
+/// How long ago the changes were read, as the status line says it.
+pub fn App.updated_ago(a: App) -> str { ribbon.status.ago(std.num.max(a.now - a.updated, 0).to_u64()) }
+
+/// The keys that act on what is on screen now, and what they do, most useful first.
+priv fn App.here_keys(a: App) -> Vec<(str, str)> {
+    let on_tour = a.tour_stop is .Some(_)
+    let keys: Vec<(str, str)> = []
+    if on_tour { keys = [("t", "next stop"), ("T", "back"), ("a ? E", "on this stop")] }
+    let picked = a.picked_note.filter { i => i < a.notes.len() && a.note_on_screen(i) }
+    if picked is .Some(i) {
+        keys.append_move(if a.notes[i].is_undecided() {
+            [("F", "fix"), ("D", "dismiss"), ("}", "next note")]
+        } else {
+            [("}/{", "notes"), ("x", "delete")]
+        })
+    }
+    if a.selection is .Some(_) {
+        keys.append_move([("a", "note"), ("?", "ask"), ("y", "copy"), ("Esc", "clear")])
+        return keys
+    }
+    if a.current_change_at() is .Some((file, block)) {
+        let b = a.files[file].diff.model.blocks[block]
+        if a.files[file].block_moved(b) { keys.push(("m", "other end")) }
+        if a.files[file].block_repeat[block] is .Some(_) { keys.push(("r", "every place")) }
+        if a.files[file].block_uncovered(b) { keys.push(("U", "untested")) }
+        if b.a0 < b.a1 && a.old_revision is .Some(_) && (a.files[file].block_recent[block] || keys.len() < 3) { keys.push(("B", "who wrote it")) }
+        keys.push(("R", if a.files[file].block_reviewed[block] { "unmark" } else { "reviewed" }))
+    }
+    if picked.is_none() { keys.push(("a", "note")) }
+    if a.browse {
+        keys.push(("]", "next file"))
+        keys.push(("f", "files"))
+    } else {
+        keys.push(("n", "next change"))
+    }
+    // Keys that go to what the data on the left counts, from anywhere.
+    let undecided = a.notes.view_of()[..a.label_start].any { n => n.is_undecided() }
+    if undecided && !keys.any({ k => k.0 == "F" }) {
+        keys.insert(0, ("F", "next finding")) ?? ()
+    }
+    if !on_tour && a.tour is .Some(tour) && !tour.stops.is_empty() { keys.push(("t", "tour")) }
+    if !keys.any({ k => k.0 == "U" }) && a.files.any({ f => f.new_uncovered.contains(true) }) {
+        keys.push(("U", "next untested"))
+    }
+    keys
+}

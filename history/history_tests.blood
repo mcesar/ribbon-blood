@@ -1,0 +1,142 @@
+namespace ribbon.history.tests
+
+@derive(std.Json)
+struct Head { kind: str, revision: str = "" }
+
+@derive(std.Json)
+struct CommitJson { id: str, author: str, time: i64, summary: str, short: str, committed: bool }
+
+/// Each line is [number, commit id].
+@derive(std.Json)
+struct BlameJson { lines: Vec<Vec<std.json.Value>>, commits: Vec<CommitJson> }
+
+@derive(std.Json)
+struct PorcelainCase { @std.Json(rename: "in") input: str, blame: BlameJson }
+
+@derive(std.Json)
+struct AgeCase { time: i64, now: i64, age: str }
+
+@derive(std.Json)
+struct BlameCase { file: str, revision: str, ranges: Vec<Vec<u64>>, blame: Option<BlameJson> }
+
+@derive(std.Json)
+struct ChangeCase { file: str, revision: str, first: u64, last: u64, commit: Option<str> }
+
+fn show_commit(c: CommitJson) -> str {
+    "${c.id} ${c.author} ${c.time} ${c.summary} ${c.short} ${c.committed}\n"
+}
+
+fn show_wanted(want: BlameJson) -> str {
+    let out = ""
+    for l in want.lines { out.push("${std.json.encode(l[0])} ${std.json.encode(l[1])}\n") }
+    for c in want.commits { out.push(show_commit(c)) }
+    out
+}
+
+fn show_blame(blame: ribbon.history.Blame) -> str {
+    let out = ""
+    let lines = blame.lines.keys()
+    lines.sort()
+    for n in lines { out.push("$n \"${blame.lines.lookup(n) ?? "?"}\"\n") }
+    let ids = blame.commits.keys()
+    ids.sort()
+    for id in ids {
+        if blame.commits.lookup(id) is .Some(c) {
+            out.push(show_commit(CommitJson { id: c.id.clone(), author: c.author.clone(), time: c.time, summary: c.summary.clone(), short: c.short_id(), committed: c.is_committed() }))
+        }
+    }
+    out
+}
+
+test "history matches the Rust cases" {
+    provide { std.sys.Host } {
+        let dir = std.sys.Env.var_non_empty("RIBBON_DIFF") ?? "../ribbon-diff"
+        let has_dir = std.sys.Fs.exists(dir) ?? false
+        let pure: u64 = 0
+        let with_git: u64 = 0
+        let skipped: u64 = 0
+        let wrong: Vec<str> = []
+        for line in std.sys.Fs.read_text("history/testdata/history_cases.jsonl")?.lines() {
+            let head: Head = std.json.decode<Head>(line)?
+            let got = ""
+            let want = ""
+            if head.kind == "blame" || head.kind == "last_change" {
+                if !has_dir || !ribbon.git.is_commit(dir, head.revision) {
+                    skipped += 1
+                    continue
+                }
+                with_git += 1
+            } else {
+                pure += 1
+            }
+            match head.kind {
+                "porcelain" => {
+                    let c: PorcelainCase = std.json.decode<PorcelainCase>(line)?
+                    got = show_blame(ribbon.history.parse_porcelain(c.input))
+                    want = show_wanted(c.blame)
+                }
+                "age" => {
+                    let c: AgeCase = std.json.decode<AgeCase>(line)?
+                    got = ribbon.history.age(c.time, c.now)
+                    want = c.age.clone()
+                }
+                "blame" => {
+                    let c: BlameCase = std.json.decode<BlameCase>(line)?
+                    let shown = std.sys.run_bytes(ribbon.git.command(dir, ["show", "${c.revision}:${c.file}"]), 0)?
+                    let ranges: Vec<ribbon.edits.Range> = []
+                    for r in c.ranges { ranges.push(ribbon.edits.Range { start: r[0], end: r[1] }) }
+                    let blame = ribbon.history.blame_lines(dir, c.file, shown.stdout, c.revision, ranges)
+                    got = if blame is .Some(b) { show_blame(b) } else { "none" }
+                    want = if c.blame.clone() is .Some(b) { show_wanted(b) } else { "none" }
+                }
+                "last_change" => {
+                    let c: ChangeCase = std.json.decode<ChangeCase>(line)?
+                    let commit = ribbon.history.last_change(dir, c.file, .Some(c.revision.clone()), c.first, c.last)
+                    got = if commit is .Some(found) { found.id.clone() } else { "none" }
+                    want = c.commit.clone() ?? "none"
+                }
+                _ => { got = "unknown case" }
+            }
+            if got != want { wrong.push("${head.kind}\n got $got\nwant $want") }
+        }
+        std.sys.Stdio.eprintln("$pure pure cases, $with_git git cases, $skipped skipped, ${wrong.len()} wrong")
+        for i in 0..std.num.min(wrong.len(), 3) { std.sys.Stdio.eprintln(wrong[i]) }
+        assert pure == 2004
+        assert with_git + skipped == 6
+        assert wrong.is_empty()
+    }
+}
+
+test "reads porcelain output" {
+    let a = "a".repeat(40)
+    let b = "b".repeat(40)
+    let blame = ribbon.history.parse_porcelain("$a 3 5 2\nauthor Ana\nauthor-time 1000\nsummary Fix the lock\nfilename x\n\tline five\n$a 4 6\n\tline six\n$b 1 9 1\nauthor Bo\nauthor-time 2000\nsummary Start\nfilename x\n\tline nine\n")
+    assert blame.lines.len() == 3
+    assert (blame.lines.lookup(4) ?? "") == a
+    assert (blame.lines.lookup(5) ?? "") == a
+    assert (blame.lines.lookup(8) ?? "") == b
+    assert blame.commits.get(a)?.summary == "Fix the lock"
+    assert blame.commits.get(b)?.author == "Bo"
+    assert ribbon.history.age(0, 9 * 86_400) == "9 days ago"
+    assert ribbon.history.age(0, 400 * 86_400) == "13 months ago"
+}
+
+test "blames lines that are not committed yet" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("ribbon-history")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let dir = temp.path()
+        let cmd = std.sys.command("sh")
+        std.sys.arg(mut cmd, "git/testdata/make_repo.sh")
+        std.sys.arg(mut cmd, dir)
+        let _ = std.sys.Process.run(cmd)?
+        // Line 3 of a.txt is only in the working tree.
+        let newest = ribbon.history.last_change(dir, "a.txt", .None, 1, 3)
+        assert newest is .Some(c) && !c.is_committed()
+        let second = ribbon.history.last_change(dir, "a.txt", .Some("HEAD"), 1, 2)
+        assert second is .Some(c) && c.is_committed() && c.author == "Test"
+        assert ribbon.history.last_change(dir, "none.txt", .None, 1, 1) is .None
+        assert ribbon.history.blame_lines(dir, "a.txt", std.bytes.of_str("one\n"), "HEAD", []) is .None
+        assert ribbon.history.blame_lines(dir, "a.txt", std.bytes.of_str("one\n"), "nothing", [ribbon.edits.Range { start: 0, end: 1 }]) is .None
+    }
+}

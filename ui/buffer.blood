@@ -1,0 +1,167 @@
+/// The screen model: cells, styles that patch them, and styled spans and lines.
+namespace ribbon.ui
+
+/// Optional colors, and the attributes it adds. A color that is not set leaves the cell's color.
+@derive(Copy)
+pub struct Style {
+    pub fg: Option<terminal.Color> = .None
+    pub bg: Option<terminal.Color> = .None
+    pub add: u16 = 0
+}
+
+pub const BOLD: u16 = 1
+pub const ITALIC: u16 = 2
+pub const REVERSED: u16 = 4
+pub const UNDERLINE: u16 = 8
+
+pub const BLACK: terminal.Color = terminal.Color.Ansi { idx: 0 }
+pub const RED: terminal.Color = terminal.Color.Ansi { idx: 1 }
+pub const GREEN: terminal.Color = terminal.Color.Ansi { idx: 2 }
+pub const YELLOW: terminal.Color = terminal.Color.Ansi { idx: 3 }
+pub const BLUE: terminal.Color = terminal.Color.Ansi { idx: 4 }
+pub const MAGENTA: terminal.Color = terminal.Color.Ansi { idx: 5 }
+pub const CYAN: terminal.Color = terminal.Color.Ansi { idx: 6 }
+pub const DARK_GRAY: terminal.Color = terminal.Color.Ansi { idx: 8 }
+pub const WHITE: terminal.Color = terminal.Color.Ansi { idx: 15 }
+
+pub fn Style.with_fg(s: Style, c: terminal.Color) -> Style { Style { fg: .Some(c), ..s } }
+pub fn Style.with_bg(s: Style, c: terminal.Color) -> Style { Style { bg: .Some(c), ..s } }
+pub fn Style.with(s: Style, attributes: u16) -> Style { Style { add: s.add | attributes, ..s } }
+
+/// One place on the screen. The cell after a wide symbol has width 0.
+pub struct Cell {
+    pub symbol: str = " "
+    pub width: u64 = 1
+    pub fg: terminal.Color = .Default
+    pub bg: terminal.Color = .Default
+    pub attributes: u16 = 0
+}
+
+/// Puts a style on a cell: its set colors, and its attributes.
+pub fn Cell.patch(mut c: Cell, s: Style) {
+    if s.fg is .Some(color) { c.fg = color }
+    if s.bg is .Some(color) { c.bg = color }
+    c.attributes |= s.add
+}
+
+/// The cells of the screen, from (0, 0).
+pub struct Buffer {
+    pub width: u64
+    pub height: u64
+    pub cells: Vec<Cell>
+}
+
+pub fn Buffer.new(width: u64, height: u64) -> Buffer {
+    Buffer { width, height, cells: Vec.from_fn(width * height) { _ => Cell {} } }
+}
+
+pub fn Buffer.area(b: Buffer) -> Rect { Rect { x: 0, y: 0, width: b.width, height: b.height } }
+
+/// Changes the cell at (x, y). Nothing happens outside the buffer.
+pub fn Buffer.edit(mut b: Buffer, x: u64, y: u64, change: (mut Cell) -> ()) {
+    if x < b.width && y < b.height { change(mut b.cells[y * b.width + x]) }
+}
+
+/// A rectangle of cells.
+@derive(Copy, Eq)
+pub struct Rect {
+    pub x: u64
+    pub y: u64
+    pub width: u64
+    pub height: u64
+}
+
+pub fn Rect.right(r: Rect) -> u64 { r.x + r.width }
+pub fn Rect.bottom(r: Rect) -> u64 { r.y + r.height }
+pub fn Rect.is_empty(r: Rect) -> bool { r.width == 0 || r.height == 0 }
+pub fn Rect.contains(r: Rect, x: u64, y: u64) -> bool { x >= r.x && x < r.right() && y >= r.y && y < r.bottom() }
+
+pub fn Rect.intersect(r: Rect, o: Rect) -> Rect {
+    let (x, y) = (std.num.max(r.x, o.x), std.num.max(r.y, o.y))
+    Rect {
+        x,
+        y,
+        width: std.num.min(r.right(), o.right()).saturating_sub(x),
+        height: std.num.min(r.bottom(), o.bottom()).saturating_sub(y),
+    }
+}
+
+/// Fills an area with spaces in a style, with nothing left of what was there.
+pub fn Buffer.clear(mut b: Buffer, area: Rect, style: Style) {
+    let r = area.intersect(b.area())
+    for y in r.y..r.bottom() {
+        for x in r.x..r.right() {
+            let cell = Cell {}
+            cell.patch(style)
+            b.cells[y * b.width + x] = cell
+        }
+    }
+}
+
+/// Text in one style.
+pub struct Span {
+    pub text: str
+    pub style: Style
+}
+
+pub fn styled(text: str, style: Style) -> Span { Span { text: text.clone(), style } }
+
+priv fn is_control(c: std.text.Char) -> bool { c < 32 || (c >= 127 && c < 160) }
+
+/// Writes text from (x, y) while it fits in `max_width` columns and inside the buffer, and gives
+/// the column after it. Control characters and symbols with no width are left out.
+pub fn Buffer.put(mut b: Buffer, x: u64, y: u64, text: str, max_width: u64, style: Style) -> u64 {
+    if y >= b.height { return x }
+    let end = std.num.min(b.width, x + max_width)
+    let column = x
+    let at: u64 = 0
+    while at < text.len() {
+        let next = text.next_grapheme(at)
+        let symbol = text[at..next]
+        let width = symbol.grapheme_width()
+        let control = is_control(text.decode_char(at).c)
+        at = next
+        if width == 0 || control { continue }
+        if column + width > end { break }
+        let place = y * b.width + column
+        b.cells[place].symbol = symbol.clone()
+        b.cells[place].width = width
+        b.cells[place].patch(style)
+        for i in 1..width {
+            b.cells[place + i] = Cell { width: 0 }
+        }
+        column += width
+    }
+    column
+}
+
+/// Writes the spans of a line from (x, y), in at most `max_width` columns.
+pub fn Buffer.put_line(mut b: Buffer, x: u64, y: u64, line: [Span], max_width: u64) {
+    let end = x + max_width
+    let column = x
+    for span in line {
+        column = b.put(column, y, span.text, end.saturating_sub(column), span.style)
+    }
+}
+
+priv fn attributes(bits: u16) -> terminal.Attr {
+    let out = terminal.ATTR_NONE
+    if (bits & BOLD) != 0 { out = terminal.attr_with(out, terminal.ATTR_BOLD) }
+    if (bits & ITALIC) != 0 { out = terminal.attr_with(out, terminal.ATTR_ITALIC) }
+    if (bits & REVERSED) != 0 { out = terminal.attr_with(out, terminal.ATTR_REVERSE) }
+    if (bits & UNDERLINE) != 0 { out = terminal.attr_with(out, terminal.ATTR_UNDERLINE) }
+    out
+}
+
+/// Copies the cells to the terminal's grid, which writes only those that changed.
+pub fn Buffer.show_on(b: Buffer, mut grid: terminal.Grid) {
+    terminal.clear(mut grid)
+    for y in 0..std.num.min(b.height, grid.rows) {
+        for x in 0..std.num.min(b.width, grid.cols) {
+            let i = y * b.width + x
+            if b.cells[i].width == 0 { continue }
+            let style = terminal.Style { fg: b.cells[i].fg, bg: b.cells[i].bg, attr: attributes(b.cells[i].attributes) }
+            terminal.put_grapheme(mut grid, x, y, b.cells[i].symbol, style)
+        }
+    }
+}

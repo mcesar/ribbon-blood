@@ -1,0 +1,106 @@
+namespace ribbon.ui.tests
+
+fn test_file(name: str, old: str, new: str) -> ribbon.ui.FileDiff {
+    let model = ribbon.model.from_lines(ribbon.model.split_lines(old), ribbon.model.split_lines(new), .None)
+    ribbon.ui.FileDiff { old_name: name.clone(), new_name: name.clone(), model: move model, path: .None }
+}
+
+fn numbers(n: u64) -> str {
+    let out = ""
+    for i in 1..n + 1 { out.push("$i\n") }
+    out
+}
+
+fn build(files: Vec<ribbon.ui.FileDiff>, context: Option<u64>, wrap: Option<u64>, unified: bool, notes: [ribbon.ui.NoteRows]) -> ribbon.ui.Stream {
+    let views: Vec<view ribbon.ui.FileDiff> = []
+    for i in 0..files.len() {
+        if files.get_view(i) is .Some(f) { views.push(move f) }
+    }
+    ribbon.ui.Stream.new(views, ribbon.ui.StreamOptions { context, wrap, unified }, Set.new(), notes)
+}
+
+fn line(file: u64, line: u64) -> ribbon.ui.Row { .Line { file, line } }
+
+fn place(rows: [ribbon.ui.Row], row: ribbon.ui.Row) -> u64 {
+    for i in 0..rows.len() {
+        if rows[i] == row { return i }
+    }
+    assert false
+    0
+}
+
+test "wrapped lines keep both sides level" {
+    let long = "x".repeat(25)
+    let s = build([test_file("a.ts", "a\n$long\nb\nc\nd\n", "a\n$long\nb\nCHANGED $long\nd\n")], .None, .Some(10), false, [])
+    // Header, a, the long line in 3 rows, b, then the change: "c" (1 row) beside 4 rows.
+    let want: Vec<ribbon.ui.Row> = [line(0, 1), .Wrap { file: 0, line: 1, part: 1 }, .Wrap { file: 0, line: 1, part: 2 }, line(0, 2)]
+    for i in 0..4 {
+        assert s.right[2 + i] == want[i]
+        assert s.left[2 + i] == want[i]
+    }
+    assert s.blocks[0] == ribbon.model.Block { a0: 6, a1: 7, b0: 6, b1: 10 }
+    let right = place(s.right, line(0, 4))
+    let (l, r) = s.scroll.tops(s.scroll.position_of_row(right, false))
+    assert l == place(s.left, line(0, 4))
+    assert r == right
+}
+
+test "notes keep both sides level, and folds stay around them" {
+    let old = numbers(30)
+    let notes: Vec<ribbon.ui.NoteRows> = [
+        ribbon.ui.NoteRows { file: 0, old_side: false, line: 4, note: 0, rows: 2 },
+        ribbon.ui.NoteRows { file: 0, old_side: true, line: 19, note: 1, rows: 3 },
+    ]
+    let s = build([test_file("a.ts", old, old.replace("\n20\n", "\ntwenty\n"))], .Some(3), .None, false, notes)
+    let at = place(s.right, line(0, 4))
+    assert s.right[at + 1] == .Note { note: 0, part: 0 }
+    assert s.right[at + 2] == .Note { note: 0, part: 1 }
+    // The note shows with the two lines above it; the rest of the fold stays folded.
+    assert s.right[place(s.right, line(0, 2)) - 1] == .Fold { file: 0, hidden: 2, start: .Some(0) }
+    assert !s.right.contains(line(0, 5))
+    assert s.left[at + 3] is .Fold { .. } && s.right[at + 3] is .Fold { .. }
+    let old_at = place(s.left, line(0, 19))
+    for part in 0..3 { assert s.left[old_at + 1 + part] == .Note { note: 1, part } }
+    // Inside the change only the old side grows, and the line after it is level by scrolling.
+    let b = s.blocks[0]
+    assert b.a1 - b.a0 == 4 && b.b1 - b.b0 == 1
+    let (l, r) = s.scroll.tops(s.scroll.position_of_row(place(s.right, line(0, 20)), false))
+    assert l == place(s.left, line(0, 20)) && r == place(s.right, line(0, 20))
+}
+
+test "the unified layout puts old lines above new ones" {
+    let s = build([test_file("a.ts", "a\nb\nc\nd\n", "a\nB\nB2\nc\nd\n")], .None, .None, true, [])
+    let want: Vec<ribbon.ui.Row> = [.Header { file: 0 }, line(0, 0), .Old { file: 0, line: 1, part: 0 }, line(0, 1), line(0, 2), line(0, 3), line(0, 4)]
+    assert s.left == s.right
+    assert s.right == want
+    assert s.blocks.len() == 1 && s.blocks[0] == ribbon.model.Block { a0: 2, a1: 5, b0: 2, b1: 5 }
+    let starts = s.change_starts(0)
+    assert starts.len() == 1 && starts[0] == 2
+}
+
+test "both sides reach each file header together" {
+    // The first file grows by four lines, so the sides are offset after it.
+    let a = numbers(20)
+    let b = numbers(30)
+    let files: Vec<ribbon.ui.FileDiff> = [test_file("a.ts", a, a.replace("\n18\n", "\n18\nx\ny\nz\nw\n")), test_file("b.ts", b, b.replace("\n5\n", "\nfive\n"))]
+    let s = build(files, .Some(3), .None, false, [])
+    for i in 0..s.headers.len() {
+        let (left, right) = s.scroll.tops(s.header_position(i))
+        assert s.left[left] == .Header { file: i }
+        assert s.right[right] == .Header { file: i }
+        assert s.file_at(s.header_position(i)) == i
+    }
+    assert s.blocks.len() == 2
+    // Wherever a header is on screen, it is on the same screen row on both sides.
+    let height: u64 = 10
+    let right_header = place(s.right, .Header { file: 1 })
+    for p in 0..s.scroll.max_position(height) + 1 {
+        let (left_top, right_top) = s.scroll.tops(p)
+        let left_row: Option<u64> = if s.headers[1] >= left_top && s.headers[1] - left_top < height { .Some(s.headers[1] - left_top) } else { .None }
+        let right_row: Option<u64> = if right_header >= right_top && right_header - right_top < height { .Some(right_header - right_top) } else { .None }
+        assert left_row == right_row
+    }
+    assert s.sticky_file(s.headers[1], true) is .None
+    assert s.sticky_file(s.headers[1] + 1, true) == .Some(1)
+    assert s.sticky_file(s.headers[1] - 2, true) == .Some(0)
+}

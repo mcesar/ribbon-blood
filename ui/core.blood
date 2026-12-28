@@ -1,0 +1,660 @@
+/// Places in the stream: lines and rows, what is on screen, and going somewhere.
+namespace ribbon.ui
+
+/// The source line of a row, and which screen row of a wrapped line it is.
+@derive(Copy, Eq)
+pub struct LineRef {
+    pub is_old: bool
+    pub file: u64
+    pub line: u64
+    pub part: u64
+}
+
+/// The line of a row. In the unified layout one column holds lines of both versions.
+pub fn App.line_of(a: App, old_side: bool, row: u64) -> Option<LineRef> {
+    let rows = a.stream.side(old_side)
+    if row >= rows.len() { return .None }
+    // In the unified column, plain lines are new lines on either "side".
+    let is_old = old_side && !a.stream.unified
+    match rows[row] {
+        .Line { file, line } => .Some(LineRef { is_old, file, line, part: 0 }),
+        .Wrap { file, line, part } => .Some(LineRef { is_old, file, line, part }),
+        .Old { file, line, part } => .Some(LineRef { is_old: true, file, line, part }),
+        _ => .None,
+    }
+}
+
+/// The text of a row's line.
+pub fn App.text_of(a: App, old_side: bool, row: u64) -> Option<str> {
+    let l = a.line_of(old_side, row)?
+    .Some(a.files[l.file].diff.lines(l.is_old)[l.line].clone())
+}
+
+/// The text of the line that starts at a row (not the later rows of a wrapped line).
+pub fn App.line_at(a: App, old_side: bool, row: u64) -> Option<str> {
+    if a.line_of(old_side, row)?.part == 0 { a.text_of(old_side, row) } else { .None }
+}
+
+/// Whether a row's line is changed.
+pub fn App.is_changed(a: App, l: LineRef) -> bool { a.files[l.file].side(l.is_old).changed[l.line] }
+
+/// The selected text columns of a row's line (the whole line, not just the row), end excluded.
+pub fn App.selected_columns(a: App, old_side: bool, row: u64) -> Option<ribbon.edits.Range> {
+    let s = a.selection.filter { s => s.old_side == old_side }?
+    let (start, end) = s.bounds()
+    if row < start.row || row > end.row { return .None }
+    let from = if a.same_line(old_side, row, start.row) { start.column } else { 0 }
+    let to = if a.same_line(old_side, row, end.row) { end.column + 1 } else { LINE_END + 1 }
+    .Some(ribbon.edits.Range { start: from, end: to })
+}
+
+/// Whether two rows show the same line, or both show none.
+priv fn App.same_line(a: App, old_side: bool, x: u64, y: u64) -> bool {
+    match (a.line_of(old_side, x), a.line_of(old_side, y)) {
+        (.Some(l), .Some(m)) => l.is_old == m.is_old && l.file == m.file && l.line == m.line,
+        (.None, .None) => true,
+        _ => false,
+    }
+}
+
+/// The lines of code in the selection (not note rows or headers).
+pub fn App.selected_lines(a: App) -> u64 {
+    let .Some(s) = a.selection else { return 0 }
+    let (start, end) = s.bounds()
+    let count: u64 = 0
+    for row in start.row..std.num.min(end.row + 1, a.stream.side(s.old_side).len()) {
+        if a.line_of(s.old_side, row).is_some() { count += 1 }
+    }
+    count
+}
+
+pub fn App.is_selected(a: App, old_side: bool, row: u64) -> bool {
+    a.selection is .Some(s) && s.old_side == old_side && s.columns(row).is_some()
+}
+
+/// The first stream row shown on one side.
+pub fn App.side_top(a: App, old_side: bool) -> u64 {
+    let (left, right) = a.stream.scroll.tops(a.position)
+    if old_side { left } else { right }
+}
+
+pub fn App.numbers_right(a: App, old_side: bool) -> bool { old_side && a.panes is .Both }
+
+/// The file whose title is pinned over the first row.
+pub fn App.sticky_file(a: App) -> Option<u64> {
+    let old_side = !(a.panes is .New)
+    a.stream.sticky_file(a.side_top(old_side), old_side)
+}
+
+/// The stream row of a file's title on one side.
+pub fn App.header_row(a: App, file: u64, old_side: bool) -> u64 { a.row_index(old_side, .Header { file }) ?? 0 }
+
+priv fn App.row_index(a: App, old_side: bool, target: Row) -> Option<u64> {
+    a.stream.side(old_side).find_index { row => row == target }
+}
+
+/// The stream rows drawn on one side, from `top`. A side alone drops the blank rows that keep it
+/// level with the other side.
+pub fn App.shown_rows(a: App, old_side: bool, top: u64, count: u64) -> Vec<u64> {
+    if a.panes is .Both { return [row for row in top..top + count] }
+    let shown: Vec<u64> = []
+    let rows = a.stream.side(old_side)
+    let row = top
+    while row < rows.len() && shown.len() < count {
+        if !(rows[row] is .Gap) { shown.push(row) }
+        row += 1
+    }
+    shown
+}
+
+/// The first changed line on screen on one side, or else the first line.
+pub fn App.first_shown_line(a: App, old_side: bool) -> Option<u64> {
+    let first: Option<u64> = .None
+    for row in a.shown_rows(old_side, a.side_top(old_side), std.num.max(a.body_rows, 1)) {
+        if a.line_of(old_side, row) is .Some(l) {
+            if a.is_changed(l) { return .Some(row) }
+            if first.is_none() { first = .Some(row) }
+        }
+    }
+    first
+}
+
+/// The scroll position `delta` rows away. With one side alone, rows of that side: inside a change,
+/// the shared position moves by the longer side, which can leave the shown side still.
+pub fn App.scrolled(a: App, position: u64, delta: i64) -> u64 {
+    let forward = delta > 0
+    let left = if forward { delta.to_u64() } else { (0 - delta).to_u64() }
+    if a.panes is .Both {
+        return if forward { position + left } else { position.saturating_sub(left) }
+    }
+    let old_side = a.panes is .Old
+    let (left_top, right_top) = a.stream.scroll.tops(position)
+    let top = if old_side { left_top } else { right_top }
+    let rows = a.stream.side(old_side)
+    // Count only the rows drawn: blank rows are skipped.
+    let row = top
+    while left > 0 {
+        if forward {
+            if row + 1 >= rows.len() { break }
+            row += 1
+        } else {
+            if row == 0 { break }
+            row -= 1
+        }
+        if row < rows.len() && !(rows[row] is .Gap) { left -= 1 }
+    }
+    if row == top { return position }
+    let target = a.stream.scroll.position_of_row(row, old_side)
+    // Keep moving when rounding lands on the same position.
+    if target != position { return target }
+    if forward { position + 1 } else { position.saturating_sub(1) }
+}
+
+pub fn App.scroll_by(mut a: App, delta: i64) { a.position = a.scrolled(a.position, delta) }
+
+pub fn App.current_file(a: App) -> u64 { a.stream.file_at(a.position) }
+
+/// The one-based index of the change at the top of the view, and 0 with no changes. Changes too
+/// close to the start to scroll to count as current from the start.
+pub fn App.current_change(a: App) -> u64 {
+    // n/N pick a change even when the view can't scroll to it (all of it fits on screen).
+    if a.picked_change is .Some(p) && a.change_on_screen(p) { return p + 1 }
+    if a.stream.blocks.is_empty() { return 0 }
+    let passed = a.stream.change_starts(a.scroll_off).count { start => start <= a.position }
+    std.num.max(passed, 1)
+}
+
+pub fn App.change_on_screen(a: App, index: u64) -> bool {
+    if index >= a.stream.blocks.len() { return false }
+    let b = a.stream.blocks[index]
+    let (left, right) = a.stream.scroll.tops(a.position)
+    (b.a0 < left + a.body_rows && std.num.max(b.a1, b.a0 + 1) > left)
+        || (b.b0 < right + a.body_rows && std.num.max(b.b1, b.b0 + 1) > right)
+}
+
+/// The index of a block in the whole stream, as n/N count changes.
+pub fn App.change_index(a: App, file: u64, block: u64) -> u64 {
+    let index = block
+    for i in 0..file { index += a.files[i].diff.model.blocks.len() }
+    index
+}
+
+/// The file and block of a change in the whole stream.
+pub fn App.change_at(a: App, index: u64) -> Option<(u64, u64)> {
+    let left = index
+    for file in 0..a.files.len() {
+        let count = a.files[file].diff.model.blocks.len()
+        if left < count { return .Some((file, left)) }
+        left -= count
+    }
+    .None
+}
+
+/// The file and block of the current change.
+pub fn App.current_change_at(a: App) -> Option<(u64, u64)> {
+    let current = a.current_change()
+    if current == 0 { .None } else { a.change_at(current - 1) }
+}
+
+/// True for a change n and N skip: a repeat of an edit seen earlier, or one marked reviewed.
+pub fn App.is_seen_repeat(a: App, index: u64) -> bool {
+    a.change_at(index) is .Some((file, block)) && a.files[file].is_already_read(block)
+}
+
+/// Whether a block is marked reviewed, or repeats an edit seen earlier.
+priv fn FileState.is_already_read(f: FileState, block: u64) -> bool {
+    f.block_reviewed[block] || (f.block_repeat[block] is .Some(r) && r.place > 0)
+}
+
+/// How much each change's ribbon stands out: faint when reviewed or a repeat already seen, orange
+/// edges when it adds lines no test ran or removes recent code of someone else.
+pub fn App.ribbon_emphasis(a: App) -> Vec<ribbon.ribbons.Emphasis> {
+    let out: Vec<ribbon.ribbons.Emphasis> = []
+    for state in a.files {
+        for i in 0..state.diff.model.blocks.len() {
+            let risky = state.block_recent[i] || state.block_uncovered(state.diff.model.blocks[i])
+            let quiet = state.is_already_read(i)
+            out.push(if risky { .Risky } else if quiet { .Quiet } else { .Normal })
+        }
+    }
+    out
+}
+
+pub fn App.build_stream(a: App, wrap: Option<u64>) -> Stream {
+    let diffs: Vec<view FileDiff> = []
+    for i in 0..a.files.len() {
+        if a.files.get_view(i) is .Some(f) { diffs.push(f.diff_view()) }
+    }
+    let context: Option<u64> = if a.whole_file { .None } else { .Some(a.context) }
+    Stream.new(diffs, StreamOptions { context, wrap, unified: a.unified }, a.opened, a.note_rows())
+}
+
+pub fn FileState.diff_view(f: FileState) -> view FileDiff { f.diff }
+
+/// Where each note shows: its file in the diff, side, and line. Notes on files that are not in the
+/// diff are left out (the list still shows them).
+pub fn App.note_rows(a: App) -> Vec<NoteRows> {
+    let width = std.num.max(a.note_width, 20)
+    let out: Vec<NoteRows> = []
+    for index in 0..a.notes.len() {
+        let note = a.notes.get_view(index) ?? continue
+        let old_side = note.old_side
+        let file = a.file_index(note.path, old_side) ?? continue
+        let diff = a.files[file].diff_view()
+        let line = ribbon.notes.place(note, diff.lines(old_side)) ?? continue
+        // The unified column shows old lines only inside changes: a note on any other old line goes
+        // under the new line paired with it. Browsing shows only the new side.
+        let new_only = a.unified || a.browse
+        if new_only && old_side && diff.model.new_line_outside_changes(line) is .Some(n) {
+            old_side = false
+            line = std.num.min(n, diff.model.new.len().saturating_sub(1))
+        }
+        let rows = ribbon.notes.rows(note, width).len()
+        out.push(NoteRows { file, old_side, line, note: index, rows })
+    }
+    out
+}
+
+/// The file with this name on one side.
+priv fn App.file_index(a: App, path: str, old_side: bool) -> Option<u64> {
+    a.files.find_index { f => f.diff.name(old_side) == path }
+}
+
+/// Shows the rows of a new stream, which ends the selection.
+priv fn App.replace_stream(mut a: App, wrap: Option<u64>) {
+    a.stream = a.build_stream(wrap)
+    a.generation += 1
+    a.selection = .None
+}
+
+/// Searches the shown rows again, as the matches change with them.
+priv fn App.refresh_search(mut a: App) {
+    if a.search.is_none() { return }
+    a.update_matches()
+    a.current_from(a.position)
+}
+
+/// Builds the rows again (after opening a fold or changing the wrap width), keeping the same line
+/// at the same place on screen.
+pub fn App.rebuild(mut a: App, wrap: Option<u64>) {
+    let right_top = a.side_top(false)
+    let target: Option<Row> = .None
+    let part: u64 = 0
+    let offset: u64 = 0
+    for row in right_top..a.stream.right.len() {
+        match a.stream.right[row] {
+            .Line { file, line } => { target = .Some(.Line { file, line }) }
+            .Wrap { file, line, part: p } => {
+                target = .Some(.Line { file, line })
+                part = p
+            }
+            .Header { file } => { target = .Some(.Header { file }) }
+            _ => (),
+        }
+        if target.is_some() {
+            offset = row - right_top
+            break
+        }
+    }
+    // A keyboard selection (`v`, `:`) is kept by its lines, so a rebuild that comes in the
+    // meantime, such as blame arriving for the file, doesn't end it.
+    let kept: Option<(LineRef, LineRef)> = .None
+    if a.visual && a.selection is .Some(s)
+        && a.line_of(a.visual_anchor.old_side, a.visual_anchor.row) is .Some(from)
+        && a.line_of(s.old_side, s.head.row) is .Some(to) {
+        kept = .Some((from, to))
+    }
+    a.replace_stream(wrap)
+    if kept is .Some((from, to))
+        && a.line_row(from.file, from.is_old, from.line) is .Some(start)
+        && a.line_row(to.file, to.is_old, to.line) is .Some(end) {
+        a.visual_anchor = start
+        a.set_visual_head(end.row)
+    }
+    if a.selection.is_none() { a.visual = false }
+    if target is .Some(t) && a.row_index(false, t) is .Some(row) {
+        // Stay on the same slice of a wrapped line, if it still has that many.
+        let last = row
+        while last < row + part && last + 1 < a.stream.right.len() && a.stream.right[last + 1] is .Wrap { .. } { last += 1 }
+        a.position = a.stream.scroll.position_of_row(last, false).saturating_sub(offset)
+    }
+    a.refresh_search()
+}
+
+/// Builds the rows again at the same width.
+pub fn App.rebuild_rows(mut a: App) {
+    let wrap = a.stream.wrap
+    a.rebuild(wrap)
+}
+
+/// Shows a new set of changed files (from `--watch`) and stays on the same file and line. Returns
+/// false when nothing is shown differently.
+pub fn App.reload(mut a: App, move diffs: Vec<FileDiff>) -> bool {
+    // Files and lines may have moved.
+    a.clicked = .None
+    if diffs.is_empty() {
+        a.say("no changes now")
+        return false
+    }
+    a.updated = a.now
+    // Where the view is: a file, a new line near the top (none for the title), and its screen row.
+    let right_top = a.side_top(false)
+    let name: Option<str> = .None
+    let line: Option<u64> = .None
+    let text = ""
+    let offset: u64 = 0
+    for row in right_top..a.stream.right.len() {
+        match a.stream.right[row] {
+            .Line { file, line: l } => {
+                name = .Some(a.files[file].diff.new_name.clone())
+                line = .Some(l)
+                text = a.files[file].diff.model.new[l].clone()
+            }
+            .Header { file } => { name = .Some(a.files[file].diff.new_name.clone()) }
+            _ => continue,
+        }
+        offset = row - right_top
+        break
+    }
+    a.set_files(move diffs)
+    a.add_labels()
+    a.mark_reviewed()
+    let wrap = a.stream.wrap
+    a.replace_stream(wrap)
+    a.dragging = false
+    a.picked_change = .None
+    if a.picker.is_some() { a.picker = .Some(0) }
+    if name is .Some(n) && a.file_index(n, false) is .Some(file) {
+        // Lines above may have been added or removed: look for the same text nearest to the old
+        // place. Then the first shown line from there, or the file title.
+        let row = a.header_row(file, false)
+        if line is .Some(old_line) {
+            let wanted = nearest_line(a.files[file].diff.model.new, text, old_line)
+            let shown = a.stream.right.find_index { r =>
+                r is .Line { file: f, line: l } && f == file && l >= wanted
+            }
+            row = shown ?? row
+        }
+        a.position = a.stream.scroll.position_of_row(row, false).saturating_sub(offset)
+    }
+    a.refresh_search()
+    a.say("reloaded")
+    true
+}
+
+/// The line with this text nearest to `from`, or `from` itself when no line has it.
+priv fn nearest_line(lines: [str], text: str, from: u64) -> u64 {
+    let found = [i for i in 0..lines.len() if lines[i] == text]
+    found.sort_by_key { i => distance(i, from) }
+    found.get(0) ?? from
+}
+
+pub fn distance(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }
+
+pub fn App.open_fold(mut a: App, file: u64, start: u64) {
+    a.opened.insert(FoldKey { name: a.files[file].diff.new_name.clone(), start })
+    a.rebuild_rows()
+}
+
+/// `z`: open the first fold on screen.
+pub fn App.open_fold_on_screen(mut a: App) {
+    let old_side = a.panes is .Old
+    for row in a.shown_rows(old_side, a.side_top(old_side), a.body_rows) {
+        if row >= a.stream.side(old_side).len() { break }
+        if a.stream.side(old_side)[row] is .Fold { file, start: .Some(start), .. } {
+            a.open_fold(file, start)
+            return
+        }
+    }
+    a.say("no fold on screen (c shows whole files)")
+}
+
+/// The new line at, or level with, a row: the row itself on the new side; on the old side, the
+/// first new line of the same file from the level row down. Gives the file and the line.
+pub fn App.new_line_near(a: App, old_side: bool, row: u64) -> Option<(u64, u64)> {
+    let .Some(l) = a.line_of(old_side, row) else {
+        let rows = a.stream.side(old_side)
+        if row < rows.len() && rows[row] is .Header { file } { return .Some((file, 0)) }
+        return .None
+    }
+    if !l.is_old { return .Some((l.file, l.line)) }
+    let from = row
+    let end = a.stream.right.len()
+    if !a.stream.unified {
+        let (_, right_top) = a.stream.scroll.tops(a.stream.scroll.position_of_row(row, true))
+        from = right_top
+        end = std.num.min(end, from + 500)
+    }
+    while from < end {
+        match a.stream.right[from] {
+            .Line { file, line } if file == l.file => return .Some((file, line)),
+            .Header { file } if file != l.file => return .Some((l.file, 0)),
+            _ => (),
+        }
+        from += 1
+    }
+    .None
+}
+
+/// The line that `e` opens and `y l` copies: the start of the selection, or else the change picked
+/// with n/N, or else the first changed line on screen, or else the first line on screen. Gives the
+/// file and the new line.
+pub fn App.focus(a: App) -> Option<(u64, u64)> {
+    if a.selection is .Some(s) {
+        let (start, _) = s.bounds()
+        return a.new_line_near(s.old_side, start.row)
+    }
+    if a.picked_change is .Some(p) && a.change_on_screen(p) {
+        let b = a.stream.blocks[p]
+        for row in b.b0..b.b1 {
+            if a.new_line_near(false, row) is .Some(at) { return .Some(at) }
+        }
+        if a.new_line_near(true, b.a0) is .Some(at) { return .Some(at) }
+    }
+    let old_side = a.panes is .Old
+    a.new_line_near(old_side, a.first_shown_line(old_side)?)
+}
+
+/// The side and stream row where a note starts.
+pub fn App.note_row(a: App, note: u64) -> Option<SideRow> {
+    for old_side in [false, true] {
+        if a.row_index(old_side, .Note { note, part: 0 }) is .Some(row) { return .Some(SideRow { old_side, row }) }
+    }
+    .None
+}
+
+pub fn App.note_on_screen(a: App, note: u64) -> bool {
+    let .Some(at) = a.note_row(note) else { return false }
+    let top = a.side_top(at.old_side)
+    at.row >= top && at.row < top + a.body_rows
+}
+
+/// A request that can't be done, and why, in words for the status line.
+pub struct Refused { pub message: str }
+
+/// The file a command names: by its name on that side, or else the one file whose name ends with
+/// it.
+pub fn App.file_named(a: App, path: str, old_side: bool) -> u64 fails { Refused } {
+    if a.file_index(path, old_side) is .Some(file) { return file }
+    let rest = path.clone()
+    while rest.starts_with("./") { rest = rest[2..].clone() }
+    let ending = "/$rest"
+    let found = [i for i in 0..a.files.len() if a.files[i].diff.name(old_side).ends_with(ending)]
+    if found.is_empty() { fail Refused { message: "$path is not in this diff" } }
+    if found.len() > 1 { fail Refused { message: "$path names ${found.len()} files in this diff; give more of the path" } }
+    found[0]
+}
+
+/// The side and stream row of a line (zero-based) of one version of a file, if shown.
+pub fn App.line_row(a: App, file: u64, old_side: bool, line: u64) -> Option<SideRow> {
+    let side = old_side && !a.stream.unified
+    // The unified column shows old lines only inside changes; others sit at their new line.
+    let target: Row = if !a.stream.unified || !old_side {
+        .Line { file, line }
+    } else if a.files[file].diff.model.new_line_outside_changes(line) is .Some(n) {
+        .Line { file, line: n }
+    } else {
+        .Old { file, line, part: 0 }
+    }
+    .Some(SideRow { old_side: side, row: a.row_index(side, target)? })
+}
+
+/// Shows a line that a fold hides.
+pub fn App.reveal(mut a: App, file: u64, old_side: bool, line: u64) {
+    if a.line_row(file, old_side, line).is_some() { return }
+    let new_line = line
+    if old_side {
+        let .Some(n) = a.files[file].diff.model.new_line_outside_changes(line) else { return }
+        new_line = n
+    }
+    for i in 0..a.stream.right.len() {
+        if a.stream.right[i] is .Fold { file: f, hidden, start: .Some(start) } && f == file && start <= new_line && new_line < start + hidden {
+            a.open_fold(file, start)
+            return
+        }
+    }
+}
+
+/// Scrolls to a file, or to a line (zero-based) of it, opening its fold and showing its side.
+pub fn App.navigate(mut a: App, file: u64, old_side: bool, line: Option<u64>) fails { Refused } {
+    // Browsed files are the same on both sides, and only the new side shows.
+    let side = old_side && !a.browse
+    let count = a.files[file].diff.lines(side).len()
+    if line is .Some(l) && l >= count { fail Refused { message: "line ${l + 1} is past the end ($count lines)" } }
+    // The unified column holds both versions.
+    if !a.stream.unified && ((side && a.panes is .New) || (!side && a.panes is .Old)) { a.panes = .Both }
+    if line is .Some(l) {
+        a.reveal(file, side, l)
+        if a.line_row(file, side, l) is .Some(at) {
+            a.position = a.stream.scroll.position_of_row(at.row, at.old_side).saturating_sub(a.scroll_off + 1)
+            return
+        }
+    }
+    a.position = a.stream.scroll.position_of_row(a.header_row(file, side), side)
+}
+
+/// Opens the folds over lines `first..=last` (1-based), scrolls to them, and gives their rows.
+priv fn App.go_to_range(mut a: App, file: u64, old_side: bool, first: u64, last: u64) -> (SideRow, u64) fails { Refused } {
+    let side = old_side && !a.browse
+    for line in first - 1..std.num.min(last, first + 1999) { a.reveal(file, side, line) }
+    a.navigate(file, side, .Some(first - 1))?
+    if a.line_row(file, side, first - 1) is .Some(start)
+        && a.line_row(file, side, last - 1) is .Some(end) {
+        return (start, end.row)
+    }
+    fail Refused { message: "those lines are not shown" }
+}
+
+/// Scrolls lines `first..=last` (1-based) into view with the notes under them, nothing selected.
+pub fn App.show_lines(mut a: App, file: u64, old_side: bool, first: u64, last: u64) fails { Refused } {
+    let (start, end) = a.go_to_range(file, old_side, first, last)?
+    // The rows after the last line: its wrapped pieces and notes, the stop's text with them.
+    while end + 1 < a.stream.side(start.old_side).len() && a.stream.side(start.old_side)[end + 1] is .Note { .. } | .Wrap { .. } { end += 1 }
+    a.follow_row(start.old_side, end)
+    // The frame's top line is the row above the first line.
+    a.follow_row(start.old_side, start.row.saturating_sub(1))
+}
+
+/// Selects lines (1-based, inclusive) of one version of a file as `v` would, opening their folds
+/// and scrolling to them.
+pub fn App.select_lines(mut a: App, file: u64, old_side: bool, first: u64, last: u64) fails { Refused } {
+    let (start, end) = a.go_to_range(file, old_side, first, last)?
+    a.visual = true
+    a.visual_anchor = start
+    a.set_visual_head(end)
+    a.follow_row(start.old_side, end)
+}
+
+/// Selects whole lines from the anchor to `head`, which may be above it.
+pub fn App.set_visual_head(mut a: App, head: u64) {
+    let anchor = a.visual_anchor.row
+    let down = head >= anchor
+    a.selection = .Some(ribbon.select.Selection {
+        old_side: a.visual_anchor.old_side,
+        anchor: ribbon.select.Cell { row: anchor, column: if down { 0 } else { LINE_END } },
+        head: ribbon.select.Cell { row: head, column: if down { LINE_END } else { 0 } },
+    })
+}
+
+/// The first row of the next or previous line on a side (wrapped rows and notes are skipped).
+pub fn App.next_line_row(a: App, old_side: bool, row: u64, forward: bool) -> Option<u64> {
+    let r = row
+    loop {
+        if forward {
+            r += 1
+            if r >= a.stream.side(old_side).len() { return .None }
+        } else {
+            if r == 0 { return .None }
+            r -= 1
+        }
+        if a.line_of(old_side, r) is .Some(l) && l.part == 0 { return .Some(r) }
+    }
+}
+
+/// Scrolls so a row has `scroll_off` rows around it.
+pub fn App.follow_row(mut a: App, old_side: bool, row: u64) {
+    let top = a.side_top(old_side)
+    let off = std.num.min(a.scroll_off, a.body_rows.saturating_sub(1) / 2)
+    if row < top + off {
+        a.position = a.stream.scroll.position_of_row(row.saturating_sub(off), old_side)
+    } else if row + off + 1 > top + a.body_rows {
+        a.position = a.stream.scroll.position_of_row((row + off + 1).saturating_sub(a.body_rows), old_side)
+    }
+}
+
+/// Switches between the split and the unified layout, on the same line.
+pub fn App.set_unified(mut a: App, unified: bool) {
+    if unified == a.unified { return }
+    a.unified = unified
+    if unified {
+        a.split_panes = a.panes
+        // The column is drawn where the new side goes, at full width.
+        a.panes = .New
+    } else {
+        a.panes = a.split_panes
+    }
+    a.visual = false
+    a.rebuild_rows()
+}
+
+/// `c`: whole files, or only the changes.
+pub fn App.toggle_whole_file(mut a: App) {
+    let change = a.current_change()
+    let file = a.current_file()
+    a.whole_file = !a.whole_file
+    // The changes-only view starts again with every fold closed.
+    a.opened = []
+    let wrap = a.stream.wrap
+    a.replace_stream(wrap)
+    // Stay on the same change, or on the same file when it has none above the view.
+    let starts = a.stream.change_starts(a.scroll_off)
+    let i = change.saturating_sub(1)
+    a.position = if i < starts.len() && a.stream.file_at(starts[i]) == file { starts[i] } else { a.stream.header_position(file) }
+    // Folded lines are not searched, so the matches change with the folds.
+    a.refresh_search()
+}
+
+/// Whether something on screen moves: a job runs, or Claude answers a note.
+pub fn App.spinning(a: App) -> bool {
+    a.job.is_some() || (a.definition is .Some(v) && !a.definition_ages.contains(v.age_key()))
+        || a.notes.any { n => n.is_open() && a.is_answering(n) }
+}
+
+/// The key of the current result in `App.definition_ages`.
+pub fn DefinitionView.age_key(v: DefinitionView) -> AgeKey {
+    AgeKey {
+        revision: v.revision.clone(),
+        path: v.results[v.current].path.clone(),
+        line: v.results[v.current].line,
+    }
+}
+
+/// Whether Claude took this request and works on the answer.
+pub fn App.is_answering(a: App, note: ribbon.notes.Note) -> bool { !note.id.is_empty() && a.answering.contains(note.id) }
+
+/// How many blocks of all files are marked reviewed.
+pub fn App.reviewed_count(a: App) -> u64 {
+    let count: u64 = 0
+    for f in a.files { count += f.block_reviewed.count { reviewed => reviewed } }
+    count
+}

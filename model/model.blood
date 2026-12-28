@@ -1,0 +1,287 @@
+/// The line diff, change blocks, and the IntelliJ-style scroll mapping between the two sides.
+namespace ribbon.model
+
+/// One run of changed lines: old `[a0, a1)` against new `[b0, b1)`.
+@derive(Copy, Eq)
+pub struct Block {
+    pub a0: u64
+    pub a1: u64
+    pub b0: u64
+    pub b1: u64
+}
+
+@derive(Copy, Eq)
+pub enum BlockKind { Insert, Delete, Modify }
+
+pub fn Block.kind(b: Block) -> BlockKind {
+    if b.a0 == b.a1 { .Insert } else if b.b0 == b.b1 { .Delete } else { .Modify }
+}
+
+/// The line diff of two files.
+pub struct Model {
+    pub old: Vec<str>
+    pub new: Vec<str>
+    /// Changes worth showing.
+    pub blocks: Vec<Block>
+    /// Changes that only touch ignored text (comments, blank lines): kept so both sides stay
+    /// aligned, but not highlighted or counted.
+    pub quiet: Vec<Block>
+    /// Changed byte ranges per line, for word-level highlights inside modified blocks.
+    pub old_inline: Vec<Vec<ribbon.edits.Range>>
+    pub new_inline: Vec<Vec<ribbon.edits.Range>>
+}
+
+/// The new line paired with old line `old`, when `old` is not part of a shown change: the same
+/// line of an unchanged stretch, or the start of a quiet change that holds it.
+pub fn Model.new_line_outside_changes(m: Model, old: u64) -> Option<u64> {
+    // Each change before the line moves it by the difference of the change's two sides.
+    let line = old
+    for b in m.blocks {
+        if old < b.a0 { break }
+        if old < b.a1 { return .None }
+        line = line + (b.b1 - b.b0) - (b.a1 - b.a0)
+    }
+    for q in m.quiet {
+        if old < q.a0 { break }
+        if old < q.a1 { return .Some(q.b0) }
+        line = line + (q.b1 - q.b0) - (q.a1 - q.a0)
+    }
+    .Some(line)
+}
+
+/// Splits text into lines, with `\r\n` read as `\n` and no empty last line after a final newline.
+pub fn split_lines(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let start: u64 = 0
+    while start < text.len() {
+        let end = text.find_from("\n", start) ?? text.len()
+        let stop = if end < text.len() && end > start && text.byte(end - 1) == '\r' { end - 1 } else { end }
+        out.push(text[start..stop].clone())
+        start = end + 1
+    }
+    out
+}
+
+/// The comparison keys of the old and new lines.
+pub struct Keys {
+    pub old: Vec<str>
+    pub new: Vec<str>
+}
+
+/// Diffs two files by line. With `keys`, lines compare by their keys instead of their text
+/// (whitespace or comments removed), and a change whose lines all have empty keys is quiet.
+pub fn from_lines(move old: Vec<str>, move new: Vec<str>, keys: Option<Keys>) -> Model {
+    let ops = if keys is .Some(k) {
+        ribbon.edits.diff(k.old, k.new, ribbon.edits.MAX_EDITS)
+    } else {
+        ribbon.edits.diff(old, new, ribbon.edits.MAX_EDITS)
+    }
+    let blocks: Vec<Block> = []
+    let quiet: Vec<Block> = []
+    for op in ops {
+        if op.equal { continue }
+        let block = Block { a0: op.old.start, a1: op.old.end, b0: op.new.start, b1: op.new.end }
+        if is_quiet(block, keys) { quiet.push(block) } else { blocks.push(block) }
+    }
+    let old_inline = Vec.filled<Vec<ribbon.edits.Range>>(old.len(), [])
+    let new_inline = Vec.filled<Vec<ribbon.edits.Range>>(new.len(), [])
+    for block in blocks {
+        if !(block.kind() is .Modify) { continue }
+        for (i, j) in pair_lines(old[block.a0..block.a1], new[block.b0..block.b1]) {
+            let (a, b) = (block.a0 + i, block.b0 + j)
+            let (old_ranges, new_ranges) = inline_changes(old[a], new[b])
+            old_inline[a] = move old_ranges
+            new_inline[b] = move new_ranges
+        }
+    }
+    Model { old, new, blocks, quiet, old_inline, new_inline }
+}
+
+priv fn is_quiet(block: Block, keys: Option<Keys>) -> bool {
+    let .Some(k) = keys else { return false }
+    k.old[block.a0..block.a1].all({ key => key.is_empty() })
+        && k.new[block.b0..block.b1].all({ key => key.is_empty() })
+}
+
+/// Marks the lines that are changed in a plain line diff, or among the `lookback` lines before a
+/// change. The marks are the same on both sides for lines that are equal, so ignored parts found
+/// in them give the same keys on both sides.
+pub fn near_changes(old: [str], new: [str], lookback: u64) -> (Vec<bool>, Vec<bool>) {
+    let old_marks = Vec.filled<bool>(old.len(), false)
+    let new_marks = Vec.filled<bool>(new.len(), false)
+    let ops = ribbon.edits.diff(old, new, ribbon.edits.MAX_EDITS)
+    for i in 0..ops.len() {
+        let op = ops[i]
+        if !op.equal {
+            mark(mut old_marks, op.old.start, op.old.end)
+            mark(mut new_marks, op.new.start, op.new.end)
+        } else if i + 1 < ops.len() {
+            let keep = std.num.min(op.old.len(), lookback)
+            mark(mut old_marks, op.old.end - keep, op.old.end)
+            mark(mut new_marks, op.new.end - keep, op.new.end)
+        }
+    }
+    (old_marks, new_marks)
+}
+
+priv fn mark(mut marks: Vec<bool>, from: u64, to: u64) {
+    for i in from..to { marks[i] = true }
+}
+
+/// The comparison key of a line: without whitespace (`-w`) and/or without comments.
+pub fn line_key(line: str, comments: [ribbon.edits.Range], ignore_whitespace: bool) -> str {
+    let key = ""
+    let last: u64 = 0
+    for r in comments {
+        key.push(line[last..std.num.min(r.start, line.len())])
+        last = std.num.min(r.end, line.len())
+    }
+    key.push(line[last..])
+    if ignore_whitespace { ribbon.text.squash(key).replace(" ", "") } else { ribbon.text.trim_end(key).to_owned() }
+}
+
+/// How similar (0 to 1) lines must be to be treated as edits of each other.
+const PAIR_RATIO: f32 = 0.5
+
+/// The block size above which lines are paired by position: similarity search is quadratic.
+const MAX_PAIRING: u64 = 80
+
+/// The most edits searched for inside one line. A line that needs more is not an edit of the
+/// other one that is worth marking.
+const MAX_LINE_EDITS: u64 = 512
+
+priv fn similarity(old: str, new: str) -> f32 {
+    let a = scalars(ribbon.text.trim(old))
+    let b = scalars(ribbon.text.trim(new))
+    ribbon.edits.ratio(ribbon.edits.diff(a, b, MAX_LINE_EDITS), a.len(), b.len())
+}
+
+priv fn scalars(text: str) -> Vec<u32> {
+    let out = Vec.with_capacity<u32>(text.len())
+    for c in text.chars() { out.push(c + 0) }
+    out
+}
+
+/// Pairs each old line of a changed block with its most similar new line, keeping both orders, so
+/// word highlights compare a line with its real edit rather than with whatever sits at the same
+/// position.
+priv fn pair_lines(old: [str], new: [str]) -> Vec<(u64, u64)> {
+    let (n, m) = (old.len(), new.len())
+    if n > MAX_PAIRING || m > MAX_PAIRING {
+        return [(i, i) for i in 0..std.num.min(n, m) if similarity(old[i], new[i]) >= PAIR_RATIO]
+    }
+    // Best total similarity over ordered pairings (a small alignment table).
+    let width = m + 1
+    let score = Vec.filled<f32>((n + 1) * width, 0.0)
+    let ratio = Vec.filled<f32>(n * width, 0.0)
+    for i in 0..n {
+        for j in 0..m { ratio[i * width + j] = similarity(old[i], new[j]) }
+    }
+    let i = n
+    while i > 0 {
+        i -= 1
+        let j = m
+        while j > 0 {
+            j -= 1
+            let r = ratio[i * width + j]
+            let best: f32 = if r >= PAIR_RATIO { r + score[(i + 1) * width + j + 1] } else { 0.0 }
+            if score[(i + 1) * width + j] > best { best = score[(i + 1) * width + j] }
+            if score[i * width + j + 1] > best { best = score[i * width + j + 1] }
+            score[i * width + j] = best
+        }
+    }
+    let pairs: Vec<(u64, u64)> = []
+    let a: u64 = 0
+    let b: u64 = 0
+    while a < n && b < m {
+        let r = ratio[a * width + b]
+        let here = score[a * width + b]
+        if r >= PAIR_RATIO && here == r + score[(a + 1) * width + b + 1] {
+            pairs.push((a, b))
+            a += 1
+            b += 1
+        } else if here == score[(a + 1) * width + b] {
+            a += 1
+        } else {
+            b += 1
+        }
+    }
+    pairs
+}
+
+@derive(Copy, Eq)
+priv enum CharClass { Word, Space, Other }
+
+priv fn class_of(c: std.text.Char) -> CharClass {
+    if std.text.is_alphanumeric(c) || c == '_' { return .Word }
+    if std.text.is_whitespace(c) { return .Space }
+    .Other
+}
+
+/// Splits code into identifier/number runs, whitespace runs, and single other characters, so a
+/// changed number inside `a.b(27500)` is its own token.
+priv fn code_tokens(line: str) -> Vec<str> {
+    let tokens: Vec<str> = []
+    let start: u64 = 0
+    let at: u64 = 0
+    let previous: Option<CharClass> = .None
+    while at < line.len() {
+        let kind = class_of(line.decode_char(at).c)
+        if previous is .Some(p) && (kind is .Other || kind != p) {
+            tokens.push(line[start..at].clone())
+            start = at
+        }
+        previous = .Some(kind)
+        at += std.text.scalar_len(line.byte(at))
+    }
+    if start < line.len() { tokens.push(line[start..].clone()) }
+    tokens
+}
+
+/// The byte ranges that differ between two lines, by code tokens. Empty when most of the line
+/// changed: then the row tint says enough and word marks would cover everything.
+priv fn inline_changes(old: str, new: str) -> (Vec<ribbon.edits.Range>, Vec<ribbon.edits.Range>) {
+    let old_tokens = code_tokens(old)
+    let new_tokens = code_tokens(new)
+    let ops = ribbon.edits.diff(old_tokens, new_tokens, MAX_LINE_EDITS)
+    if ribbon.edits.ratio(ops, old_tokens.len(), new_tokens.len()) < PAIR_RATIO { return ([], []) }
+    let old_ranges: Vec<ribbon.edits.Range> = []
+    let new_ranges: Vec<ribbon.edits.Range> = []
+    let old_pos: u64 = 0
+    let new_pos: u64 = 0
+    for op in ops {
+        let (gone, added) = (op.old, op.new)
+        pass_tokens(old_tokens[gone.start..gone.end], !op.equal, old, mut old_pos, mut old_ranges)
+        pass_tokens(new_tokens[added.start..added.end], !op.equal, new, mut new_pos, mut new_ranges)
+    }
+    if mostly_changed(old_ranges, old) || mostly_changed(new_ranges, new) { return ([], []) }
+    (old_ranges, new_ranges)
+}
+
+/// Moves `at` past some tokens of `line`, and adds their ranges when they changed.
+priv fn pass_tokens(
+    tokens: [str], changed: bool, line: str, mut at: u64, mut ranges: Vec<ribbon.edits.Range>,
+) {
+    for token in tokens {
+        let end = at + token.len()
+        if changed { push_range(mut ranges, at, end, line) }
+        at = end
+    }
+}
+
+priv fn mostly_changed(ranges: [ribbon.edits.Range], line: str) -> bool {
+    let total: u64 = 0
+    for r in ranges { total += r.len() }
+    total * 2 > ribbon.text.trim(line).len()
+}
+
+priv fn push_range(mut ranges: Vec<ribbon.edits.Range>, start: u64, end: u64, text: str) {
+    // Indentation and spacing changes are noise next to real word changes.
+    if ribbon.text.is_blank(text[start..end]) { return }
+    let n = ranges.len()
+    if n > 0 && ranges[n - 1].end == start {
+        ranges[n - 1].end = end
+    } else {
+        ranges.push(ribbon.edits.Range { start, end })
+    }
+}

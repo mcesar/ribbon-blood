@@ -1,0 +1,171 @@
+/// In Rex, questions, follow-ups and explain requests are pasted into Claude's pane as a message.
+/// Claude answers in the notes file, which ribbon reads every second. Outside Rex, or with no Claude
+/// pane in the session, they stay open in the notes file until the person asks Claude to answer them.
+namespace ribbon.ui
+
+const STAYS_OPEN: str = ": the request stays open, so ask Claude to answer it"
+const NO_PANE: str = "no Claude pane in this Rex session"
+
+/// Whether a new request can go to Claude's pane: one was picked before, or ribbon runs in Rex. Rex
+/// may still have no Claude: the search for one says so later.
+pub fn App.via_pane(a: App) -> bool needs { std.sys.Env, std.sys.Fs } {
+    a.agent_pane is .Some(_) || ribbon.rexpane.available()
+}
+
+/// Marks a request as handed to Claude, so it shows as being answered.
+pub fn App.take_for_pane(a: App, id: str) needs { std.sys.Fs, std.sys.Process } {
+    // Without the mark the request still goes; it only does not show as being answered.
+    let _ = try ribbon.notes.mark_taken(a.notes_file, id, std.sys.Process.pid().to_u64())
+}
+
+priv fn App.untake_all(a: App, ids: [str]) needs { std.sys.Fs } {
+    for id in ids { ribbon.notes.untake(a.notes_file, id) }
+}
+
+/// Pastes a saved request into Claude's pane, after the person picks the pane if there are more than
+/// one. `no_pane` is what to say when there is none.
+pub fn App.hand_off(mut a: App, id: str, move no_pane: Notice) needs { std.sys.Fs } {
+    a.to_send.push(id.clone())
+    a.send_waiting(move no_pane)
+}
+
+/// Hands a saved request to Claude's pane, or says `no_pane` when there is none to try.
+pub fn App.hand_off_or_say(mut a: App, to_pane: bool, id: str, move no_pane: str)
+    needs { std.sys.Fs } {
+    if to_pane { a.hand_off(id, Notice { text: no_pane, failed: false }) } else { a.say(no_pane) }
+}
+
+/// Whether a note is open, and neither with Claude nor on its way there.
+priv fn App.is_unsent(a: App, n: ribbon.notes.Note, taken: Set<str>) -> bool {
+    !n.id.is_empty() && n.is_open() && !taken.contains(n.id) && !a.to_send.contains(n.id)
+}
+
+/// `S`: pastes every open note into Claude's pane: the person's notes, the findings they chose to fix,
+/// and questions not sent yet. Notes Claude already has are left out.
+pub fn App.send_notes(mut a: App) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let taken = ribbon.notes.taken(a.notes_file)
+    let ids = [n.id.clone() for n in a.notes.view_of()[..a.label_start] if a.is_unsent(n, taken)]
+    if ids.is_empty() {
+        a.say("no open notes to send")
+        return
+    }
+    let no_pane = "$NO_PANE: ask Claude to handle the open notes"
+    if !a.via_pane() {
+        a.say(no_pane)
+        return
+    }
+    for id in ids { a.take_for_pane(id) }
+    a.to_send.append_move(move ids)
+    a.send_waiting(Notice { text: no_pane, failed: false })
+}
+
+/// Sends the requests that wait for other work to end, or for Claude's dialog to close. The event
+/// loop calls it every second.
+pub fn App.send_requests(mut a: App) needs { std.sys.Fs } {
+    if a.job is .None { a.send_waiting(Notice { text: "$NO_PANE$STAYS_OPEN", failed: true }) }
+}
+
+/// Starts to paste the waiting requests, or first the search for a pane. While other work runs they
+/// keep waiting.
+priv fn App.send_waiting(mut a: App, move no_pane: Notice) needs { std.sys.Fs } {
+    if a.to_send.is_empty() || a.pane_choice is .Some(_) { return }
+    if a.agent_pane.clone() is .Some(pane) {
+        let .Some(job) = a.start_job("sending to Claude in ${pane.place}") else { return }
+        let ids = std.mem.take(mut a.to_send)
+        let text = a.requests_text(ids)
+        a.tasks.push(.Send { job, pane: pane.clone(), text, ids: move ids })
+        return
+    }
+    let .Some(job) = a.start_job("looking for Claude's pane") else { return }
+    a.tasks.push(.FindPanes { job, ids: std.mem.take(mut a.to_send), no_pane: move no_pane })
+}
+
+/// Puts requests back in front of the waiting ones.
+priv fn App.wait_again(mut a: App, move ids: Vec<str>) {
+    ids.append_move(std.mem.take(mut a.to_send))
+    a.to_send = move ids
+}
+
+/// Leaves the waiting requests open in the notes file, and says why.
+priv fn App.drop_requests(mut a: App, why: str) needs { std.sys.Fs } {
+    a.untake_all(a.to_send)
+    a.to_send = []
+    a.fail("$why$STAYS_OPEN")
+}
+
+/// The panes found for these requests.
+pub fn App.take_panes(mut a: App, waited: bool, move ids: Vec<str>, panes: [ribbon.rexpane.Pane], move no_pane: Notice) needs { std.sys.Fs } {
+    if !waited || panes.is_empty() {
+        a.untake_all(ids)
+        if waited { a.notice = .Some(move no_pane) }
+        return
+    }
+    a.wait_again(move ids)
+    if panes.len() == 1 {
+        a.agent_pane = .Some(panes[0].clone())
+        a.send_requests()
+    } else {
+        a.pane_choice = .Some(PaneChoice { panes: panes.to_vec(), selected: 0 })
+    }
+}
+
+/// How the paste of these requests went. A failure counts even when the person stopped waiting for
+/// it: the requests must not show as being answered.
+pub fn App.take_sent(mut a: App, waited: bool, pane: ribbon.rexpane.Pane, move ids: Vec<str>, sent: Sent) needs { std.sys.Fs } {
+    match sent {
+        .Done => { if waited { a.say("sent to Claude in ${pane.place}: the answer shows here") } }
+        .Blocked => {
+            a.wait_again(move ids)
+            if waited { a.say("Claude's pane shows a dialog: the request goes when it closes") }
+        }
+        .Failed(e) => {
+            // The pane may be gone: look again next time.
+            a.agent_pane = .None
+            a.wait_again(move ids)
+            a.drop_requests("$e")
+        }
+    }
+}
+
+/// The message for Claude: each request, then where to answer.
+pub fn App.requests_text(a: App, ids: [str]) -> str needs { std.sys.Fs } {
+    let out = ""
+    let top = a.repo_path("")
+    for id in ids {
+        for n in a.notes {
+            if n.id == id { out.push(ribbon.notes.request(n, top)) }
+        }
+    }
+    out.push("ribbon sent this from its pane in Rex. Handle each in ${a.notes_file} as the ribbon-notes skill says: do what it asks or answer it, then set the reply and \"status\": \"done\".")
+    out
+}
+
+/// A key in the list of Claude's panes. The pick lasts while ribbon runs.
+pub fn App.apply_pane_choice(mut a: App, key: Key) needs { std.sys.Fs } {
+    let .Some(choice) = a.pane_choice.clone() else { return }
+    if list_move(key, choice.selected, choice.panes.len(), false) is .Some(row) {
+        a.pane_choice = .Some(PaneChoice { selected: row, ..choice })
+        return
+    }
+    match key.code {
+        code if code == terminal.KEY_ESCAPE || code == 'q' => {
+            a.pane_choice = .None
+            a.drop_requests("not sent")
+        }
+        code if code == terminal.KEY_ENTER => {
+            a.agent_pane = .Some(choice.panes[choice.selected].clone())
+            a.pane_choice = .None
+            a.send_requests()
+        }
+        _ => {}
+    }
+}
+
+/// Pastes text into Claude's pane, on a worker.
+priv fn send_text(pane: ribbon.rexpane.Pane, text: str) -> Sent needs { std.sys.Env, std.sys.Process, std.sys.Clock } {
+    if pane.blocked() { return .Blocked }
+    match try pane.send(text) {
+        .Ok(_) => .Done,
+        .Err(e) => .Failed(e.clone()),
+    }
+}

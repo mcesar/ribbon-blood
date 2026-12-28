@@ -1,0 +1,111 @@
+/// The app at the start.
+namespace ribbon.ui
+
+pub fn App.new(move diffs: Vec<FileDiff>, settings: Settings, move highlighter: ribbon.highlight.Highlighter, reported: ribbon.termcolors.TermColors, now: i64) -> App {
+    let panes: Panes = if settings.browse { .New } else { .Both }
+    let no_area = Rect { x: 0, y: 0, width: 0, height: 0 }
+    let theme = Theme.new(highlighter.colors(), reported)
+    let a = App {
+        stream: Stream.new([], StreamOptions { context: .None, wrap: .None, unified: false }, Set.new(), []),
+        theme,
+        highlighter,
+        panes,
+        split_panes: panes,
+        layout_mode: settings.layout,
+        whole_file: settings.browse,
+        browse: settings.browse,
+        context: settings.context,
+        wrap: settings.wrap,
+        scroll_off: settings.scroll_off,
+        keys: settings.keys.clone(),
+        screen: no_area,
+        left_area: no_area,
+        right_area: no_area,
+        visual_anchor: SideRow { old_side: false, row: 0 },
+        notes_file: settings.notes_file.clone(),
+        agent_file: settings.agent_context.clone(),
+        tour_file: ribbon.tour.tour_file(settings.notes_file),
+        find_moves: settings.moved,
+        reviewed_file: ribbon.reviewed.reviewed_file(settings.notes_file),
+        old_revision: settings.old_revision.clone(),
+        new_revision: settings.new_revision.clone(),
+        recent_days: settings.recent_days,
+        coverage_file: settings.coverage.clone(),
+        top: settings.top.clone(),
+        pull_request: settings.pull_request.clone(),
+        compared: settings.compared.clone(),
+        watching: settings.watch_ms is .Some(_),
+        restartable: settings.source is .Some(_),
+        now,
+        updated: now,
+    }
+    if settings.notice is .Some(text) { a.say(text.clone()) }
+    a.set_files(move diffs)
+    a.stream = a.build_stream(.None)
+    a.ask_colors()
+    a
+}
+
+/// Reads what is kept on disk beside the files, and starts on the first change.
+pub fn App.open(mut a: App) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    a.me = user_name()
+    a.remember_build()
+    a.reviewed = ribbon.reviewed.load(a.reviewed_file)
+    a.answering = ribbon.notes.taken(a.notes_file)
+    a.load_notes()
+    a.mark_reviewed()
+    a.ask_blame()
+    a.mark_coverage()
+    if a.coverage_error is .Some(text) { a.fail(text.clone()) }
+    a.stream = a.build_stream(.None)
+    let starts = a.stream.change_starts(a.scroll_off)
+    if !starts.is_empty() {
+        a.position = starts[0]
+        a.picked_change = .Some(0)
+    }
+}
+
+/// Lays out the app for a screen, before it is drawn. Gives the last scroll position.
+pub fn App.fit(mut a: App, area: Rect) -> (Layout, u64) {
+    let narrow = area.width < AUTO_UNIFIED_BELOW
+    a.set_unified(a.layout_mode is .Unified || (a.layout_mode is .Auto && narrow))
+    let parts = layout(area, a.panes)
+    // Wrapping follows the width of the code on screen. Both sides have the same width, so they
+    // wrap at the same width.
+    let shown = if a.panes is .New { parts.right } else { parts.left }
+    a.code_width = shown.width.saturating_sub(a.number_width + 1)
+    a.body_rows = parts.left.height
+    a.left_area = parts.left
+    a.right_area = parts.right
+    a.screen = area
+    let wrap: Option<u64> = if a.wrap && a.code_width > 0 { .Some(a.code_width) } else { .None }
+    // Notes wrap at the width of the code, after their two-column bar.
+    let note_width = a.code_width.saturating_sub(2)
+    let changed = wrap != a.stream.wrap || (note_width != a.note_width && !a.notes.is_empty())
+    a.note_width = note_width
+    if changed { a.rebuild(wrap) }
+    a.place_restored_top()
+    a.editor_columns = note_editor_columns(area)
+    a.help_height = std.num.max(area.height.saturating_sub(6), 1)
+    let last = a.stream.scroll.max_position(a.body_rows)
+    a.position = std.num.min(a.position, last)
+    (parts, last)
+}
+
+/// The auto layout is unified below this many columns.
+const AUTO_UNIFIED_BELOW: u64 = 120
+
+/// Draws the sides and the status line. The ribbons and the boxes come after.
+pub fn App.draw(a: App, mut buf: Buffer, parts: Layout) {
+    let (left_top, right_top) = a.stream.scroll.tops(a.position)
+    draw_side(mut buf, a, parts.left, left_top, true)
+    draw_side(mut buf, a, parts.right, right_top, false)
+    // Pin the current file's title over the first row, like a pull request page.
+    if a.sticky_file() is .Some(file) {
+        for (side, old_side) in [(parts.left, true), (parts.right, false)] {
+            if side.is_empty() { continue }
+            draw_file_title(mut buf, a, Rect { height: 1, ..side }, file, old_side, a.is_selected(old_side, a.header_row(file, old_side)))
+        }
+    }
+    draw_status(mut buf, a, parts.status, a.current_file())
+}

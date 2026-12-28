@@ -1,0 +1,515 @@
+/// Runs the cases that a small Rust program made with the original ribbon's `notes.rs`.
+namespace ribbon.notes.tests
+
+@derive(std.Json)
+struct NoteJson {
+    id: Option<str>
+    path: str
+    old_side: bool
+    range: Vec<u64>
+    anchor: Option<str>
+    summary: str
+    rationale: Option<str>
+    author: Option<str>
+    status: Option<str>
+    reply: Option<str>
+    kind: Option<str>
+    editable: bool
+}
+
+fn nullable(text: str) -> Option<str> { if text.is_empty() { .None } else { .Some(text.clone()) } }
+
+fn to_json(n: ribbon.notes.Note) -> std.json.Value fails { std.json.Bad } {
+    std.json.decode<std.json.Value>(std.json.encode(NoteJson {
+        id: nullable(n.id),
+        path: n.path.clone(),
+        old_side: n.old_side,
+        range: [n.first, n.last],
+        anchor: n.anchor.clone(),
+        summary: n.summary.clone(),
+        rationale: nullable(n.rationale),
+        author: nullable(n.author),
+        status: nullable(n.status),
+        reply: nullable(n.reply),
+        kind: nullable(n.kind),
+        editable: n.editable,
+    }))?
+}
+
+fn to_note(j: NoteJson) -> ribbon.notes.Note {
+    ribbon.notes.Note {
+        id: j.id.clone() ?? "",
+        path: j.path.clone(),
+        old_side: j.old_side,
+        first: j.range[0],
+        last: j.range[1],
+        anchor: j.anchor.clone(),
+        summary: j.summary.clone(),
+        rationale: j.rationale.clone() ?? "",
+        author: j.author.clone() ?? "",
+        status: j.status.clone() ?? "",
+        reply: j.reply.clone() ?? "",
+        kind: j.kind.clone() ?? "",
+        editable: j.editable,
+    }
+}
+
+@derive(std.Json)
+struct Parsed {
+    note: std.json.Value
+    is_open: bool
+    is_undecided: bool
+    is_question: bool
+    is_finding: bool
+    state: Option<str>
+    lines: Vec<str>
+    place: Option<u64>
+    width: u64
+    /// The kind and the text of each row.
+    rows: Vec<Vec<str>>
+}
+
+@derive(std.Json)
+struct ParseResult {
+    err: Option<str>
+    notes: Option<Vec<Parsed>>
+}
+
+@derive(std.Json)
+struct Op {
+    op: str
+    note: Option<NoteJson>
+    id: Option<str>
+    status: Option<str>
+    text: Option<str>
+}
+
+@derive(std.Json)
+struct Step {
+    op: Op
+    error: Option<str>
+    file: Option<str>
+}
+
+@derive(std.Json)
+struct Case {
+    kind: str
+    @std.Json(rename: "in")
+    text: Option<str>
+    editable: Option<bool>
+    result: Option<ParseResult>
+    width: Option<u64>
+    rows: Option<Vec<str>>
+    setup: Option<str>
+    error: Option<str>
+    ops: Option<Vec<Step>>
+}
+
+/// True for an error the Rust code did not give: it skipped fields of the wrong type.
+fn is_stricter(e: ribbon.notes.Error) -> bool {
+    for words in [" is not a string", " is not a whole number", " is not a number", " is not a list", " is not an object", " does not have two numbers"] {
+        if e.message.ends_with(words) { return true }
+    }
+    false
+}
+
+fn check_parse(c: Case, mut t: ribbon.fields.tests.Tally) fails { std.json.Bad } {
+    let text = c.text.clone() ?? ""
+    let .Some(want) = c.result else {
+        t.wrong.push("no result for $text")
+        return
+    }
+    let notes = try { ribbon.notes.parse(text, c.editable ?? false)? } catch {
+        e => {
+            if want.err.is_none() {
+                if is_stricter(e) { t.skipped += 1 } else { t.wrong.push("$text gives $e") }
+            }
+            return
+        }
+    }
+    let wanted = want.notes.clone() ?? []
+    if want.err.is_some() || wanted.len() != notes.len() {
+        t.wrong.push("$text gives ${notes.len()} notes")
+        return
+    }
+    for i in 0..notes.len() {
+        let n = notes[i]
+        let w = wanted[i]
+        t.expect(ribbon.fields.tests.same(to_json(n)?, w.note), "$text: note $i")
+        t.expect(n.is_open() == w.is_open && n.is_undecided() == w.is_undecided, "$text: open $i")
+        t.expect(n.is_question() == w.is_question && n.is_finding() == w.is_finding, "$text: kind $i")
+        t.expect(n.state() == w.state, "$text: state $i")
+        t.expect(ribbon.notes.place(n, w.lines) == w.place, "$text: place $i")
+        let rows: Vec<Vec<str>> = []
+        for r in ribbon.notes.rows(n, w.width) { rows.push(["${r.part}".replace("Part.", ""), r.text.clone()]) }
+        t.expect(rows == w.rows, "$text: rows $i, ${std.json.encode(rows)}")
+    }
+}
+
+/// Notes files are the same when they hold the same notes: the Rust code wrote an empty text or a
+/// `null` where ribbon now leaves the field out.
+fn same_file(got: str, want: str) -> bool {
+    let .Ok(a) = try std.json.decode<std.json.Value>(got) else { return got == want }
+    let .Ok(b) = try std.json.decode<std.json.Value>(want) else { return false }
+    ribbon.fields.tests.same(ribbon.fields.tests.without(a, is_absent), ribbon.fields.tests.without(b, is_absent))
+}
+
+fn is_absent(key: str, value: std.json.Value) -> bool {
+    let empty = value is .Null
+    if value is .Str(s) && s.is_empty() && key != "anchor" { empty = true }
+    let known = false
+    for name in ["id", "newRange", "oldRange", "anchor", "rationale", "author", "status", "kind", "reply"] {
+        if key == name { known = true }
+    }
+    known && empty
+}
+
+fn run_op(path: str, op: Op) needs { std.sys.Fs } fails { ribbon.notes.Error, std.sys.IoError } {
+    match op.op {
+        "add" => {
+            if op.note is .Some(n) { ribbon.notes.add(path, to_note(n))? }
+        }
+        "set_status" => ribbon.notes.set_status(path, op.id.clone() ?? "", op.status.clone() ?? "")?,
+        "remove" => ribbon.notes.remove(path, op.id.clone() ?? "")?,
+        "write" => {
+            std.sys.Fs.make_dir_all(ribbon.notes.dir_of(path))?
+            std.sys.Fs.write_atomic(path, op.text.clone() ?? "")?
+        }
+        "delete" => {
+            let _ = try std.sys.Fs.remove(path)
+        }
+        _ => { fail ribbon.notes.Error { message: "unknown operation ${op.op}" } }
+    }
+}
+
+/// Runs one step on the notes file, and returns why it failed.
+fn run_step(path: str, step: Step, name: str, mut t: ribbon.fields.tests.Tally) -> Option<ribbon.notes.Error> needs { std.sys.Fs } fails { std.json.Bad, std.sys.IoError } {
+    if step.op.op != "load" {
+        try { run_op(path, step.op)? } catch {
+            ribbon.notes.Error { message } => { return .Some(ribbon.notes.Error { message: message.clone() }) }
+            _ => ?
+        }
+        return .None
+    }
+    let notes = try { ribbon.notes.load(path, true)? } catch { e => { return .Some(e.clone()) } }
+    let items: Vec<std.json.Value> = []
+    for n in notes { items.push(to_json(n)?) }
+    // The case has the notes that a load found in the place of the error.
+    let want = std.json.decode<std.json.Value>(step.error.clone() ?? "") ?? std.json.Value.Null
+    t.expect(ribbon.fields.tests.same(ribbon.fields.list_value(items), want), "$name: other notes")
+    .None
+}
+
+fn check_step(path: str, step: Step, mut t: ribbon.fields.tests.Tally) needs { std.sys.Fs } fails { std.json.Bad, std.sys.IoError } {
+    let name = "step ${t.cases}, ${step.op.op}"
+    t.cases += 1
+    let failure = run_step(path, step, name, mut t)?
+    if failure is .Some(e) && is_stricter(e) {
+        // Go on from the file that the Rust code wrote.
+        t.skipped += 1
+        if step.file is .Some(text) { std.sys.Fs.write_atomic(path, text)? }
+        return
+    }
+    let want_failure = step.error.is_some() && !(step.op.op == "load" && (step.error.clone() ?? "").starts_with("["))
+    t.expect(failure.is_some() == want_failure, "$name: other error")
+    let text = (try std.sys.Fs.read_text(path)).ok()
+    if step.file is .Some(want) {
+        t.expect(same_file(text.clone() ?? "", want), "file after $name:\n${text.clone() ?? "none"}\nwant\n$want")
+    } else {
+        t.expect(text.is_none(), "a file after $name")
+    }
+}
+
+fn check_io(root: str, setup: str, error: Option<str>, mut t: ribbon.fields.tests.Tally) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = ribbon.notes.notes_file(root)
+    match setup {
+        "dir-is-file" => {
+            std.sys.Fs.make_dir_all(root)?
+            std.sys.Fs.write_atomic(std.path.join(root, ".ribbon"), "x")?
+        }
+        "notes-is-dir" | "load-dir" => std.sys.Fs.make_dir_all(path)?,
+        _ => {
+            std.sys.Fs.make_dir_all(ribbon.notes.dir_of(path))?
+            std.sys.Fs.write_atomic(path, b"{\xff}")?
+        }
+    }
+    let failed = if setup.starts_with("load") {
+        (try ribbon.notes.load(path, true)).is_err()
+    } else {
+        try {
+            ribbon.notes.add(path, ribbon.notes.Note { id: "n1", path: "a", first: 1, last: 1, summary: "s", editable: true })?
+            false
+        } catch { _ => true }
+    }
+    t.expect(failed == error.is_some(), "io $setup")
+}
+
+test "matches the Rust cases" {
+    provide { std.sys.Host } {
+        let t = ribbon.fields.tests.Tally.new()
+        let steps = ribbon.fields.tests.Tally.new()
+        let dir = std.test.TempDir.with_prefix("ribbon-notes")?
+        defer std.test.TempDir.close_quiet(move dir)
+        for line in std.sys.Fs.read_text("notes/testdata/notes_cases.jsonl")?.lines() {
+            let c = std.json.decode<Case>(line)?
+            t.cases += 1
+            match c.kind {
+                "parse" => check_parse(c, mut t)?,
+                "wrap" => t.expect(ribbon.notes.wrap(c.text.clone() ?? "", c.width ?? 0) == (c.rows.clone() ?? []), "wrap $line"),
+                "io" => {
+                    let setup = c.setup.clone() ?? ""
+                    check_io(std.path.join(dir.path(), setup), setup, c.error, mut t)?
+                }
+                "ops" => {
+                    let path = ribbon.notes.notes_file(std.path.join(dir.path(), "ops"))
+                    for step in c.ops.clone() ?? [] { check_step(path, step, mut steps)? }
+                }
+                _ => t.wrong.push("unknown kind ${c.kind}"),
+            }
+        }
+        t.print("notes")
+        steps.print("notes file steps")
+        assert t.wrong.is_empty()
+        assert steps.wrong.is_empty()
+        assert t.cases == 2117
+        assert steps.cases == 400
+        assert t.skipped <= 15
+    }
+}
+
+const HUNK_EXAMPLE: str = r#"{
+      "version": 1,
+      "summary": "Improves matching.",
+      "files": [
+        { "path": "src/search.ts", "summary": "Scores matches.",
+          "annotations": [
+            { "newRange": [15, 35], "summary": "Prefix matches rank first.", "rationale": "The top result should be the obvious one.", "author": "sonnet" },
+            { "oldRange": [3, 4], "summary": "Old loop removed." } ] } ] }"#
+
+test "reads Hunk's agent context" {
+    let notes = ribbon.notes.parse(HUNK_EXAMPLE, false)?
+    assert notes.len() == 2
+    assert notes[0].path == "src/search.ts" && !notes[0].old_side && notes[0].first == 15 && notes[0].last == 35
+    assert notes[0].author == "sonnet"
+    assert notes[0].rationale == "The top result should be the obvious one."
+    assert notes[1].old_side && notes[1].first == 3 && notes[1].last == 4
+    assert !notes[0].is_open()
+    assert (try ribbon.notes.parse(r#"{"files":[{"path":"a","annotations":[{"newRange":[0,1],"summary":"x"}]}]}"#, true)).is_err()
+}
+
+fn sample(id: str) -> ribbon.notes.Note {
+    ribbon.notes.Note { id: id.clone(), path: "src/a.ts", first: 3, last: 4, anchor: .Some("  return x"), summary: "Use a constant", author: "you", status: "open", editable: true }
+}
+
+fn adds(path: str, id: str) -> bool needs { std.sys.Fs } {
+    try {
+        ribbon.notes.add(path, sample(id))?
+        true
+    } catch { _ => false }
+}
+
+const REWRITTEN: str = r#"{
+  "version": 1,
+  "files": [
+    {
+      "path": "src/a.ts",
+      "annotations": [
+        {
+          "id": "n1",
+          "newRange": [
+            3,
+            4
+          ],
+          "anchor": "  return x",
+          "summary": "Use a constant",
+          "author": "you",
+          "status": "done",
+          "reply": "Done.",
+          "extra": 1.50,
+          "deep": {
+            "b": [
+              1,
+              {
+                "a": null
+              }
+            ]
+          }
+        },
+        {
+          "id": "n2",
+          "newRange": [
+            9,
+            9
+          ],
+          "anchor": "  return x",
+          "summary": "Use a constant",
+          "author": "you",
+          "status": "open"
+        }
+      ],
+      "fileExtra": []
+    }
+  ],
+  "summary": "é <x>"
+}
+"#
+
+test "adds and removes notes and keeps other fields" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("ribbon-notes")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = ribbon.notes.notes_file(dir.path())
+        ribbon.notes.add(path, sample("n1"))?
+        // Claude marks it done and adds fields ribbon doesn't know, at each level.
+        let text = std.sys.Fs.read_text(path)?
+        text = text.replace("\"open\"", "\"done\", \"reply\": \"Done.\", \"extra\": 1.50, \"deep\": {\"b\": [1, {\"a\": null}]}")
+        text = text.replace("\"version\": 1,", "\"version\": 1, \"summary\": \"é <x>\",")
+        text = text.replace("\"annotations\":", "\"fileExtra\": [], \"annotations\":")
+        std.sys.Fs.write_atomic(path, text)?
+        let second = sample("n2")
+        second.first = 9
+        second.last = 9
+        ribbon.notes.add(path, second)?
+        let read = ribbon.notes.load(path, true)?
+        assert read.len() == 2
+        assert read[0].status == "done" && read[0].reply == "Done."
+        assert std.sys.Fs.read_text(path)? == REWRITTEN
+        assert std.sys.Fs.read_text(dir.join(".ribbon/.gitignore")?)? == "*\n"
+        ribbon.notes.remove(path, "n1")?
+        let left = ribbon.notes.load(path, true)?
+        assert left.len() == 1 && left[0].id == "n2"
+        // A broken file is never overwritten.
+        std.sys.Fs.write_atomic(path, "{ broken")?
+        assert !adds(path, "n3")
+        assert std.sys.Fs.read_text(path)? == "{ broken"
+        // The file and its .gitignore: no temporary file is left.
+        assert std.sys.Fs.list(dir.join(".ribbon")?)?.len() == 2
+    }
+}
+
+test "places notes by their anchor text" {
+    let lines = ["a", "b", "target", "c", "target"]
+    let note = ribbon.notes.Note { path: "f", first: 1, last: 2, summary: "s", anchor: .Some("target"), editable: true }
+    // Line 2 is "b" now: the nearest "target" is line index 2.
+    assert ribbon.notes.place(note, lines) == .Some(2)
+    note.anchor = .None
+    assert ribbon.notes.place(note, lines) == .Some(1)
+    note.first = 40
+    note.last = 50
+    assert ribbon.notes.place(note, lines) == .Some(4)
+    assert ribbon.notes.place(note, []) == .None
+}
+
+test "explain requests keep their file only inside the explain folder" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("ribbon-notes")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = ribbon.notes.notes_file(dir.path())
+        ribbon.notes.add(path, ribbon.notes.Note {
+            id: "n1", path: "a.go", first: 1, last: 2, summary: "Show a diagram of these lines.", author: "you", status: "open", kind: "explain",
+            artifact: ribbon.notes.explain_file("n1", true), editable: true,
+        })?
+        let got = ribbon.notes.load(path, true)?
+        assert got[0].artifact == ".ribbon/explain/n1-diagram.png"
+        assert got[0].is_ask() && got[0].is_explain() && got[0].is_open()
+    }
+    assert ribbon.notes.artifact_path(".ribbon/explain/n1.md") == ".ribbon/explain/n1.md"
+    assert ribbon.notes.artifact_path("./.ribbon/explain/n1.md") == ".ribbon/explain/n1.md"
+    for outside in [".ribbon/explain/../notes.json", "/tmp/.ribbon/explain/n1.png", ".ribbon/explain/", ".ribbon/explain", "src/main.go", ""] {
+        assert ribbon.notes.artifact_path(outside) == ""
+    }
+}
+
+fn follows_up(path: str, id: str) -> bool needs { std.sys.Fs } {
+    try {
+        ribbon.notes.follow_up(path, id, "And the error case?")?
+        true
+    } catch { _ => false }
+}
+
+test "follow-ups go in the thread and open the question again" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("ribbon-notes")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = ribbon.notes.notes_file(dir.path())
+        ribbon.notes.add(path, ribbon.notes.Note { id: "q1", path: "a.go", first: 3, last: 4, summary: "Why?", author: "you", status: "open", kind: "question" })?
+        ribbon.notes.answer(path, "q1", "Because.")?
+        assert ribbon.notes.load(path, true)?[0].state() == .Some("done")
+        assert follows_up(path, "q1")
+        let note = ribbon.notes.load(path, true)?[0].clone()
+        assert note.is_open() && note.reply == "Because."
+        assert note.waiting() == .Some("And the error case?")
+        note.thread.push(ribbon.notes.Message { author: "claude", text: "It returns early." })
+        assert note.waiting() == .None
+        let rows = ribbon.notes.rows(note, 40)
+        assert rows[rows.len() - 1] == ribbon.notes.Row { part: .Reply, text: "↳ It returns early." }
+        assert !follows_up(path, "nope")
+    }
+}
+
+test "a request says what to answer and writes the template" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("ribbon-notes")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let top = dir.path().clone()
+        let note = ribbon.notes.Note { id: "q1", path: "a.go", old_side: true, first: 3, last: 3, summary: "Why?", kind: "question", reply: "Because." }
+        assert ribbon.notes.request(note, top) == "question q1 on a.go:3 (old side): Why?\n"
+        note.thread = [
+            ribbon.notes.Message { author: "you", text: "Sure?" },
+            ribbon.notes.Message { author: "claude", text: "Yes." },
+            ribbon.notes.Message { author: "you", text: "Then?" },
+        ]
+        assert ribbon.notes.request(note, top) == "question q1 on a.go:3 (old side): Why?\n  you answered: Because.\n  they asked: Sure?\n  you answered: Yes.\n  Follow-up: Then?\n  Answer it: add {\"author\": \"claude\", \"text\": \"...\"} to the note's \"thread\" and set \"status\": \"done\"; keep \"reply\" as it is.\n"
+        let explain = ribbon.notes.Note { path: "a.go", first: 1, last: 2, summary: "Pseudo code", kind: "explain", artifact: ribbon.notes.explain_file("n1", false) }
+        let text = ribbon.notes.request(explain, top)
+        assert text.starts_with("explain ? on a.go:1-2: Pseudo code\n  First write $top/.ribbon/explain/n1-pseudo.png: high-level pseudo code")
+        assert text.contains("imports $top/.ribbon/explain/clrs.typ (its first lines")
+        // The template has the text of the original file.
+        assert std.sys.Fs.read_text("$top/.ribbon/explain/clrs.typ")? == std.sys.Fs.read_text("notes/testdata/clrs.typ")?
+    }
+}
+
+test "only a running process counts as handling a request" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("ribbon-notes")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let file = ribbon.notes.notes_file(dir.path())
+        assert ribbon.notes.taken(file).is_empty()
+        ribbon.notes.mark_taken(file, "n1", std.sys.Process.pid().to_u64())?
+        // Above the largest process id of macOS and Linux.
+        ribbon.notes.mark_taken(file, "n2", 99_999_999)?
+        std.sys.Fs.write_atomic("${ribbon.notes.taken_dir(file)}/n3", "not a number")?
+        assert ribbon.notes.taken(file).items() == ["n1"]
+        ribbon.notes.untake(file, "n1")
+        assert ribbon.notes.taken(file).is_empty()
+    }
+}
+
+test "a tour stop has a border" {
+    let top = ribbon.notes.Note { path: "a", first: 1, last: 1, summary: "s", kind: ribbon.notes.KIND_TOUR_TOP }
+    assert ribbon.notes.rows(top, 20) == [ribbon.notes.Row { part: .Border, text: "" }]
+    top.kind = ribbon.notes.KIND_TOUR
+    let rows = ribbon.notes.rows(top, 20)
+    assert rows.len() == 3 && rows[2].part == .Border
+}
+
+fn write_often(path: str, writer: u64) -> u64 needs { std.sys.Fs } {
+    let failed: u64 = 0
+    let value: Vec<u64> = [writer]
+    for _ in 0..25 {
+        if (try ribbon.notes.write_json(path, value)).is_err() { failed += 1 }
+    }
+    failed
+}
+
+test "writers in parallel each use a temporary file of their own" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let dir = std.test.TempDir.with_prefix("ribbon-notes")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = dir.join("notes.json")?
+        let writers: Vec<u64> = [0, 1, 2, 3, 4, 5, 6, 7]
+        for failed in std.tasks.par_map(writers, { w => write_often(path, w) }) { assert failed == 0 }
+        assert std.json.decode<Vec<u64>>(std.sys.Fs.read_text(path)?)?.len() == 1
+        assert std.sys.Fs.list(dir.path())?.len() == 2
+    }
+}

@@ -1,0 +1,167 @@
+namespace ribbon.status.tests
+
+@derive(std.Json)
+struct Head { f: str }
+
+@derive(std.Json)
+struct PieceCase { priority: u8, right: bool, spans: Vec<Vec<std.json.Value>> }
+
+@derive(std.Json)
+struct FitCase { pieces: Vec<PieceCase>, width: u64, out: Vec<Vec<std.json.Value>> }
+
+@derive(std.Json)
+struct HelpCase { filter: str, out: Vec<Vec<Option<str>>> }
+
+@derive(std.Json)
+struct BarCase { done: u64, total: u64, cells: u64, out: str }
+
+@derive(std.Json)
+struct AgoCase { seconds: u64, out: str }
+
+/// A span is [content, style] in the file.
+fn spans_of(pairs: Vec<Vec<std.json.Value>>) -> Vec<ribbon.status.Span<u64>> fails { std.json.Bad } {
+    let out: Vec<ribbon.status.Span<u64>> = []
+    for pair in pairs {
+        out.push(ribbon.status.styled(std.json.decode<str>(std.json.encode(pair[0]))?, std.json.decode<u64>(std.json.encode(pair[1]))?))
+    }
+    out
+}
+
+fn show_spans(spans: Vec<ribbon.status.Span<u64>>) -> str {
+    let out = ""
+    for s in spans { out.push("[${s.content}|${s.style}]") }
+    out
+}
+
+/// Keys the program that made the file does not have, and one whose text differs from it: they
+/// are left out on both sides.
+const OTHER_KEYS: [str; 5] = ["E", "} then ?", "Ctrl-R", "S", "a"]
+
+fn is_other_key(key: str) -> bool {
+    for k in OTHER_KEYS {
+        if k == key { return true }
+    }
+    false
+}
+
+/// The rows without `OTHER_KEYS`, and without group titles left with no keys.
+fn without_other_keys(rows: Vec<ribbon.status.HelpRow>) -> Vec<ribbon.status.HelpRow> {
+    let out: Vec<ribbon.status.HelpRow> = []
+    let title = ""
+    for row in rows {
+        match row {
+            .Title(t) => { title = t.clone() }
+            .Key { key, .. } => {
+                if is_other_key(key) { continue }
+                if !title.is_empty() { out.push(.Title(std.mem.take(mut title))) }
+                out.push(row.clone())
+            }
+        }
+    }
+    out
+}
+
+fn show_rows(rows: Vec<ribbon.status.HelpRow>) -> str {
+    let out = ""
+    for row in rows {
+        match row {
+            .Title(t) => out.push("# $t\n"),
+            .Key { key, text } => out.push("$key: $text\n"),
+        }
+    }
+    out
+}
+
+test "the status line and the help match the Rust cases" {
+    provide { std.sys.Host } {
+        let counts: Map<str, u64> = Map.new()
+        let wrong: Vec<str> = []
+        for line in std.sys.Fs.read_text("status/testdata/rust_cases.jsonl")?.lines() {
+            let head: Head = std.json.decode<Head>(line)?
+            let got = ""
+            let want = ""
+            match head.f {
+                "fit" => {
+                    let c: FitCase = std.json.decode<FitCase>(line)?
+                    let pieces: Vec<ribbon.status.Piece<u64>> = []
+                    for p in c.pieces {
+                        let spans = spans_of(p.spans)?
+                        pieces.push(if p.right { ribbon.status.right(p.priority, move spans) } else { ribbon.status.left(p.priority, move spans) })
+                    }
+                    got = show_spans(ribbon.status.fit(pieces, c.width, 1))
+                    want = show_spans(spans_of(c.out)?)
+                }
+                "help_rows" => {
+                    let c: HelpCase = std.json.decode<HelpCase>(line)?
+                    let rows: Vec<ribbon.status.HelpRow> = []
+                    for r in c.out {
+                        let text = r[1].clone() ?? "?"
+                        rows.push(if r[0].clone() is .Some(key) { .Key { key, text } } else { .Title(text) })
+                    }
+                    want = show_rows(without_other_keys(rows))
+                    got = show_rows(without_other_keys(ribbon.status.help_rows(c.filter)))
+                }
+                "bar" => {
+                    let c: BarCase = std.json.decode<BarCase>(line)?
+                    got = ribbon.status.bar(c.done, c.total, c.cells)
+                    want = c.out.clone()
+                }
+                "ago" => {
+                    let c: AgoCase = std.json.decode<AgoCase>(line)?
+                    got = ribbon.status.ago(c.seconds)
+                    want = c.out.clone()
+                }
+                _ => { got = "unknown case" }
+            }
+            if got != want { wrong.push("$line\n got $got\nwant $want") }
+            counts.insert(head.f.clone(), (counts.lookup(head.f) ?? 0) + 1)
+        }
+        for name in ["fit", "help_rows", "bar", "ago"] { std.sys.Stdio.eprintln("$name: ${counts.lookup(name) ?? 0} cases") }
+        for i in 0..std.num.min(wrong.len(), 5) { std.sys.Stdio.eprintln(wrong[i]) }
+        assert (counts.lookup("fit") ?? 0) == 4000
+        assert (counts.lookup("help_rows") ?? 0) == 500
+        assert (counts.lookup("bar") ?? 0) == 1000
+        assert (counts.lookup("ago") ?? 0) == 1000
+        assert wrong.is_empty()
+    }
+}
+
+fn raw(text: str) -> Vec<ribbon.status.Span<u64>> { [ribbon.status.styled(text.clone(), 0)] }
+
+fn fitted(columns: u64) -> str {
+    let pieces: Vec<ribbon.status.Piece<u64>> = [
+        ribbon.status.left(10, raw("main.rs 1/2")),
+        ribbon.status.left(3, raw("+5 −2")),
+        ribbon.status.left(6, raw("2 open notes")),
+        ribbon.status.right(9, raw("K keys")),
+        ribbon.status.right(4, raw("n next")),
+    ]
+    let out = ""
+    for s in ribbon.status.fit(pieces, columns, 0) { out.push(s.content) }
+    out
+}
+
+test "drops the least important pieces first" {
+    let wide = fitted(80)
+    assert std.text.str_width(wide) == 80
+    assert wide.starts_with(" main.rs 1/2  ·  +5 −2  ·  2 open notes")
+    assert wide.ends_with("K keys   n next ")
+    let narrow = fitted(40)
+    assert std.text.str_width(narrow) == 40
+    assert !narrow.contains("+5") && !narrow.contains("n next")
+    assert narrow.contains("main.rs") && narrow.contains("open notes") && narrow.contains("K keys")
+    assert fitted(14).contains("main.rs 1/2")
+}
+
+test "filters the keys" {
+    let found = show_rows(ribbon.status.help_rows("copy"))
+    assert found.contains("\nY: ")
+    assert !found.contains("\nq: ") && !found.contains("\nv: ")
+    assert ribbon.status.help_rows("zzzz").is_empty()
+    assert ribbon.status.help_rows(" COPY\u{3000}Patch ").len() == 2
+}
+
+test "lists the keys that need the new text" {
+    let all = show_rows(ribbon.status.help_rows(""))
+    for key in OTHER_KEYS { assert all.contains("\n$key: ") }
+}

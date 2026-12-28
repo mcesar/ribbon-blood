@@ -1,0 +1,105 @@
+/// The text of `ribbon --help`.
+namespace ribbon.cli
+
+pub const HELP: str = r##"ribbon - side-by-side diff with IntelliJ-style ribbons (Kitty graphics)
+
+USAGE:
+    ribbon [OPTIONS] [GIT-DIFF-ARGS...]   changes from git, like `git diff` (the default)
+    ribbon [OPTIONS] OLD NEW              two files, or two folders (git difftool --dir-diff)
+    ribbon show [COMMIT] [-- PATHS]       one commit, like `git show` (default: HEAD)
+    ribbon stash [STASH] [-- PATHS]       one stash, like `git stash show -p`
+    ribbon browse [PATHS...]              read files with no changes, with tours and notes
+                                          (paths are git pathspecs; default: all tracked files)
+    ribbon pr [NUMBER|URL|list] [-- PATHS]
+                                          a pull request, with `gh`: this branch's, or else
+                                          pick one of the open ones (`list` always picks)
+    ribbon FILE.patch | ribbon -          a patch file, or a patch on stdin:
+                                          git show | ribbon, or as git's pager:
+                                          git config pager.diff ribbon
+    ribbon PATH OLD-FILE OLD-HEX OLD-MODE NEW-FILE NEW-HEX NEW-MODE [NEW-PATH INFO]
+                                          (as GIT_EXTERNAL_DIFF)
+    ribbon view FILE                      show the file of an explain request: a PNG as an
+                                          image, other files with colors in less
+
+    Git mode passes everything it does not know to `git diff`: commits and ranges,
+    --cached, and pathspecs after --. For example:
+        ribbon
+        ribbon origin/develop...HEAD
+        ribbon -w --ignore-comments -- . ':!*.test.ts'
+
+OPTIONS:
+    -w, --ignore-all-space      compare lines without their whitespace
+    --ignore-comments           compare lines without their comments; changes to comments or
+                                blank lines alone are not highlighted or counted
+    --untracked                 also show untracked files (not ignored) as new files, when
+                                comparing with the working tree
+    --ignore-imports            compare lines without import statements; changes to imports
+                                alone are not highlighted or counted
+    --watch[=INTERVAL]          reload when the files change (git and two-path modes); checks
+                                every second, or every INTERVAL such as 500ms or 2s
+    --agent-context FILE        show notes from an agent beside the diff (Hunk's format)
+                                (default: .ribbon/ribbon.sock at the top of the repository)
+    --layout auto|split|unified two sides, or one column with removed lines above added ones;
+                                auto (the default) is unified in terminals under 120 columns
+    --wrap                      wrap long lines (the w key switches it)
+    --no-moved                  do not show moved code in its own color
+    --exclude GLOB              leave out the files that match: *.test.ts, package-lock.json,
+                                a folder name (again for more; --no-exclude drops them all,
+                                with the ones in the config file)
+    --recent-days N             label removed code younger than N days (default: 30; 0: never)
+    --coverage FILE             an lcov file: mark added lines no test runs (default:
+                                coverage/lcov.info or lcov.info at the top, when there)
+    --scroll-off N              rows kept above a change, match, or note the view jumps to,
+                                and around the keyboard selection (default: 3)
+    -U, --context N             unchanged lines shown around each change (default: 3)
+    --theme NAME                terminal (default: the terminal's own colors), or a chroma style
+    --graphics auto|kitty|blocks
+                                how to draw ribbons (default: auto)
+    --name PATH                 name to show and to pick syntax by (two-file mode)
+    -h, --help                  show this help
+    -V, --version               show the version
+
+KEYS:
+    j/k, arrows, wheel  scroll        space/S-space  page        d/u  half page
+    h/l, H/L, 0         scroll sideways
+    n/N                 next/prev change         ]/[      next/prev file
+    f, Tab              file list (type to filter, arrows move, Enter opens)
+    c                   whole file / changes only
+    s                   split / unified layout   v        select lines: j/k extend, o other end,
+                                                          J/K move the selection
+    m                   on moved code (purple), select where it went or came from
+    r                   on a repeated edit (n skips its repeats), list every place it is made
+    :42, :40-52, :o42   select lines of this file (o: old side); :PATH:42 another file
+    click a line number select that line (drag or Shift-click for more), then as with v
+    z, click a fold     show the hidden lines    Z        fold them again
+    w                   wrap long lines
+    g/G                 top/end                  q        quit
+    < / >               old side / new side alone (again: both)
+    /                   search (then n/N)        drag, y  select and copy
+    e                   open in $EDITOR at the selected or first changed line
+    i, Ctrl/Alt-click   where the clicked (or selected) name is defined (n/N other places,
+                        Enter go there, e edit)
+    y (no selection)    copy: p path, a absolute path, f file name, l path:line, c change
+    Y                   copy the change as a patch (one side alone: its lines)
+    a                   add a note for Claude on the selected or first changed line, in a box:
+                        Enter saves, Shift-Enter (or Alt-Enter, Ctrl-J) starts a new line
+    P                   (ribbon pr) review: comment, approve, or request changes, with the
+                        open notes as comments; Ctrl-P while typing a note posts it at once
+    ?                   ask the Claude session that wrote the code about the selected lines
+    t / T               next / previous stop of a guided tour (.ribbon/tour.json)
+    R                   mark the change reviewed (all places of a repeated edit); n skips it
+    B                   who wrote the lines the change removes
+    U                   next changed lines no test ran (with a coverage file)
+    } / {               next/prev note          A        all notes      x  delete note
+    F / D               on a review finding: fix it (Claude does) / dismiss it; then the next
+
+CONFIG:
+    ~/.config/ribbon/config.toml sets defaults with the long option names, such as
+    context = 5, ignore-comments = true, layout = "split", watch = "500ms",
+    exclude = ["*.test.ts", "*.spec.ts"]. A [keys] table
+    makes one key act as another: "ctrl-d" = "pagedown". The command line wins over the file.
+
+NOTES:
+    Notes are kept in .ribbon/notes.json at the top of the repository, and show again when
+    the file changes. `ribbon skill` prints instructions that teach Claude to act on them.
+"##

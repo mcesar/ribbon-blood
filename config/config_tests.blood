@@ -1,0 +1,168 @@
+namespace ribbon.config.tests
+
+@derive(std.Json)
+struct Head { f: str }
+
+@derive(std.Json)
+struct KeyCase { spec: str, out: Map<str, str> }
+
+@derive(std.Json)
+struct ExcludedCase { path: str, patterns: Vec<str>, out: bool }
+
+@derive(std.Json)
+struct GlobCase { pattern: str, text: str, out: bool }
+
+/// A key as the file writes it: a name or a character code, then 2 for Ctrl and 4 for Alt.
+fn key_text(key: ribbon.config.Key) -> str {
+    let name = ""
+    let names: Vec<(u32, str)> = [
+        (terminal.KEY_BACKSPACE, "Backspace"), (terminal.KEY_ENTER, "Enter"), (terminal.KEY_LEFT, "Left"),
+        (terminal.KEY_RIGHT, "Right"), (terminal.KEY_UP, "Up"), (terminal.KEY_DOWN, "Down"), (terminal.KEY_HOME, "Home"),
+        (terminal.KEY_END, "End"), (terminal.KEY_PAGE_UP, "PageUp"), (terminal.KEY_PAGE_DOWN, "PageDown"),
+        (terminal.KEY_TAB, "Tab"), (terminal.KEY_ESCAPE, "Esc"),
+    ]
+    for pair in names {
+        if pair.0 == key.code { name = pair.1.clone() }
+    }
+    if name.is_empty() { name = "char:${key.code}" }
+    let bits: u64 = 0
+    if key.mods & terminal.MOD_CTRL != 0 { bits += 2 }
+    if key.mods & terminal.MOD_ALT != 0 { bits += 4 }
+    "$name/$bits"
+}
+
+fn key_result(spec: str) -> str {
+    try { "ok ${key_text(ribbon.config.parse_key(spec)?)}" } catch { ribbon.config.Bad { message } => "err $message" }
+}
+
+/// True when `?` meets a character of more than one byte: the program that made the file matched
+/// one byte, and `?` is one character here.
+fn wide_question(text: str, patterns: Vec<str>) -> bool {
+    std.text.join(patterns, "").contains("?") && !std.text.is_ascii(text)
+}
+
+test "keys and patterns match the Rust cases" {
+    provide { std.sys.Host } {
+        let keys: u64 = 0
+        let paths: u64 = 0
+        let globs: u64 = 0
+        let skipped: u64 = 0
+        let wrong: Vec<str> = []
+        for line in std.sys.Fs.read_text("config/testdata/rust_cases.jsonl")?.lines() {
+            let head: Head = std.json.decode<Head>(line)?
+            match head.f {
+                "parse_key" => {
+                    let c: KeyCase = std.json.decode<KeyCase>(line)?
+                    keys += 1
+                    let want = if c.out.lookup("ok") is .Some(key) { "ok $key" } else { "err ${c.out.lookup("err") ?? "?"}" }
+                    let got = key_result(c.spec)
+                    if got != want { wrong.push("$line: got $got") }
+                }
+                "excluded" => {
+                    let c: ExcludedCase = std.json.decode<ExcludedCase>(line)?
+                    if wide_question(c.path, c.patterns) {
+                        skipped += 1
+                        continue
+                    }
+                    paths += 1
+                    if ribbon.config.excluded(c.path, c.patterns) != c.out { wrong.push(line.clone()) }
+                }
+                "glob" => {
+                    let c: GlobCase = std.json.decode<GlobCase>(line)?
+                    if wide_question(c.text, [c.pattern.clone()]) {
+                        skipped += 1
+                        continue
+                    }
+                    globs += 1
+                    if ribbon.config.glob_matches(c.pattern, c.text) != c.out { wrong.push(line.clone()) }
+                }
+                _ => wrong.push("unknown case $line"),
+            }
+        }
+        std.sys.Stdio.eprintln("$keys keys, $paths paths, $globs globs, $skipped skipped, ${wrong.len()} wrong")
+        for i in 0..std.num.min(wrong.len(), 5) { std.sys.Stdio.eprintln(wrong[i]) }
+        assert keys + paths + globs + skipped == 15000
+        assert wrong.is_empty()
+    }
+}
+
+test "parses key names" {
+    assert key_result("x") == "ok char:120/0"
+    assert key_result("ctrl-d") == "ok char:100/2"
+    assert key_result("pagedown") == "ok PageDown/0"
+    assert key_result("-") == "ok char:45/0"
+    assert key_result("nope") == "err unknown key \"nope\""
+}
+
+test "excludes paths" {
+    let patterns: Vec<str> = ["*.test.ts", "package-lock.json", "generated", "src/vendor"]
+    for path in ["a/b/c.test.ts", "x.test.ts", "frontend/package-lock.json", "a/generated/x.rs", "src/vendor/y.c", "app/src/vendor/y.c"] {
+        assert ribbon.config.excluded(path, patterns)
+    }
+    for path in ["a/c.test.tsx", "my-package-lock.json", "generated.rs", "src/vendors/y.c", "c.ts"] {
+        assert !ribbon.config.excluded(path, patterns)
+    }
+    assert ribbon.config.excluded("a/b.spec.ts", ["*.spec.?s"])
+    assert ribbon.config.excluded("a/b.spec.és", ["*.spec.?s"])
+}
+
+fn settings() -> Vec<ribbon.config.Setting> {
+    [
+        ribbon.config.Setting { name: "wrap", kinds: [.Bool] },
+        ribbon.config.Setting { name: "context", kinds: [.Int] },
+        ribbon.config.Setting { name: "watch", kinds: [.Bool, .Text] },
+        ribbon.config.Setting { name: "exclude", kinds: [.Texts] },
+        ribbon.config.Setting { name: "keys", kinds: [.TextTable] },
+    ]
+}
+
+fn problem(text: str) -> str {
+    try {
+        ribbon.config.read_settings(text, "P", settings())?
+        "none"
+    } catch { ribbon.config.Bad { message } => message }
+}
+
+test "names the first setting it does not know" {
+    assert problem("wrap = true\nzeta = 1\nalpha = 2") == "in P: unknown setting \"alpha\""
+    assert problem("[foo]\nbar = 1") == "in P: unknown setting \"foo\""
+    assert problem("\"a b\" = 1") == "in P: unknown setting \"\\\"a b\\\"\""
+}
+
+test "refuses values of the wrong kind" {
+    assert problem("wrap = 1\nzeta = 1") == "cannot read P: wrap must be true or false"
+    assert problem("context = 5.0") == "cannot read P: context must be a whole number"
+    assert problem("watch = 5") == "cannot read P: watch must be true or false or a text"
+    assert problem("exclude = [1]") == "cannot read P: exclude must be a list of texts"
+    assert problem("[keys]\na = 1") == "cannot read P: keys must be a table of texts"
+    assert problem("x = ").starts_with("cannot read P: line 1: ")
+    assert problem("Wrap = true\ncontext = 5\nwatch = \"1s\"\nexclude = [\"a\"]\n[keys]\n\"ctrl-d\" = \"pagedown\"") == "none"
+}
+
+/// Loads from a config file under `home`.
+fn load_in(variable: str, home: str) -> ribbon.config.Loaded needs { std.sys.Fs } fails { ribbon.config.Bad, std.Malformed } {
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from([(variable.clone(), home.clone())])?) } {
+        ribbon.config.load(settings())?
+    }
+}
+
+test "loads the file under the home or config folder" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("ribbon-config")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let home = dir.path()
+        assert load_in("HOME", home)?.values.len() == 0
+        std.sys.Fs.make_dir_all("$home/.config/ribbon")?
+        std.sys.write_text("$home/.config/ribbon/config.toml", "context = 7\n")?
+        let loaded = load_in("HOME", home)?
+        assert (loaded.path ?? "") == "$home/.config/ribbon/config.toml"
+        assert loaded.values.lookup("context") is .Some(.Int { v: 7 })
+        assert load_in("XDG_CONFIG_HOME", "$home/.config")?.values.len() == 1
+    }
+}
+
+test "has no path without a home" {
+    provide { std.sys.Env.Empty } {
+        assert ribbon.config.path() is .None
+    }
+}

@@ -1,0 +1,188 @@
+/// `Ctrl-R` saves what is on screen, and ribbon runs its program again with the same arguments, so a
+/// new build takes over where the old one was.
+namespace ribbon.ui
+
+/// Where `Ctrl-R` saves the state: next to the notes file.
+pub fn restart_file(notes_file: str) -> str { std.path.join(ribbon.notes.dir_of(notes_file), "restart.json") }
+
+/// The line (zero-based) that was at the top of the screen.
+pub struct RestoredTop {
+    pub path: str
+    pub old_side: bool
+    pub line: u64
+}
+
+/// What a restart keeps.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct SavedState {
+    // The line at the top of the screen, and its version. No path: no line.
+    @std.Json(omit_empty)
+    path: str = ""
+    old_side: bool = false
+    line: u64 = 0
+    hscroll: u64 = 0
+    layout: u64 = 0
+    panes: u64 = 0
+    split_panes: u64 = 0
+    wrap: bool = false
+    whole_file: bool = false
+    context: u64 = 0
+    /// The folds opened: new file name, first new line hidden.
+    @std.Json(omit_empty)
+    opened: Vec<SavedFold> = []
+    @std.Json(omit_empty)
+    tour_stop: Option<u64> = .None
+    @std.Json(omit_empty)
+    picked_note: str = ""
+    @std.Json(omit_empty)
+    search: str = ""
+    /// The explain requests whose files have not opened yet.
+    @std.Json(omit_empty)
+    asked: Vec<str> = []
+    /// Claude's pane in Rex that requests go to.
+    @std.Json(omit_empty)
+    agent_pane: Option<ribbon.rexpane.Pane> = .None
+}
+
+@derive(Eq, Ord, std.Json)
+priv struct SavedFold { name: str, start: u64 }
+
+// The numbers stay the same in every build, so a new one can read them.
+const LAYOUTS: [LayoutMode; 3] = [.Auto, .Split, .Unified]
+const PANES: [Panes; 3] = [.Both, .Old, .New]
+
+priv fn layout_number(mode: LayoutMode) -> u64 {
+    match mode {
+        .Auto => 0,
+        .Split => 1,
+        .Unified => 2,
+    }
+}
+
+priv fn panes_number(panes: Panes) -> u64 {
+    match panes {
+        .Both => 0,
+        .Old => 1,
+        .New => 2,
+    }
+}
+
+/// `Ctrl-R`: saves the state and quits, for the caller to run ribbon again. A diff from stdin or from
+/// git's external-diff hook can't be read again, so those don't restart.
+pub fn App.restart(mut a: App) -> Option<Outcome> needs { std.sys.Fs } {
+    if !a.restartable {
+        a.fail("can't restart: this diff can't be read again (it came from stdin or git)")
+        return .None
+    }
+    let file = restart_file(a.notes_file)
+    try { ribbon.notes.write_json(file, a.saved_state())? } catch {
+        e => {
+            a.fail("can't restart: $e")
+            return .None
+        }
+    }
+    .Some(.Restart { file })
+}
+
+/// The state to restore after a restart.
+priv fn App.saved_state(a: App) -> SavedState {
+    let state = SavedState {
+        hscroll: a.hscroll,
+        layout: layout_number(a.layout_mode),
+        panes: panes_number(a.panes),
+        split_panes: panes_number(a.split_panes),
+        wrap: a.wrap,
+        whole_file: a.whole_file,
+        context: a.context,
+        tour_stop: a.tour_stop,
+        agent_pane: a.agent_pane.clone(),
+    }
+    // The first line at the top of the screen, on the side that shows.
+    let old_side = a.panes is .Old
+    let top = a.side_top(old_side)
+    for row in top..std.num.max(a.stream.side(old_side).len(), top) {
+        if a.line_of(old_side, row) is .Some(l) {
+            state.path = a.files[l.file].diff.name(l.is_old).to_owned()
+            state.old_side = l.is_old
+            state.line = l.line
+            break
+        }
+    }
+    let folds = a.opened.items_view()
+    state.opened = [SavedFold { name: f.name.clone(), start: f.start } for f in folds]
+    state.opened.sort()
+    if a.picked_note is .Some(n) && n < a.label_start { state.picked_note = a.notes[n].id.clone() }
+    if a.search is .Some(s) && !s.editing { state.search = s.query.clone() }
+    state.asked = a.asked.items()
+    state.asked.sort()
+    state
+}
+
+/// Reads the state a restart saved, and deletes the file. The line at the top is placed on the first
+/// frame, once lines wrap at the screen's width.
+pub fn App.restore_state(mut a: App, path: str) needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) ?? ""
+    // A file that stays does no harm: only a restart names it.
+    let _ = try std.sys.Fs.remove(path)
+    let .Ok(state) = try std.json.decode<SavedState>(text) else { return }
+    if state.layout < LAYOUTS.len() { a.layout_mode = LAYOUTS[state.layout] }
+    if state.panes < PANES.len() { a.panes = PANES[state.panes] }
+    if state.split_panes < PANES.len() { a.split_panes = PANES[state.split_panes] }
+    a.wrap = state.wrap
+    a.whole_file = state.whole_file
+    a.context = state.context
+    a.hscroll = state.hscroll
+    for fold in state.opened { a.opened.insert(FoldKey { name: fold.name.clone(), start: fold.start }) }
+    for id in state.asked { a.asked.insert(id.clone()) }
+    a.agent_pane = state.agent_pane.clone()
+    if state.tour_stop is .Some(stop) && a.tour is .Some(tour) && stop < tour.stops.len() {
+        a.tour_stop = .Some(stop)
+        a.add_labels()
+    }
+    a.rebuild_rows()
+    if !state.picked_note.is_empty() { a.pick_note_id(state.picked_note) }
+    if !state.search.is_empty() {
+        a.search = .Some(ribbon.search.Search { query: state.search.clone() })
+        a.update_matches()
+    }
+    if !state.path.is_empty() {
+        a.restore_top = .Some(RestoredTop {
+            path: state.path.clone(),
+            old_side: state.old_side,
+            line: state.line,
+        })
+    }
+    a.say("restarted")
+}
+
+/// Scrolls the saved line back to the top of the screen. The event loop calls it on each frame, after
+/// it set the wrap width.
+pub fn App.place_restored_top(mut a: App) {
+    let .Some(top) = std.mem.take(mut a.restore_top) else { return }
+    let .Ok(file) = try a.file_named(top.path, top.old_side) else { return }
+    let old_side = top.old_side && !a.browse
+    let last = a.files[file].diff.lines(old_side).len().saturating_sub(1)
+    let line = std.num.min(top.line, last)
+    a.reveal(file, old_side, line)
+    if a.line_row(file, old_side, line) is .Some(at) {
+        a.position = a.stream.scroll.position_of_row(at.row, at.old_side)
+    }
+}
+
+/// Keeps the time of the running program's file, to notice a new build.
+pub fn App.remember_build(mut a: App) needs { std.sys.Process, std.sys.Fs } {
+    let .Ok(program) = try std.sys.Process.self_path() else { return }
+    a.binary_stamp = ribbon.git.stamp(program)
+    a.binary = program
+}
+
+/// Notices once that the program on disk changed since this ribbon started. Returns true when it just
+/// did.
+pub fn App.check_new_build(mut a: App) -> bool needs { std.sys.Fs } {
+    if a.new_build || a.binary.is_empty() { return false }
+    let stamp = ribbon.git.stamp(a.binary)
+    if stamp == a.binary_stamp || stamp == "missing" { return false }
+    a.new_build = true
+    true
+}

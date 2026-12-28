@@ -1,0 +1,85 @@
+/// Runs the cases that a small Rust program made with the original ribbon's `tour.rs`.
+namespace ribbon.tour.tests
+
+@derive(std.Json)
+struct Answer {
+    err: Option<str>
+    title: Option<str>
+    stops: Option<std.json.Value>
+}
+
+@derive(std.Json)
+struct Case {
+    text: str
+    out: Answer
+}
+
+/// The stops as the cases have them: [path, old side, [first, last], text].
+fn stops_value(tour: ribbon.tour.Tour) -> std.json.Value {
+    let stops: Vec<std.json.Value> = []
+    for s in tour.stops {
+        stops.push(ribbon.fields.list_value([
+            ribbon.fields.text_value(s.path),
+            std.json.Value.Bool(s.old_side),
+            ribbon.fields.list_value([ribbon.fields.int_value(s.first.to_i64()), ribbon.fields.int_value(s.last.to_i64())]),
+            ribbon.fields.text_value(s.text),
+        ]))
+    }
+    ribbon.fields.list_value(stops)
+}
+
+fn check(c: Case, mut t: ribbon.fields.tests.Tally) {
+    let tour = try { ribbon.tour.parse(c.text)? } catch {
+        e => {
+            // The Rust code skipped fields of the wrong type, and ribbon refuses them.
+            if e.message.starts_with("not a tour") {
+                t.skipped += 1
+                return
+            }
+            let got = if e.message.starts_with("not valid JSON") { "not valid JSON" } else { e.message.clone() }
+            let want = c.out.err.clone() ?? "no error"
+            t.expect(got == want, "${c.text}: $got, want $want")
+            return
+        }
+    }
+    t.expect(c.out.err.is_none(), "${c.text}: no error")
+    t.expect(tour.title == c.out.title, "${c.text}: title")
+    t.expect(ribbon.fields.tests.same(stops_value(tour), c.out.stops.clone() ?? std.json.Value.Null), "${c.text}: stops")
+}
+
+test "matches the Rust cases" {
+    provide { std.sys.Host } {
+        let t = ribbon.fields.tests.Tally.new()
+        for line in std.sys.Fs.read_text("tour/testdata/rust_cases.jsonl")?.lines() {
+            t.cases += 1
+            check(std.json.decode<Case>(line)?, mut t)
+        }
+        t.print("tour")
+        assert t.wrong.is_empty()
+        assert t.cases == 3014
+        assert t.skipped <= 243
+    }
+}
+
+test "reads stops" {
+    let tour = ribbon.tour.parse(r#"{"title":"T","stops":[{"path":"a.rs","newRange":[3,5],"text":" Start. "},{"path":"b.rs","oldRange":[1,1],"text":"Gone."}]}"#)?
+    assert tour.title == .Some("T")
+    assert tour.stops[0] == ribbon.tour.Stop { path: "a.rs", old_side: false, first: 3, last: 5, text: "Start." }
+    assert tour.stops[1].old_side
+    assert (try ribbon.tour.parse(r#"{"stops":[{"path":"a.rs"}]}"#)).is_err()
+    assert (try ribbon.tour.parse(r#"{"stops":[{"path":"a.rs","newRange":[5,3]}]}"#)).is_err()
+}
+
+test "loads a tour, or none when there is no file" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("ribbon-tour")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let file = ribbon.tour.tour_file(dir.join("notes.json")?)
+        assert ribbon.tour.load(file)? == .None
+        std.sys.Fs.write_atomic(file, "{\"stops\":[]}")?
+        assert ribbon.tour.load(file)? == .Some(ribbon.tour.Tour { title: .None, stops: [] })
+        std.sys.Fs.write_atomic(file, "{")?
+        let .Err(e) = try ribbon.tour.load(file) else { fail std.NotFound {} }
+        assert e.message.starts_with("cannot read the tour in $file: not valid JSON")
+    }
+}

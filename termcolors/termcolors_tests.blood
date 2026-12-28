@@ -1,0 +1,29 @@
+namespace ribbon.termcolors.tests
+
+fn rgb(r: u8, g: u8, b: u8) -> Option<ribbon.highlight.Rgb> { .Some(ribbon.highlight.Rgb { r, g, b }) }
+
+test "parses replies in any order" {
+    let reply = "\x1b]10;rgb:cafe/d3d3/f5f5\x1b\\\x1b]4;2;rgb:a6a6/dada/9595\x1b\\\x1b]11;rgb:2424/2727/3a3a\x1b\\\x1b]4;1;rgb:ed/87/96\x07\x1b[?62;22c"
+    let colors = ribbon.termcolors.parse(reply)
+    assert colors.foreground == rgb(0xca, 0xd3, 0xf5)
+    assert colors.background == rgb(0x24, 0x27, 0x3a)
+    assert colors.green == rgb(0xa6, 0xda, 0x95)
+    assert colors.red == rgb(0xed, 0x87, 0x96)
+    assert colors.blue.is_none()
+    assert !colors.kitty_graphics
+    assert ribbon.termcolors.parse("\x1b_Gi=31;OK\x1b\\\x1b[?62c").kitty_graphics
+}
+
+test "finds the reply that ends the answers" {
+    assert ribbon.termcolors.has_device_attributes(std.bytes.of_str("\x1b]10;rgb:cafe/d3d3/f5f5\x1b\\\x1b[?62;22c"))
+    assert !ribbon.termcolors.has_device_attributes(std.bytes.of_str("\x1b]10;rgb:cafe/d3d3/f5f5\x1b\\"))
+    assert !ribbon.termcolors.has_device_attributes(std.bytes.of_str("\x1b[?62;22"))
+    assert !ribbon.termcolors.has_device_attributes([])
+}
+
+test "a broken color is no color" {
+    for text in ["", "ff", "ff/ff", "//", "ff/ff/", "ffffffff/0/0", "zz/ff/ff"] {
+        assert ribbon.termcolors.parse("]11;rgb:$text").background.is_none()
+    }
+    assert ribbon.termcolors.parse("]11;rgb:f/0/8").background == rgb(255, 0, 136)
+}

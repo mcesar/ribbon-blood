@@ -1,0 +1,73 @@
+namespace ribbon.select.tests
+
+@derive(std.Json)
+struct Case {
+    line: str
+    from: u64
+    to: i64
+    out: str
+    width: u64
+}
+
+test "slices and measures like the Rust cases" {
+    provide { std.sys.Host } {
+        let cases: u64 = 0
+        let wrong: u64 = 0
+        for line in std.sys.Fs.read_text("select/testdata/rust_cases.jsonl")?.lines() {
+            let c = std.json.decode<Case>(line)?
+            cases += 1
+            let to = if c.to < 0 { ribbon.select.OPEN_END } else { c.to.to_u64() }
+            let out = ribbon.select.slice_columns(c.line, c.from, to)
+            let width = ribbon.select.line_width(c.line)
+            if out != c.out || width != c.width {
+                wrong += 1
+                if wrong <= 5 { std.sys.Stdio.eprintln("got '$out' $width for $line") }
+            }
+        }
+        std.sys.Stdio.eprintln("select: $cases cases, $wrong wrong")
+        assert wrong == 0
+        assert cases == 5000
+    }
+}
+
+test "slices by columns with tabs and wide characters" {
+    assert ribbon.select.slice_columns("const total = 1", 6, 11) == "total"
+    assert ribbon.select.slice_columns("const", 3, ribbon.select.OPEN_END) == "st"
+    assert ribbon.select.slice_columns("short", 10, 20) == ""
+    // A tab is four columns: column 2 is inside it.
+    assert ribbon.select.slice_columns("\tx = 1", 2, 5) == "\tx"
+    // A two-column character is kept when either of its columns is selected.
+    assert ribbon.select.slice_columns("a漢b", 2, 3) == "漢"
+    assert ribbon.select.line_width("\ta漢") == 7
+}
+
+test "selection columns cover whole middle rows" {
+    let s = ribbon.select.Selection {
+        old_side: true,
+        anchor: ribbon.select.Cell { row: 7, column: 4 },
+        head: ribbon.select.Cell { row: 5, column: 2 },
+    }
+    let end = ribbon.select.OPEN_END
+    assert s.columns(4) == .None
+    assert s.columns(5) == .Some(ribbon.select.Columns { from: 2, to: end })
+    assert s.columns(6) == .Some(ribbon.select.Columns { from: 0, to: end })
+    assert s.columns(7) == .Some(ribbon.select.Columns { from: 0, to: 5 })
+    assert s.columns(8) == .None
+}
+
+test "asks the terminal to copy over ssh" {
+    provide { std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test } {
+        std.sys.Env.Test.set("SSH_TTY", "/dev/ttys001")
+        ribbon.select.copy("é text")?
+        assert std.sys.Stdio.Capture.stdout_text()? == "\u{1b}]52;c;w6kgdGV4dA==\u{7}"
+    }
+}
+
+// The parent namespace, for the private function.
+namespace ribbon.select
+
+test "gives a program its input" {
+    provide { std.sys.Host } {
+        assert feed("cat", "é\ntext")?.stdout == "é\ntext"
+    }
+}

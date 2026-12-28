@@ -1,0 +1,151 @@
+namespace ribbon.highlight
+
+/// What is open at the end of a line of HTML.
+@derive(Copy, Eq)
+priv enum HtmlState {
+    Text
+    Comment
+    /// `<!DOCTYPE ...>` or `<?xml ...?>`.
+    Declaration
+    Tag
+    /// The value of an attribute, with its quote.
+    Value(u8)
+}
+
+/// Where the closing tag of an element is, or the end of the last line. The element's text starts
+/// at byte `at` of line `first`.
+priv fn closing_tag(lines: [str], first: u64, at: u64, name: str) -> (u64, u64) {
+    let mark = "</$name"
+    for i in first..lines.len() {
+        let from = if i == first { at } else { 0 }
+        if index_from(lines[i].ascii_lower_str(), mark, from) is .Some(end) { return (i, end) }
+    }
+    (lines.len() - 1, lines[lines.len() - 1].len())
+}
+
+/// Colors the code of an element with its own lexer: from byte `start` of line `first` up to byte
+/// `end` of line `last`.
+priv fn scan_inner(
+    lines: [str], first: u64, start: u64, last: u64, end: u64,
+    language: Language, mut all: Vec<Vec<Piece>>,
+) {
+    let code: Vec<str> = []
+    for i in first..last + 1 {
+        let from = if i == first { start } else { 0 }
+        let to = if i == last { end } else { lines[i].len() }
+        code.push(lines[i][from..to].clone())
+    }
+    let pieces = scan(language, code)
+    for i in 0..pieces.len() {
+        let from = if i == 0 { start } else { 0 }
+        for piece in pieces[i] { add(mut all[first + i], from + piece.end, piece.kind) }
+    }
+}
+
+priv fn html_name_end(line: str, start: u64) -> u64 {
+    skip_while(line, start) { c => is_word(c) || c == '-' || c == ':' || c == '.' }
+}
+
+/// The language of a `<script>` or `<style>` element, by its `lang` attribute.
+priv fn element_language(name: str, line: str) -> Option<Language> {
+    match name {
+        "script" => .Some(if line.contains("lang=\"ts") { .TypeScript } else { .JavaScript }),
+        "style" => .Some(if line.contains("lang=\"scss") || line.contains("lang=\"less") { .Scss } else { .Css }),
+        _ => .None,
+    }
+}
+
+/// The end and the kind of the piece at `at`, outside comments and tags. `element` becomes the name
+/// of a tag that opens.
+priv fn html_text(
+    mut state: HtmlState, mut element: str, line: str, at: u64, mut out: Vec<Piece>,
+) -> (u64, Kind) {
+    if line.matches_at(at, "<!--") {
+        state = .Comment
+        return (at + 4, .Comment)
+    }
+    if line.matches_at(at, "<!") || line.matches_at(at, "<?") {
+        state = .Declaration
+        return (at + 2, .Preproc)
+    }
+    let c = line.byte(at)
+    if c == '<' {
+        let closing = byte_at(line, at + 1) == '/'
+        let name = at + if closing { 2 } else { 1 }
+        let end = html_name_end(line, name)
+        add(mut out, name, .Punctuation)
+        if end > name {
+            let opened = line[name..end].clone()
+            state = .Tag
+            element = if closing { "" } else { opened.ascii_lower_str() }
+        }
+        return (end, .Tag)
+    }
+    if c == '&' && index_from(line, ";", at) is .Some(end) && !line[at..end].contains(" ") {
+        return (end + 1, .Entity)
+    }
+    (skip_while(line, char_end(line, at)) { b => b != '<' && b != '&' }, .Text)
+}
+
+/// The end and the kind of the piece at `at`, inside a tag.
+priv fn html_tag(mut state: HtmlState, line: str, at: u64, mut out: Vec<Piece>) -> (u64, Kind) {
+    let c = line.byte(at)
+    if is_space(c) { return (skip_space(line, at), .Text) }
+    if is_word(c) || c is '-' | ':' { return (html_name_end(line, at), .Attribute) }
+    if c == '>' { state = .Text }
+    if c != '=' { return (at + 1, .Punctuation) }
+    let value = skip_space(line, at + 1)
+    add(mut out, at + 1, .Operator)
+    add(mut out, value, .Text)
+    let quote = byte_at(line, value)
+    if quote is '"' | '\'' {
+        state = .Value(quote)
+        return (value + 1, .String)
+    }
+    (skip_while(line, value) { b => !is_space(b) && b != '>' }, .String)
+}
+
+priv fn scan_html(lines: [str]) -> Vec<Vec<Piece>> {
+    let all: Vec<Vec<Piece>> = [[] for _ in lines]
+    let state: HtmlState = .Text
+    // The open tag's name when its text is code.
+    let element = ""
+    let i: u64 = 0
+    let at: u64 = 0
+    while i < lines.len() {
+        let line: view str = lines[i]
+        if at >= line.len() {
+            i += 1
+            at = 0
+            continue
+        }
+        let in_tag = state is .Tag
+        let (end, kind): (u64, Kind) = match state {
+            .Comment | .Declaration => {
+                let in_comment = state is .Comment
+                let found = end_of_mark(line, if in_comment { "-->" } else { ">" }, at)
+                if found.is_some() { state = .Text }
+                (found ?? line.len(), if in_comment { .Comment } else { .Preproc })
+            }
+            .Value(quote) => {
+                let close = skip_while(line, at) { b => b != quote }
+                if close < line.len() { state = .Tag }
+                (std.num.min(close + 1, line.len()), .String)
+            }
+            .Tag => html_tag(mut state, line, at, mut all[i]),
+            .Text => html_text(mut state, mut element, line, at, mut all[i]),
+        }
+        add(mut all[i], end, kind)
+        at = end
+        if in_tag && state is .Text {
+            if element_language(element, line) is .Some(language) {
+                let (last, close) = closing_tag(lines, i, at, element)
+                scan_inner(lines, i, at, last, close, language, mut all)
+                i = last
+                at = close
+            }
+            element = ""
+        }
+    }
+    all
+}

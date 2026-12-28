@@ -1,0 +1,85 @@
+namespace ribbon.coverage.tests
+
+@derive(std.Json)
+struct Case {
+    text: str
+    /// Each is a path and its lines.
+    files: Vec<Vec<std.json.Value>>
+    query: str
+    out: Option<Vec<Vec<u64>>>
+}
+
+/// True when the map holds these lines and no others. A line can be listed twice: the last counts.
+fn same_lines(got: Map<u64, u64>, want: Vec<Vec<u64>>) -> bool {
+    let map: Map<u64, u64> = Map.new()
+    for pair in want { map.insert(pair[0], pair[1]) }
+    if got.len() != map.len() { return false }
+    for line in map.keys_view() {
+        if got.lookup(line) != map.lookup(line) { return false }
+    }
+    true
+}
+
+fn is_right(c: Case) -> bool fails { std.json.Bad } {
+    let coverage = ribbon.coverage.parse(c.text)
+    if coverage.files.len() != c.files.len() { return false }
+    for file in c.files {
+        let .Some(got) = coverage.files.get_view(file[0].as_str() ?? "") else { return false }
+        if !same_lines(got, std.json.decode<Vec<Vec<u64>>>(file[1].encode())?) { return false }
+    }
+    if coverage.for_path(c.query, "/repo") is .Some(got) {
+        return if c.out is .Some(want) { same_lines(got, want) } else { false }
+    }
+    c.out.is_none()
+}
+
+test "reads and matches like the Rust cases" {
+    provide { std.sys.Host } {
+        let cases: u64 = 0
+        let wrong: u64 = 0
+        for line in std.sys.Fs.read_text("coverage/testdata/rust_cases.jsonl")?.lines() {
+            cases += 1
+            if !is_right(std.json.decode<Case>(line)?)? {
+                wrong += 1
+                if wrong <= 5 { std.sys.Stdio.eprintln("wrong: $line") }
+            }
+        }
+        std.sys.Stdio.eprintln("coverage: $cases cases, $wrong wrong")
+        assert wrong == 0
+        assert cases == 3000
+    }
+}
+
+fn hits(c: ribbon.coverage.Coverage, path: str, line: u64) -> Option<u64> {
+    if c.for_path(path, "/repo") is .Some(lines) { lines.lookup(line) } else { .None }
+}
+
+test "reads lcov and matches paths" {
+    let c = ribbon.coverage.parse("TN:\nSF:/repo/src/a.rs\nDA:1,3\nDA:2,0\nend_of_record\nSF:src/b.ts\nDA:5,0\nend_of_record\n")
+    assert hits(c, "src/a.rs", 1) == .Some(3)
+    assert hits(c, "src/a.rs", 2) == .Some(0)
+    // A package's own lcov, with paths from the package folder.
+    assert hits(c, "frontend/client/src/b.ts", 5) == .Some(0)
+    assert c.for_path("src/c.rs", "/repo").is_none()
+}
+
+test "finds and loads the file" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("ribbon-coverage")?
+        let top = dir.path().clone()
+        defer std.r#test.TempDir.close(move dir)?
+        assert ribbon.coverage.find(.None, top) == .None
+        assert ribbon.coverage.find(.Some("x.info"), top) == .Some("x.info")
+        // A folder with the name is not the file.
+        std.sys.Fs.make_dir_all(std.path.join(top, "coverage/lcov.info"))?
+        assert ribbon.coverage.find(.None, top) == .None
+        let path = std.path.join(top, "lcov.info")
+        std.sys.write_text(path, "SF:a.rs\nDA:1,2\n")?
+        assert ribbon.coverage.find(.None, top) == .Some(path.clone())
+        let c = ribbon.coverage.load(path)?
+        assert hits(c, "a.rs", 1) == .Some(2)
+        assert c.written.is_some()
+        let missing = try ribbon.coverage.load("$top/none")
+        assert missing.is_err()
+    }
+}

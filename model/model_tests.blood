@@ -1,0 +1,253 @@
+/// Runs the cases that a small Rust program made with the original ribbon's `model.rs` and
+/// `context.rs`: each line of the file holds one result in the format the helpers below rebuild.
+namespace ribbon.model.tests
+
+fn decode_lines(rest: str) -> Vec<str> fails { std.Malformed } {
+    let out: Vec<str> = []
+    for field in rest.split_whitespace() {
+        out.push(std.text.from_utf8(std.text.from_hex(field[1..])?)?)
+    }
+    out
+}
+
+/// A `#` comment that runs past the end of the line, or bytes 2..4 of a longer line.
+fn comment_ranges(line: str) -> Vec<ribbon.edits.Range> {
+    if (try line.find("#")).ok() is .Some(at) {
+        return [ribbon.edits.Range { start: at, end: line.len() + 3 }]
+    }
+    if line.len() > 6 && line.is_char_boundary(2) && line.is_char_boundary(4) {
+        return [ribbon.edits.Range { start: 2, end: 4 }]
+    }
+    []
+}
+
+fn keys_of(lines: Vec<str>, ignore_whitespace: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in lines {
+        let is_comment = line.trim_matches(" \t").starts_with("//")
+        out.push(if is_comment { "" } else { ribbon.model.line_key(line, comment_ranges(line), ignore_whitespace) })
+    }
+    out
+}
+
+fn show_blocks(tag: str, blocks: Vec<ribbon.model.Block>) -> str {
+    let out = tag.clone()
+    for b in blocks { out.push(" ${b.a0},${b.a1},${b.b0},${b.b1}") }
+    out
+}
+
+fn show_items(tag: str, items: Vec<ribbon.model.Item>) -> str {
+    let out = tag.clone()
+    for item in items {
+        match item {
+            .Line(n) => out.push(" L$n"),
+            .Fold(n) => out.push(" F$n"),
+            .Blank => out.push(" B"),
+        }
+    }
+    out
+}
+
+fn show_inline(tag: str, inline: Vec<Vec<ribbon.edits.Range>>) -> str {
+    let out = tag.clone()
+    for i in 0..inline.len() {
+        if inline[i].is_empty() { continue }
+        let parts: Vec<str> = []
+        for r in inline[i] { parts.push("${r.start}-${r.end}") }
+        out.push(" $i:${std.text.join(parts, ",")}")
+    }
+    out
+}
+
+fn show_bits(marks: Vec<bool>) -> str {
+    let out = ""
+    for m in marks { out.push(if m { "1" } else { "0" }) }
+    out.push("|")
+    out
+}
+
+fn show_option(n: Option<u64>) -> str {
+    if n is .Some(v) { " $v" } else { " -1" }
+}
+
+fn show_numbers(numbers: Vec<u64>) -> str {
+    let parts: Vec<str> = []
+    for n in numbers { parts.push("$n") }
+    std.text.join(parts, ",")
+}
+
+fn parse_set(text: str) -> Set<u64> fails { std.Malformed, std.Overflow } {
+    let set: Set<u64> = Set.new()
+    if text.is_empty() { return set }
+    for part in text.split(",") { set.insert(std.num.parse_u64(part)?) }
+    set
+}
+
+/// What a run of the file found.
+struct Tally {
+    cases: u64
+    skipped: u64
+    context_checks: u64
+    wrong: Vec<str>
+}
+
+fn run_cases(text: str) -> Tally fails { std.Malformed, std.Overflow } {
+    let tally = Tally { cases: 0, skipped: 0, context_checks: 0, wrong: [] }
+    let old: Vec<str> = []
+    let new: Vec<str> = []
+    let context_lines: Vec<str> = []
+    let m = ribbon.model.from_lines([], [], .None)
+    let d = ribbon.model.Display.new(m, .None, ribbon.model.Keep.new())
+    let scroll = ribbon.model.ScrollMap.new([], 0, 0)
+    let name = ""
+    let number: u64 = 0
+    let with_keys = false
+    // Several diffs of the same length can be right. A case is skipped from the first line that
+    // depends on the diff and differs.
+    let skip = false
+    for line in text.lines_views() {
+        let at = line.find(" ") ?? line.len()
+        let head: str = line[0..at].clone()
+        let rest: str = if at < line.len() { line[at + 1..].clone() } else { "" }
+        if skip && head != "CASE" && head != "CTXFILE" && head != "CTX" { continue }
+        let got = ""
+        match head {
+            "CASE" => {
+                skip = false
+                let fields = rest.split_whitespace()
+                name = fields[0].clone()
+                number = std.num.parse_u64(name)?
+                with_keys = fields[1] == "1"
+                tally.cases += 1
+                continue
+            }
+            "OLD" => {
+                old = decode_lines(rest)?
+                continue
+            }
+            "NEW" => {
+                new = decode_lines(rest)?
+                let keys: Option<ribbon.model.Keys> = .None
+                if with_keys {
+                    keys = .Some(ribbon.model.Keys { old: keys_of(old, number % 2 == 0), new: keys_of(new, number % 2 == 0) })
+                }
+                m = ribbon.model.from_lines(old.clone(), new.clone(), keys)
+                continue
+            }
+            "DISPLAY" => {
+                let fields = rest.split_whitespace()
+                let sets = fields[2].split("|")
+                let keep = ribbon.model.Keep { folds: parse_set(sets[0])?, old: parse_set(sets[1])?, new: parse_set(sets[2])? }
+                let context: Option<u64> = if fields[0].starts_with("-") { .None } else { .Some(std.num.parse_u64(fields[0])?) }
+                d = ribbon.model.Display.new(m, context, keep)
+                scroll = ribbon.model.ScrollMap.new(d.scroll_blocks, d.left.len(), d.right.len())
+                continue
+            }
+            "CTXFILE" => {
+                context_lines = decode_lines(rest)?
+                continue
+            }
+            "END" => continue,
+            "BLOCKS" => { got = show_blocks(head, m.blocks) }
+            "QUIET" => { got = show_blocks(head, m.quiet) }
+            "OI" => { got = show_inline(head, m.old_inline) }
+            "NI" => { got = show_inline(head, m.new_inline) }
+            "NEAR" => {
+                let (a, b) = ribbon.model.near_changes(old, new, 3)
+                got = "NEAR ${show_bits(a)} ${show_bits(b)}"
+            }
+            "NLOC" => {
+                got = "NLOC"
+                for i in 0..old.len() { got.push(show_option(m.new_line_outside_changes(i))) }
+            }
+            "LEFT" => { got = show_items(head, d.left) }
+            "RIGHT" => { got = show_items(head, d.right) }
+            "DBLOCKS" => { got = show_blocks(head, d.blocks) }
+            "SBLOCKS" => { got = show_blocks(head, d.scroll_blocks) }
+            "FOLDS" => {
+                got = "FOLDS"
+                for f in d.folds { got.push(" ${f.left},${f.right},${f.new_line}") }
+            }
+            "TOPS" => {
+                let last = scroll.max_position(5)
+                got = "TOPS $last"
+                for p in 0..last + 7 {
+                    let (a, b) = scroll.tops(p)
+                    got.push(" $a,$b")
+                }
+            }
+            "POS" => {
+                got = "POS"
+                for r in 0..std.num.max(d.left.len(), d.right.len()) + 2 {
+                    got.push(" ${scroll.position_of_row(r, true)},${scroll.position_of_row(r, false)}")
+                }
+            }
+            "BSTART" => {
+                got = "BSTART"
+                for b in d.scroll_blocks { got.push(show_option(scroll.block_start(b.a0, b.b0))) }
+            }
+            "CTX" => {
+                let i = std.num.parse_u64(rest.split_whitespace()[0])?
+                let is_def: u64 = if ribbon.context.is_definition(context_lines[i]) { 1 } else { 0 }
+                got = "CTX $i $is_def ${show_numbers(ribbon.context.enclosing(context_lines, i, 3))}| ${show_numbers(ribbon.context.definitions(context_lines, i))}|"
+                tally.context_checks += 1
+            }
+            _ => {
+                tally.wrong.push("unknown line $head")
+                continue
+            }
+        }
+        if got != line {
+            match head {
+                "BLOCKS" | "QUIET" | "OI" | "NI" | "NEAR" => {
+                    skip = true
+                    tally.skipped += 1
+                }
+                _ => {
+                    if tally.wrong.len() < 5 { tally.wrong.push("case $name:\n got $got\nwant $line") }
+                }
+            }
+        }
+    }
+    tally
+}
+
+test "the model matches the Rust cases" {
+    provide { std.sys.Host } {
+        let tally = run_cases(std.sys.Fs.read_text("model/testdata/model_cases.txt")?)?
+        std.sys.Stdio.eprintln("${tally.cases} cases, ${tally.skipped} skipped, ${tally.context_checks} context checks, ${tally.wrong.len()} wrong")
+        for w in tally.wrong { std.sys.Stdio.eprintln(w) }
+        assert tally.wrong.is_empty()
+        assert tally.cases >= 100
+        assert tally.context_checks >= 1000
+        assert tally.skipped * 10 <= tally.cases
+    }
+}
+
+test "a removal and an addition form one block" {
+    let m = ribbon.model.from_lines(ribbon.model.split_lines("a\nb\nc\nd\n"), ribbon.model.split_lines("a\nx\ny\nd\n"), .None)
+    assert m.blocks.len() == 1
+    assert m.blocks[0] == ribbon.model.Block { a0: 1, a1: 3, b0: 1, b1: 3 }
+}
+
+test "a unified diff marks a missing last newline" {
+    assert ribbon.edits.unified("a\nb\n", "a\nc", "old", "new", 3) == "--- old\n+++ new\n@@ -1,2 +1,2 @@\n a\n-b\n+c\n\\ No newline at end of file\n"
+    assert ribbon.edits.unified("a\n", "a\n", "old", "new", 3) == ""
+}
+
+test "a no-break space at the start of a line does not count as text" {
+    let m = ribbon.model.from_lines(["\u{a0}\u{a0}ab cd"], ["\u{a0}\u{a0}ab ce"], .None)
+    let spaces = ribbon.model.from_lines(["  ab cd"], ["  ab ce"], .None)
+    assert m.old_inline[0].len() == spaces.old_inline[0].len()
+    assert ribbon.model.line_key("a\u{a0}b", [], true) == "ab"
+}
+
+test "a fold after an ignored change does not pair lines from outside it" {
+    let old: Vec<str> = ["  x5", "  x5", "  x7", "fn a() {", "  x6", "  x7"]
+    let new: Vec<str> = ["fn a() {", "  x5", "// c", "  x5", "  x7", "fn a() {", "  x6", "  x7", "fn a() {"]
+    let keys = ribbon.model.Keys { old: old.clone(), new: new.clone() }
+    keys.new[2] = ""
+    let m = ribbon.model.from_lines(move old, move new, .Some(keys))
+    let d = ribbon.model.Display.new(m, .Some(2), ribbon.model.Keep.new())
+    assert d.folds.len() > 0
+}

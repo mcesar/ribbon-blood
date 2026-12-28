@@ -1,0 +1,111 @@
+/// Keeps the changes the person marked as reviewed, by a hash of their content in
+/// `.ribbon/reviewed.json`. A change that is the same after a new push keeps its mark; a change
+/// whose lines differ in any way is a new change and shows as not reviewed.
+namespace ribbon.reviewed
+
+/// `.ribbon/reviewed.json` next to the notes file.
+pub fn reviewed_file(notes_file: str) -> str {
+    std.path.join(ribbon.notes.dir_of(notes_file), "reviewed.json")
+}
+
+/// The hash of one change: its path, its removed lines, and its added lines. FNV-1a, so it is the
+/// same in every build.
+pub fn hunk_hash(path: str, old: [str], new: [str]) -> str {
+    let h = std.hash.Fnv64.new()
+    h.update(path)
+    feed(mut h, "\0-", old)
+    feed(mut h, "\0+", new)
+    std.text.fmt_hex_u64(h.finish(), 16)
+}
+
+priv fn feed(mut h: std.hash.Fnv64, mark: str, lines: [str]) {
+    h.update(mark)
+    for line in lines {
+        h.update(line)
+        h.update("\n")
+    }
+}
+
+/// The JSON of the reviewed file.
+priv struct Document {
+    version: i64 = 1
+    reviewed: Vec<Mark> = []
+    other: ribbon.fields.Fields = ribbon.fields.Fields.new()
+}
+
+priv struct Mark {
+    hash: str
+    path: str
+    at: i64
+    other: ribbon.fields.Fields = ribbon.fields.Fields.new()
+}
+
+priv fn read_document(text: str) -> Document fails { ribbon.fields.Error } {
+    let value = ribbon.fields.parse(text)?
+    ribbon.fields.refuse_duplicates(value)?
+    let f = ribbon.fields.Fields.of(value, "the text")?
+    let version = f.take_int("version")? ?? 0
+    let reviewed = [read_mark(item)? for item in f.take_list("reviewed")? ?? []]
+    Document { version, reviewed, other: f }
+}
+
+priv fn read_mark(item: std.json.Value) -> Mark fails { ribbon.fields.Error } {
+    let m = ribbon.fields.Fields.of(item, "a mark")?
+    Mark { hash: m.text("hash")?, path: m.text("path")?, at: m.take_int("at")? ?? 0, other: m }
+}
+
+priv fn document_value(doc: Document) -> std.json.Value {
+    let o = std.json.object()
+    if doc.version != 0 { o.push("version", ribbon.fields.int_value(doc.version)) }
+    o.push("reviewed", ribbon.fields.list_value([mark_value(m) for m in doc.reviewed]))
+    doc.other.finish(move o)
+}
+
+priv fn mark_value(m: Mark) -> std.json.Value {
+    let o = std.json.object()
+    o.push("hash", ribbon.fields.text_value(m.hash))
+    ribbon.fields.push_text(mut o, "path", m.path)
+    if m.at != 0 { o.push("at", ribbon.fields.int_value(m.at)) }
+    m.other.finish(move o)
+}
+
+/// Reads the hashes of the reviewed changes. A missing or broken file has none.
+pub fn load(path: str) -> Set<str> needs { std.sys.Fs } {
+    let hashes: Set<str> = []
+    let .Ok(doc) = try read_document(std.sys.Fs.read_text(path) ?? "") else { return hashes }
+    for m in doc.reviewed {
+        if !m.hash.is_empty() { hashes.insert(m.hash.clone()) }
+    }
+    hashes
+}
+
+/// One change to mark: its hash and its path.
+pub struct Change {
+    pub hash: str
+    pub path: str
+}
+
+/// Marks changes reviewed, or not. It reads the file again first, so marks made by another ribbon
+/// are kept.
+pub fn set(path: str, changes: [Change], reviewed: bool) needs { std.sys.Fs, std.sys.Clock } fails { ribbon.notes.Error, std.sys.IoError } {
+    let doc = open_document(path)?
+    doc.reviewed.retain { m => !changes.any({ c => c.hash == m.hash }) }
+    if reviewed {
+        let at = std.sys.Clock.wall().ns / 1_000_000_000
+        for c in changes {
+            doc.reviewed.push(Mark { hash: c.hash.clone(), path: c.path.clone(), at })
+        }
+    }
+    ribbon.notes.write_json(path, document_value(doc))?
+}
+
+priv fn open_document(path: str) -> Document needs { std.sys.Fs } fails { ribbon.notes.Error } {
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        // A file that cannot be read cannot be written either: the write reports it.
+        std.sys.IoError { .. } => { return Document {} }
+        std.Malformed { .. } => { fail ribbon.notes.Error { message: "$path is not a reviewed file; fix it or move it away: not UTF-8 text" } }
+    }
+    try { read_document(text)? } catch {
+        e => { fail ribbon.notes.Error { message: "$path is not a reviewed file; fix it or move it away: ${e.message()}" } }
+    }
+}

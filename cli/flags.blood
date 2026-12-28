@@ -1,0 +1,360 @@
+/// The settings: from the config file, then from the command line.
+namespace ribbon.cli
+
+/// What stops ribbon, in words for the person.
+pub struct Error { pub message: str }
+
+impl std.Show for Error {
+    fn show(e: Error, mut out: str) { out.push(e.message) }
+}
+
+/// The settings as given, before the ones that need it are parsed.
+pub struct Flags {
+    pub ignore_whitespace: bool = false
+    pub ignore_comments: bool = false
+    pub ignore_imports: bool = false
+    pub untracked: bool = false
+    pub wrap: bool = false
+    pub theme: str = "terminal"
+    pub graphics: str = "auto"
+    pub layout: str = "auto"
+    pub context: i64 = 3
+    pub scroll_off: i64 = 3
+    /// Shows moved code in its own color.
+    pub moved: bool = true
+    pub no_moved: bool = false
+    /// Removed code younger than this many days gets a label.
+    pub recent_days: i64 = 30
+    /// An lcov file, to mark added lines that no test runs; "" to look for one.
+    pub coverage: str = ""
+    /// Patterns of paths to leave out, from the config file, which `--no-exclude` drops.
+    pub exclude: Vec<str> = []
+    /// The command line's patterns.
+    pub more_exclude: Vec<str> = []
+    pub no_exclude: bool = false
+    /// Reloads on changes, at this interval; "" for the default one.
+    pub watch: Option<str> = .None
+    /// The `[keys]` table: a key name, and the name of the key it acts as.
+    pub keys: Vec<(str, str)> = []
+    pub name: Option<str> = .None
+    pub agent_context: Option<str> = .None
+    pub help: bool = false
+    pub version: bool = false
+}
+
+priv fn setting(name: str, kind: ribbon.config.Kind) -> ribbon.config.Setting {
+    ribbon.config.Setting { name: name.clone(), kinds: [kind] }
+}
+
+/// The settings the config file may have.
+priv fn known_settings() -> Vec<ribbon.config.Setting> {
+    [
+        setting("ignore-all-space", .Bool),
+        setting("ignore-comments", .Bool),
+        setting("ignore-imports", .Bool),
+        setting("untracked", .Bool),
+        setting("wrap", .Bool),
+        setting("theme", .Text),
+        setting("graphics", .Text),
+        setting("layout", .Text),
+        setting("context", .Int),
+        setting("scroll-off", .Int),
+        setting("moved", .Bool),
+        setting("recent-days", .Int),
+        setting("coverage", .Text),
+        setting("exclude", .Texts),
+        ribbon.config.Setting { name: "watch", kinds: [.Bool, .Text] },
+        setting("keys", .TextTable),
+    ]
+}
+
+/// Turns a setting on or off, by its long name.
+priv fn Flags.set_bool(mut f: Flags, name: str, on: bool) {
+    match name {
+        "ignore-all-space" => { f.ignore_whitespace = on }
+        "ignore-comments" => { f.ignore_comments = on }
+        "ignore-imports" => { f.ignore_imports = on }
+        "untracked" => { f.untracked = on }
+        "wrap" => { f.wrap = on }
+        "moved" => { f.moved = on }
+        "no-moved" => { f.no_moved = on }
+        "no-exclude" => { f.no_exclude = on }
+        "watch" => { f.watch = if on { .Some("") } else { .None } }
+        "help" => { f.help = on }
+        "version" => { f.version = on }
+        _ => {}
+    }
+}
+
+priv fn Flags.set_int(mut f: Flags, name: str, n: i64) {
+    match name {
+        "context" => { f.context = n }
+        "scroll-off" => { f.scroll_off = n }
+        "recent-days" => { f.recent_days = n }
+        _ => {}
+    }
+}
+
+priv fn Flags.set_text(mut f: Flags, name: str, move text: str) {
+    match name {
+        "theme" => { f.theme = text }
+        "graphics" => { f.graphics = text }
+        "layout" => { f.layout = text }
+        "coverage" => { f.coverage = text }
+        "exclude" => f.more_exclude.push(text),
+        "watch" => { f.watch = .Some(text) }
+        "name" => { f.name = .Some(text) }
+        "agent-context" => { f.agent_context = .Some(text) }
+        _ => {}
+    }
+}
+
+/// The settings of the config file, over the defaults. `ribbon.config.load` let only
+/// `known_settings` through, each with a value of its kind.
+priv fn from_config(values: Map<str, toml.Value>) -> Flags {
+    let f = Flags {}
+    values.for_each { name, value =>
+        match value {
+            .Bool(on) => f.set_bool(name, on),
+            .Int(n) => f.set_int(name, n),
+            .Str(text) => f.set_text(name, text.clone()),
+            .Array(items) => {
+                for item in items {
+                    if item is .Str(text) { f.exclude.push(text.clone()) }
+                }
+            }
+            .Table(entries) => {
+                for entry in entries {
+                    if entry.value is .Str(text) { f.keys.push((entry.key.clone(), text.clone())) }
+                }
+            }
+            _ => {}
+        }
+    }
+    f
+}
+
+@derive(Copy, Eq)
+enum Takes { Nothing, Int, Text, OptionalText }
+
+/// One flag.
+struct Spec {
+    /// Its letter, or "".
+    short: str = ""
+    long: str
+    takes: Takes = .Nothing
+    /// The type of its value, for the error about a wrong one.
+    type_name: str = ""
+}
+
+/// The flags of ribbon. Any other goes to git.
+const SPECS: [Spec; 20] = [
+    Spec { short: "w", long: "ignore-all-space" },
+    Spec { long: "ignore-comments" },
+    Spec { long: "ignore-imports" },
+    Spec { long: "untracked" },
+    Spec { long: "wrap" },
+    Spec { long: "theme", takes: .Text, type_name: "string" },
+    Spec { long: "graphics", takes: .Text, type_name: "string" },
+    Spec { long: "layout", takes: .Text, type_name: "string" },
+    Spec { short: "U", long: "context", takes: .Int, type_name: "int" },
+    Spec { long: "scroll-off", takes: .Int, type_name: "int" },
+    Spec { long: "no-moved" },
+    Spec { long: "recent-days", takes: .Int, type_name: "int" },
+    Spec { long: "coverage", takes: .Text, type_name: "string" },
+    Spec { long: "exclude", takes: .Text, type_name: "[]string" },
+    Spec { long: "no-exclude" },
+    Spec { long: "watch", takes: .OptionalText, type_name: "main.onOrValue" },
+    Spec { long: "name", takes: .Text, type_name: "*string" },
+    Spec { long: "agent-context", takes: .Text, type_name: "*string" },
+    Spec { short: "h", long: "help" },
+    Spec { short: "V", long: "version" },
+]
+
+/// The flag as an error names it: "-U, --context".
+priv fn Spec.shown(s: Spec) -> str { if s.short.is_empty() { "--${s.long}" } else { "-${s.short}, --${s.long}" } }
+
+/// True for the flag with this letter.
+priv fn Spec.has_letter(s: Spec, letter: u8) -> bool { !s.short.is_empty() && s.short.byte(0) == letter }
+
+/// True for an argument that starts like a flag: `-x` or `--x`, but not `-`, `--` or `---`.
+priv fn is_option(arg: str) -> bool {
+    if arg.len() < 2 || arg.byte(0) != '-' { return false }
+    arg.byte(1) != '-' || (arg.len() > 2 && arg.byte(2) != '-')
+}
+
+/// The arguments not read yet, and what was read from them.
+struct Reading {
+    args: Vec<str>
+    at: u64 = 0
+    flags: Flags
+}
+
+/// Reads the flags of ribbon among the arguments, over the settings in `start`, and gives the
+/// arguments that are left, in order.
+pub fn parse_flags(args: [str], move start: Flags) -> (Flags, Vec<str>) fails { Error } {
+    let r = Reading { args: args.to_vec(), flags: start }
+    let left: Vec<str> = []
+    while r.at < r.args.len() {
+        let arg = r.args[r.at].clone()
+        r.at += 1
+        let known = if !is_option(arg) {
+            false
+        } else if arg.starts_with("--") {
+            r.read_long(arg[2..].clone())?
+        } else {
+            r.read_short(arg[1..].clone())?
+        }
+        if !known { left.push(arg) }
+    }
+    let Reading { flags, .. } = move r
+    (flags, left)
+}
+
+/// Reads `name` or `name=value`. False for a flag ribbon does not have.
+priv fn Reading.read_long(mut r: Reading, option: str) -> bool fails { Error } {
+    let end = option.find("=") ?? option.len()
+    let name = option[..end]
+    let .Some(i) = SPECS.find_index({ s => s.long == name }) else { return false }
+    let value: Option<str> = if end < option.len() { .Some(option[end + 1..].clone()) } else { .None }
+    r.set(SPECS[i], value, true)?
+    true
+}
+
+/// Reads letters such as `w`, `wh`, `U3` or `U=3`. False when one is not a flag of ribbon; the
+/// letters before it count all the same.
+priv fn Reading.read_short(mut r: Reading, option: str) -> bool fails { Error } {
+    let count = option.len()
+    let value: Option<str> = .None
+    if option.len() > 1 && option.byte(1) == '=' {
+        count = 1
+        value = .Some(option[2..].clone())
+    } else if option.len() > 1 && SPECS.any({ s => s.takes != .Nothing && s.has_letter(option.byte(0)) }) {
+        count = 1
+        value = .Some(option[1..].clone())
+    }
+    for at in 0..count {
+        let letter = option.byte(at)
+        let .Some(i) = SPECS.find_index({ s => s.has_letter(letter) }) else { return false }
+        // Only the last letter can take the next argument.
+        r.set(SPECS[i], std.mem.take(mut value), at + 1 == count)?
+    }
+    true
+}
+
+/// Sets a flag to the value written with it or, when `can_take_next`, to the next argument.
+priv fn Reading.set(
+    mut r: Reading, spec: Spec, given: Option<str>, can_take_next: bool
+) fails { Error } {
+    if spec.takes is .Nothing {
+        if given.is_some() { fail Error { message: "bool flag `${spec.shown()}' cannot have an argument" } }
+        r.flags.set_bool(spec.long, true)
+        return
+    }
+    if spec.takes is .OptionalText && given.is_none() {
+        r.flags.watch = .Some("1s")
+        return
+    }
+    let raw = if given is .Some(value) { value.clone() } else { r.next_value(spec, can_take_next)? }
+    let .Some(text) = unquote(raw) else { fail wrong_value(spec, "invalid syntax") }
+    if spec.takes is .Int {
+        let n = parse_int(text) catch {
+            e => fail wrong_value(spec, "strconv.ParseInt: parsing ${std.text.fmt_quoted(text)}: ${e.words()}")
+        }
+        r.flags.set_int(spec.long, n)
+    } else {
+        r.flags.set_text(spec.long, text)
+    }
+}
+
+/// The next argument, as the value of a flag. One that looks like a flag is a mistake, but a
+/// negative number is not.
+priv fn Reading.next_value(mut r: Reading, spec: Spec, can_take_next: bool) -> str fails { Error } {
+    if !can_take_next || r.at >= r.args.len() { fail Error { message: "expected argument for flag `${spec.shown()}'" } }
+    let raw = r.args[r.at].clone()
+    r.at += 1
+    let negative = spec.takes is .Int && raw.len() > 1 && std.text.is_ascii_digit(raw.byte(1))
+    if is_option(raw) && !negative {
+        fail Error { message: "expected argument for flag `${spec.shown()}', but got option `$raw'" }
+    }
+    raw
+}
+
+priv fn wrong_value(spec: Spec, why: str) -> Error {
+    Error { message: "invalid argument for flag `${spec.shown()}' (expected ${spec.type_name}): $why" }
+}
+
+/// The settings that need parsing, parsed.
+pub struct Parsed {
+    pub watch_ms: Option<u64>
+    /// None for auto.
+    pub graphics: Option<ribbon.ui.Graphics>
+    pub layout: ribbon.ui.LayoutMode
+    pub keys: Vec<ribbon.ui.KeyAlias>
+}
+
+priv fn parse_layout(text: str) -> ribbon.ui.LayoutMode fails { Error } {
+    match text {
+        "auto" => .Auto,
+        "split" => .Split,
+        "unified" => .Unified,
+        _ => fail Error { message: "layout must be auto, split, or unified, not ${std.text.fmt_quoted(text)}" },
+    }
+}
+
+priv fn parse_graphics(text: str) -> Option<ribbon.ui.Graphics> fails { Error } {
+    match text {
+        "auto" => .None,
+        "kitty" => .Some(.Kitty),
+        "blocks" => .Some(.Blocks),
+        _ => fail Error { message: "graphics must be auto, kitty, or blocks, not ${std.text.fmt_quoted(text)}" },
+    }
+}
+
+priv fn parse_alias(from: str, to: str) -> ribbon.ui.KeyAlias fails { Error } {
+    try { ribbon.ui.KeyAlias { from: ribbon.config.parse_key(from)?, to: ribbon.config.parse_key(to)? } } catch {
+        ribbon.config.Bad { message } => fail Error { message }
+    }
+}
+
+/// Parses the settings that need it. With `from_flags`, errors name the flag.
+pub fn Flags.parsed(f: Flags, from_flags: bool) -> Parsed fails { Error } {
+    let counts = [("context", f.context), ("scroll-off", f.scroll_off), ("recent-days", f.recent_days)]
+    for (name, count) in counts {
+        if count < 0 { fail Error { message: "$name must be a number" }.of_flag(name, from_flags) }
+    }
+    let graphics = parse_graphics(f.graphics) catch { e => fail e.of_flag("graphics", from_flags) }
+    let layout = parse_layout(f.layout) catch { e => fail e.of_flag("layout", from_flags) }
+    let watch_ms: Option<u64> = match f.watch {
+        .Some("") => .Some(parse_interval("1s")?),
+        .Some(interval) => .Some(parse_interval(interval)?),
+        .None => .None,
+    }
+    let names = f.keys.clone()
+    names.sort_by { a, b => std.text.cmp(a.0, b.0) }
+    Parsed { watch_ms, graphics, layout, keys: [parse_alias(from, to)? for (from, to) in names] }
+}
+
+priv fn Error.of_flag(e: Error, name: str, from_flags: bool) -> Error {
+    if from_flags { Error { message: "--$name: ${e.message}" } } else { e.clone() }
+}
+
+/// The settings and the arguments that are not ribbon's own, from the config file and the command
+/// line.
+pub fn read_flags(args: [str]) -> (Flags, Vec<str>) needs { std.sys.Env, std.sys.Fs } fails { Error } {
+    let loaded = ribbon.config.load(known_settings()) catch {
+        ribbon.config.Bad { message } => fail Error { message }
+    }
+    let start = from_config(loaded.values)
+    let _ = start.parsed(false) catch {
+        e => fail Error { message: "in ${loaded.path ?? ""}: ${e.message}" }
+    }
+    // Arguments after `--` go to git as they are.
+    let own = ribbon.source.before_dashes(args)
+    let (flags, left) = parse_flags(own, move start)?
+    for arg in args[own.len()..] { left.push(arg.clone()) }
+    if flags.no_exclude { flags.exclude.clear() }
+    flags.exclude.append_cloned(flags.more_exclude)
+    flags.moved = flags.moved && !flags.no_moved
+    (flags, left)
+}

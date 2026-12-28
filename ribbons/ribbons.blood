@@ -1,0 +1,170 @@
+/// Draws the ribbons between the two sides: it makes an image of the visible ones, then shows it
+/// with Kitty graphics or stands in for it with half-block characters.
+namespace ribbon.ribbons
+
+/// The Kitty image id used for every frame ("ri").
+pub const IMAGE_ID: u64 = 0x7269
+
+/// The colors of the ribbon column.
+@derive(Copy, Eq)
+pub struct RibbonColors {
+    /// The color behind the ribbons. None leaves the image transparent.
+    pub background: Option<ribbon.highlight.Rgb>
+    pub insert: ribbon.highlight.Rgb
+    pub delete: ribbon.highlight.Rgb
+}
+
+/// How much a ribbon stands out.
+@derive(Copy, Eq, Show)
+pub enum Emphasis {
+    Normal
+    /// For code already reviewed, or a repeat of an edit seen before: faint.
+    Quiet
+    /// For code worth a closer look (lines no test ran, recent code of someone else removed): thick
+    /// orange edges.
+    Risky
+}
+
+priv const RISKY: Color = Color { r: 255, g: 165, b: 0, a: 255 }
+
+/// Where the ribbon column is and what it shows. Two frames with equal views draw the same pixels.
+@derive(Copy, Eq)
+pub struct View {
+    pub left_top: u64
+    pub right_top: u64
+    pub columns: u64
+    pub rows: u64
+    pub cell_width: u64
+    pub cell_height: u64
+}
+
+priv fn half(a: u8, b: u8) -> u8 { ((a.to_u32() + b.to_u32()) / 2).to_u8() }
+
+priv fn ribbon_color(c: ribbon.highlight.Rgb, colors: RibbonColors, alpha: u8, quiet: bool) -> Color {
+    if !quiet { return Color { r: c.r, g: c.g, b: c.b, a: alpha } }
+    // Faint ribbons mix halfway into the background; with no known background, they only get more
+    // transparent.
+    let .Some(bg) = colors.background else { return Color { r: c.r, g: c.g, b: c.b, a: alpha / 2 } }
+    Color { r: half(c.r, bg.r), g: half(c.g, bg.g), b: half(c.b, bg.b), a: alpha }
+}
+
+/// The paint for one block: red for a deletion, green for an insertion, and a red-to-green fade for
+/// an edit, like the old side flowing into the new.
+priv fn ribbon_paint(kind: ribbon.model.BlockKind, colors: RibbonColors, width: f32, alpha: u8, quiet: bool) -> Gradient {
+    let insert = ribbon_color(colors.insert, colors, alpha, quiet)
+    let delete = ribbon_color(colors.delete, colors, alpha, quiet)
+    match kind {
+        .Insert => solid(insert),
+        .Delete => solid(delete),
+        .Modify => Gradient { from: delete, to: insert, start: 0.15 * width, end: 0.85 * width },
+    }
+}
+
+/// Where a line's top edge is when line `top` is at the top of the view.
+priv fn line_y(line: u64, top: u64, cell: f32) -> f32 { (line.to_f32() - top.to_f32()) * cell }
+
+/// Draws every ribbon that crosses the view. With a known background the image is opaque: terminals
+/// show transparent image pixels over their own default background, not ours. None for an empty view.
+pub fn rasterize(blocks: [ribbon.model.Block], emphasis: [Emphasis], v: View, colors: RibbonColors) -> Option<Canvas> {
+    let .Some(canvas) = new_canvas(v.columns * v.cell_width, v.rows * v.cell_height) else { return .None }
+    if colors.background is .Some(bg) { fill(mut canvas, bg) }
+    let width = canvas.width.to_f32()
+    let height = canvas.height.to_f32()
+    let cell = v.cell_height.to_f32()
+    let edge_width = std.f32.max(cell / 16.0, 1.0)
+    for i in 0..blocks.len() {
+        let block = blocks[i]
+        let e: Emphasis = if i < emphasis.len() { emphasis[i] } else { .Normal }
+        let quiet = e is .Quiet
+        let risky = e is .Risky
+        let l0 = line_y(block.a0, v.left_top, cell)
+        let l1 = line_y(block.a1, v.left_top, cell)
+        let r0 = line_y(block.b0, v.right_top, cell)
+        let r1 = line_y(block.b1, v.right_top, cell)
+        let top = std.f32.min(l0, r0)
+        let bottom = std.f32.max(l1, r1)
+        if bottom < 0.0 - cell || top > height + cell { continue }
+        let mid = width / 2.0
+        if new_shape(canvas, top, bottom) is .Some(band) {
+            move_to(mut band, 0.0, l0)
+            cube_to(mut band, mid, l0, mid, r0, width, r0)
+            line_to(mut band, width, r1)
+            cube_to(mut band, mid, r1, mid, l1, 0.0, l1)
+            close_path(mut band)
+            fill_shape(mut canvas, band, ribbon_paint(block.kind(), colors, width, 95, quiet))
+        }
+        // Thin edges keep a side with no height (where lines were only added or removed) visible.
+        let edge = if risky { solid(RISKY) } else { ribbon_paint(block.kind(), colors, width, 200, quiet) }
+        let w = if risky { std.f32.max(edge_width * 3.0, 2.0) } else { edge_width }
+        let inset = edge_width / 2.0
+        if new_shape(canvas, top - w, bottom + w) is .Some(edges) {
+            stroke(mut edges, Curve { x0: 0.0, y0: l0 + inset, x1: width, y1: r0 + inset, mid }, w)
+            stroke(mut edges, Curve { x0: 0.0, y0: l1 - inset, x1: width, y1: r1 - inset, mid }, w)
+            fill_shape(mut canvas, edges, edge)
+        }
+    }
+    .Some(canvas)
+}
+
+/// The most payload bytes in one Kitty graphics command.
+priv const CHUNK: u64 = 4096
+
+/// The Kitty graphics command that sends the image and places it over the ribbon column. PNG keeps
+/// each frame small (the ribbon column is mostly flat color). The same image id is used again, so
+/// each frame replaces the last one. Empty when the image cannot be encoded.
+pub fn kitty_place(canvas: Canvas, column: u64, row: u64, v: View) -> str {
+    let .Some(png) = (try canvas.encode_png()).ok() else { return "" }
+    let data = std.enc.base64_str(png, .Standard)
+    let out = "\x1b[${row + 1};${column + 1}H"
+    let start: u64 = 0
+    while start < data.len() {
+        let end = std.num.min(start + CHUNK, data.len())
+        let more: u64 = if end < data.len() { 1 } else { 0 }
+        // Every chunk says q=2: some terminals reply to each chunk, and replies nobody reads can
+        // stall us.
+        if start == 0 {
+            out.push("\x1b_Ga=T,f=100,i=$IMAGE_ID,p=1,c=${v.columns},r=${v.rows},C=1,q=2,m=$more;")
+        } else {
+            out.push("\x1b_Gm=$more,q=2;")
+        }
+        out.push(data[start..end])
+        out.push("\x1b\\")
+        start = end
+    }
+    out
+}
+
+/// The Kitty graphics command that deletes the ribbon image.
+pub fn kitty_delete() -> str { "\x1b_Ga=d,d=I,i=$IMAGE_ID,q=2\x1b\\" }
+
+/// The colors of the top and bottom halves of one cell; None is the terminal's background.
+@derive(Copy, Eq)
+pub struct HalfCell {
+    pub top: Option<ribbon.highlight.Rgb>
+    pub bottom: Option<ribbon.highlight.Rgb>
+}
+
+priv fn half_color(canvas: Canvas, x: u64, y: u64, colors: RibbonColors) -> Option<ribbon.highlight.Rgb> {
+    let c = canvas.pixel(x, y)?.demultiply()
+    let rgb = ribbon.highlight.Rgb { r: c.r, g: c.g, b: c.b }
+    // Without a known background the see-through fill can't be blended, so keep only edges.
+    if colors.background == .Some(rgb) || c.a < 200 { .None } else { .Some(rgb) }
+}
+
+/// The ribbons in characters: one pixel column a cell, two pixel rows a cell. The colors of each
+/// cell, row by row.
+pub fn half_blocks(blocks: [ribbon.model.Block], emphasis: [Emphasis], v: View, colors: RibbonColors) -> Vec<Vec<HalfCell>> {
+    let small = View { cell_width: 1, cell_height: 2, ..v }
+    let .Some(canvas) = rasterize(blocks, emphasis, small, colors) else { return [] }
+    [half_row(canvas, row, colors) for row in 0..v.rows]
+}
+
+priv fn half_row(canvas: Canvas, row: u64, colors: RibbonColors) -> Vec<HalfCell> {
+    [
+        HalfCell {
+            top: half_color(canvas, x, row * 2, colors),
+            bottom: half_color(canvas, x, row * 2 + 1, colors),
+        }
+        for x in 0..canvas.width
+    ]
+}

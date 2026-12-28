@@ -1,0 +1,128 @@
+/// Finds moved code: removed lines that come back, the same apart from indentation and spaces, as
+/// added lines elsewhere in the diff (in the same file or another one), like
+/// `git diff --color-moved`.
+namespace ribbon.moves
+
+/// A block of lines moved from one place to another. Line ranges are zero-based, end excluded.
+@derive(Copy, Eq)
+pub struct Move {
+    pub old_file: u64
+    pub old: ribbon.edits.Range
+    pub new_file: u64
+    pub new: ribbon.edits.Range
+}
+
+/// One file's lines, and which of them the diff changed.
+@derive(Copy)
+pub struct Side {
+    pub lines: [str]
+    pub changed: [bool]
+}
+
+/// One file's old side and new side.
+@derive(Copy)
+pub struct FilePair {
+    pub old: Side
+    pub new: Side
+}
+
+/// Fewer letters and digits than this in a whole block is too little to call a move: a lone `}` or
+/// `return;` shows up everywhere. Git uses the same number.
+const MIN_ALNUM: u64 = 20
+
+/// Lines with fewer letters and digits than this (`}`, `*/`) start no match, which keeps the search
+/// fast. They still join a run that started elsewhere.
+const MIN_START_ALNUM: u64 = 3
+
+/// A line found in more places than this (a common call) is no help in finding moves.
+const MAX_PLACES: u64 = 64
+
+/// The lines' text without its spacing, so a block moved into a deeper indentation still matches.
+priv fn keys_of(lines: [str]) -> Vec<str> { [ribbon.text.squash(line) for line in lines] }
+
+priv fn alnum(line: str) -> u64 {
+    let count: u64 = 0
+    for c in line.chars() {
+        if std.text.is_alphanumeric(c) { count += 1 }
+    }
+    count
+}
+
+@derive(Copy)
+priv struct Place {
+    file: u64
+    line: u64
+}
+
+/// How many removed lines, from the first one on, are the same as the added lines, which no other
+/// move uses yet.
+priv fn run_length(
+    old_keys: [str], old_changed: [bool], new_keys: [str], new_changed: [bool], used: [bool],
+) -> u64 {
+    let most = std.num.min(old_keys.len(), new_keys.len())
+    let length: u64 = 0
+    while length < most && old_changed[length] && new_changed[length] && !used[length]
+        && old_keys[length] == new_keys[length] {
+        length += 1
+    }
+    // Blank lines at the end belong to no move.
+    while length > 0 && old_keys[length - 1].is_empty() { length -= 1 }
+    length
+}
+
+/// The moved blocks among the changed lines of all files. Each removed block is matched with the
+/// longest run of added lines that has the same text.
+pub fn find(files: [FilePair]) -> Vec<Move> {
+    let old_keys = [keys_of(f.old.lines) for f in files]
+    let new_keys = [keys_of(f.new.lines) for f in files]
+    let used = [Vec.filled(f.new.lines.len(), false) for f in files]
+    // Where each added line's text is.
+    let added: Map<str, Vec<Place>> = Map.new()
+    for file in 0..files.len() {
+        for line in 0..new_keys[file].len() {
+            let key = new_keys[file][line]
+            if !files[file].new.changed[line] || alnum(key) < MIN_START_ALNUM { continue }
+            let known = if added.get_view(key) is .Some(places) { places.len() } else { 0 }
+            if known < MAX_PLACES { added.push_entry(key.clone(), Place { file, line }) }
+        }
+    }
+    let moves: Vec<Move> = []
+    for old_file in 0..files.len() {
+        let changed = files[old_file].old.changed
+        let count = old_keys[old_file].len()
+        let line: u64 = 0
+        while line < count {
+            let best = Place { file: 0, line: 0 }
+            let best_length: u64 = 0
+            if changed[line] && added.get_view(old_keys[old_file][line]) is .Some(places) {
+                for place in places {
+                    let new = files[place.file].new
+                    let length = run_length(
+                        old_keys[old_file][line..], changed[line..],
+                        new_keys[place.file][place.line..], new.changed[place.line..],
+                        used[place.file][place.line..],
+                    )
+                    if length > best_length {
+                        best = place
+                        best_length = length
+                    }
+                }
+            }
+            let letters: u64 = 0
+            for i in line..line + best_length { letters += alnum(old_keys[old_file][i]) }
+            if letters < MIN_ALNUM {
+                line += 1
+                continue
+            }
+            for i in best.line..best.line + best_length { used[best.file][i] = true }
+            moves.push(Move {
+                old_file,
+                old: ribbon.edits.Range { start: line, end: line + best_length },
+                new_file: best.file,
+                new: ribbon.edits.Range { start: best.line, end: best.line + best_length },
+            })
+            line += best_length
+        }
+    }
+    moves
+}

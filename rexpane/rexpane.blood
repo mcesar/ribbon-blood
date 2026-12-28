@@ -1,0 +1,205 @@
+/// Reaches Claude's pane in Rex, so a viewer can paste a request into Claude's prompt. It talks to
+/// the Rex server through the `rex` command.
+namespace ribbon.rexpane
+
+/// Set to "off", it stops ribbon from pasting into Claude's pane; tests set it, so they never type
+/// into a real Claude.
+pub const OFF_ENV: str = "RIBBON_AGENT_PANE"
+
+/// The Rex block this ribbon runs in.
+const BLOCK_ENV: str = "REX_BLOCK"
+
+/// The time between the paste and Enter: an Enter that arrives in the same read as the paste can
+/// be taken as part of it.
+const PAUSE_BEFORE_ENTER_MS: i64 = 150
+
+const TERMINAL: str = "com.superlogical.terminal"
+
+/// A Rex pane that runs Claude.
+@derive(Eq, std.Json)
+pub struct Pane {
+    pub session: str = ""
+    pub block: str = ""
+    /// The pane's tab and label, to tell panes apart.
+    @std.Json(rename: "where")
+    pub place: str = ""
+    @std.Json(omit_empty)
+    pub cwd: str = ""
+}
+
+pub enum Error {
+    /// The pane is no longer there.
+    Gone { message: str }
+    Failed { message: str }
+}
+
+impl std.Show for Error {
+    fn show(e: Error, mut out: str) {
+        match e {
+            .Gone(message) => out.push("Claude's pane is gone: $message"),
+            .Failed(message) => out.push(message),
+        }
+    }
+}
+
+/// True when this ribbon runs in Rex and may paste into Claude's pane.
+pub fn available() -> bool needs { std.sys.Env, std.sys.Fs } {
+    if (std.sys.Env.var(OFF_ENV) ?? "") == "off" { return false }
+    std.sys.Env.var_non_empty(BLOCK_ENV).is_some() && std.sys.which("rex", .AllowScripts).is_some()
+}
+
+/// The command that runs a Rex server method in the session of block `self`; it reads the
+/// arguments of the method, in JSON, from its input.
+pub fn call_command(self_block: str, method: str) -> std.sys.Command {
+    let args: Vec<str> = ["api", "call", "-s", self_block.clone(), method.clone(), "-"]
+    std.sys.Command { args, ..std.sys.command("rex") }
+}
+
+/// Runs a Rex server method in the session of this ribbon's pane.
+priv fn call(method: str, arguments: str) -> str needs { std.sys.Env, std.sys.Process } fails { Error } {
+    let cmd = call_command(std.sys.Env.var(BLOCK_ENV) ?? "", method)
+    let run = ribbon.git.run_with_input(cmd, arguments) catch {
+        e => fail .Failed("cannot run rex: $e")
+    }
+    if run.status is .Code(0) { return run.stdout }
+    let said = ribbon.text.trim(run.stderr)
+    fail .Failed(if said.is_empty() { "rex: ${run.status}" } else { "rex: $said" })
+}
+
+/// The part of `session.view` this module reads.
+@derive(std.Json)
+struct SessionView { session_id: str = "", windows: Option<Vec<Window>> }
+
+@derive(std.Json)
+struct Window { label: Option<str>, layers: Option<Vec<Layer>> }
+
+@derive(std.Json)
+struct Layer { blocks: Option<Vec<Block>> }
+
+@derive(std.Json)
+struct Block { block_id: Option<str>, label: Option<str>, flavor: Option<str> }
+
+/// The part of a terminal's `process` reply this module reads.
+@derive(std.Json)
+struct Process { foreground: Option<Foreground> }
+
+@derive(std.Json)
+struct Foreground { argv0: Option<str>, cwd: Option<str> }
+
+@derive(std.Json)
+struct ProgramStatus { records: Option<Vec<Record>> }
+
+@derive(std.Json)
+struct Record { id: Option<str>, state: Option<str> }
+
+/// The shells of a `session.view` reply, without the block `self_block`. What runs in them is not
+/// known yet, so they have no folder.
+pub fn shells(view: str, self_block: str) -> Vec<Pane> fails { Error } {
+    let session = std.json.decode<SessionView>(view) catch {
+        e => fail .Failed("cannot read the Rex session: $e")
+    }
+    let out: Vec<Pane> = []
+    for window in session.windows ?? [] {
+        for layer in window.layers.clone() ?? [] {
+            for block in layer.blocks.clone() ?? [] {
+                let id = block.block_id.clone() ?? ""
+                if id == self_block || (block.flavor ?? "") != "$TERMINAL.shell" { continue }
+                out.push(Pane {
+                    session: session.session_id.clone(),
+                    block: id,
+                    place: "${window.label ?? ""} / ${block.label ?? ""}",
+                })
+            }
+        }
+    }
+    out
+}
+
+/// The folder of the Claude in a terminal's `process` reply; none when its foreground program is
+/// not Claude.
+pub fn claude_folder(reply: str) -> Option<str> {
+    let foreground = (try std.json.decode<Process>(reply)).ok()?.foreground?
+    let name = std.path.file_name(foreground.argv0 ?? "") ?? ""
+    if name == "claude" { .Some(foreground.cwd ?? "") } else { .None }
+}
+
+/// The arguments of a terminal method, in JSON.
+@derive(std.Json)
+struct BlockCall { session_id: str, block_id: str, args: Map<str, str> }
+
+pub fn Pane.block_call(p: Pane) -> str {
+    std.json.encode(BlockCall { session_id: p.session.clone(), block_id: p.block.clone(), args: Map.new() })
+}
+
+/// The panes in this ribbon's Rex session whose foreground program is Claude.
+pub fn claudes() -> Vec<Pane> needs { std.sys.Env, std.sys.Process } fails { Error } {
+    let view = call("session.view", "{}")?
+    let out: Vec<Pane> = []
+    for pane in shells(view, std.sys.Env.var(BLOCK_ENV) ?? "")? {
+        let .Ok(reply) = try call("$TERMINAL.process", pane.block_call()) else { continue }
+        if claude_folder(reply) is .Some(cwd) { out.push(Pane { cwd, ..pane.clone() }) }
+    }
+    out
+}
+
+/// True when a `program_status` reply says that Claude waits for the person.
+pub fn says_blocked(reply: str) -> bool {
+    let .Ok(status) = try std.json.decode<ProgramStatus>(reply) else { return false }
+    for r in status.records ?? [] {
+        if (r.id ?? "").is_empty() { return (r.state ?? "") == "blocked" }
+    }
+    false
+}
+
+/// True when Claude waits for the person in a dialog, such as a permission question: an Enter
+/// there would answer it.
+pub fn Pane.blocked(p: Pane) -> bool needs { std.sys.Env, std.sys.Process } {
+    (try call("$TERMINAL.program_status", p.block_call())) is .Ok(reply) && says_blocked(reply)
+}
+
+@derive(std.Json)
+struct Paste { text: str }
+
+@derive(std.Json)
+struct KeyPress {
+    key: str
+    mods: str = ""
+    consumed_mods: str = ""
+    text: str = ""
+    unshifted_codepoint: u32 = 0
+    composing: bool = false
+    action: str
+}
+
+@derive(std.Json)
+struct Event<T> { @std.Json(rename: "type") kind: str, payload: T }
+
+@derive(std.Json)
+struct EventCall<T> { session_id: str, block_id: str, event: Event<T> }
+
+priv fn event_call<T: std.Json>(p: Pane, kind: str, move payload: T) -> str {
+    let event = Event { kind: kind.clone(), payload }
+    std.json.encode(EventCall { session_id: p.session.clone(), block_id: p.block.clone(), event })
+}
+
+/// The arguments of `block.event` that paste a text into the pane, in JSON.
+pub fn Pane.paste_event(p: Pane, text: str) -> str {
+    event_call(p, "paste", Paste { text: text.clone() })
+}
+
+/// The arguments of `block.event` for the Enter key, in JSON. `action` is "press" or "release".
+pub fn Pane.enter_event(p: Pane, action: str) -> str {
+    event_call(p, "key", KeyPress { key: "enter", action: action.clone() })
+}
+
+/// Pastes text into the pane's prompt and presses Enter, so Claude gets it as a message. One
+/// paste, so the newlines in it don't submit it partway.
+pub fn Pane.send(p: Pane, text: str) needs { std.sys.Env, std.sys.Process, std.sys.Clock } fails { Error } {
+    let _ = call("block.event", p.paste_event(text)) catch {
+        e => fail .Gone("$e")
+    }
+    std.sys.Clock.sleep(std.time.millis(PAUSE_BEFORE_ENTER_MS))
+    for action in ["press", "release"] {
+        let _ = call("block.event", p.enter_event(action))?
+    }
+}

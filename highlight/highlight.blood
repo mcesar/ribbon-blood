@@ -1,0 +1,160 @@
+/// Syntax colors for code.
+///
+/// The default `terminal` theme colors code with the terminal's own ANSI palette, so it follows the
+/// terminal's color scheme. Any other theme name gives that theme's RGB colors instead.
+namespace ribbon.highlight
+
+@derive(Copy, Eq, Show)
+pub struct Rgb {
+    pub r: u8
+    pub g: u8
+    pub b: u8
+}
+
+/// How one piece of text is drawn.
+@derive(Copy, Eq, Show)
+pub enum Paint {
+    /// The terminal's default color.
+    Plain
+    /// Dimmed and italic.
+    Comment
+    /// An ANSI palette color, 1 to 7.
+    Ansi(u8)
+    /// A theme color.
+    Rgb(Rgb)
+}
+
+/// One colored piece of a line.
+@derive(Eq, Show)
+pub struct Token {
+    pub paint: Paint
+    pub text: str
+}
+
+/// Files past these sizes are drawn without syntax colors: data files such as minified JSON or
+/// fixtures would keep the CPU busy.
+priv const MAX_LINES: u64 = 30_000
+priv const MAX_BYTES: u64 = 1_048_576
+priv const MAX_LINE_BYTES: u64 = 4096
+
+priv fn too_big(lines: [str]) -> bool {
+    if lines.len() > MAX_LINES { return true }
+    let total: u64 = 0
+    for line in lines {
+        if line.len() > MAX_LINE_BYTES { return true }
+        total += line.len()
+    }
+    total > MAX_BYTES
+}
+
+/// The theme that uses the terminal's palette.
+pub const DEFAULT_THEME: str = "terminal"
+
+/// The environment variable that turns syntax colors off, so screen tests can compare the rest.
+/// The program reads it and sets `Highlighter.syntax`.
+pub const NO_SYNTAX_ENV: str = "RIBBON_NO_SYNTAX"
+
+/// The background and text colors of a theme.
+@derive(Copy, Eq, Show)
+pub struct Colors {
+    pub background: Rgb
+    pub foreground: Rgb
+}
+
+/// Colors code with one theme.
+pub struct Highlighter {
+    /// None for the terminal theme.
+    priv theme: Option<Theme> = .None
+    /// False draws every line in the plain color. Comments are still found.
+    pub syntax: bool = true
+}
+
+@derive(Eq)
+pub struct UnknownTheme { pub name: str }
+
+impl std.Show for UnknownTheme {
+    fn show(e: UnknownTheme, mut out: str) {
+        out.push("unknown theme \"${e.name}\"; available: terminal, ${std.text.join(theme_names(), ", ")}")
+    }
+}
+
+/// Colors with the terminal's own palette.
+pub fn Highlighter.terminal() -> Highlighter { Highlighter {} }
+
+/// Loads the named theme.
+pub fn Highlighter.new(theme: str) -> Highlighter fails { UnknownTheme } {
+    if theme == DEFAULT_THEME { return Highlighter.terminal() }
+    Highlighter { theme: .Some(find_theme(theme) ?? fail UnknownTheme { name: theme.clone() }) }
+}
+
+/// The theme's own background and text colors. None for the terminal theme.
+pub fn Highlighter.colors(h: Highlighter) -> Option<Colors> {
+    if h.theme is .Some(theme) { .Some(theme.colors) } else { .None }
+}
+
+/// The terminal theme's paint: red 1, yellow 3, blue 4 and magenta 5.
+priv fn terminal_paint(kind: Kind) -> Paint {
+    match kind {
+        .Comment => .Comment,
+        .KeywordType | .Class | .Attribute | .Builtin => .Ansi(3),
+        .KeywordConstant | .Constant | .Literal | .String | .Number => .Ansi(4),
+        .Keyword | .KeywordDeclaration | .Tag | .Pseudo | .Preproc => .Ansi(1),
+        .Function | .Decorator => .Ansi(5),
+        _ => .Plain,
+    }
+}
+
+priv fn Highlighter.paint(h: Highlighter, kind: Kind) -> Paint {
+    if h.theme is .Some(theme) { .Rgb(theme.palette[kind.index()]) } else { terminal_paint(kind) }
+}
+
+/// Colors every line of a file. The pieces of a line cover its text.
+pub fn Highlighter.highlight(h: Highlighter, name: str, lines: [str]) -> Vec<Vec<Token>> {
+    if !h.syntax || too_big(lines) {
+        return [[Token { paint: .Plain, text: line.clone() }] for line in lines]
+    }
+    let all = scan(language_of(name, lines), lines)
+    [h.tokens(lines[i], all[i]) for i in 0..lines.len()]
+}
+
+priv fn Highlighter.tokens(h: Highlighter, line: str, pieces: [Piece]) -> Vec<Token> {
+    let tokens = Vec.with_capacity<Token>(pieces.len())
+    let start: u64 = 0
+    for piece in pieces {
+        tokens.push(Token { paint: h.paint(piece.kind), text: line[start..piece.end].clone() })
+        start = piece.end
+    }
+    tokens
+}
+
+priv fn comments_in(pieces: [Piece]) -> Vec<ribbon.edits.Range> {
+    let ranges: Vec<ribbon.edits.Range> = []
+    let start: u64 = 0
+    for piece in pieces {
+        if piece.kind is .Comment { ranges.push(ribbon.edits.Range { start, end: piece.end }) }
+        start = piece.end
+    }
+    ranges
+}
+
+/// The byte ranges of comments in each line, for `--ignore-comments`. Only the lines marked in
+/// `near` are parsed; each run of them is parsed on its own, and the other lines get no ranges.
+pub fn Highlighter.comment_ranges(_h: Highlighter, name: str, lines: [str], near: [bool]) -> Vec<Vec<ribbon.edits.Range>> {
+    let all = Vec.filled<Vec<ribbon.edits.Range>>(lines.len(), [])
+    if too_big(lines) { return all }
+    let language = language_of(name, lines)
+    let count = std.num.min(lines.len(), near.len())
+    let start: u64 = 0
+    while start < count {
+        if !near[start] {
+            start += 1
+            continue
+        }
+        let end = start
+        while end < count && near[end] { end += 1 }
+        let run = scan(language, lines[start..end])
+        for i in 0..run.len() { all[start + i] = comments_in(run[i]) }
+        start = end
+    }
+    all
+}

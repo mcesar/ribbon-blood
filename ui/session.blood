@@ -1,0 +1,106 @@
+/// The terminal session: frames out, and input or background results in.
+namespace ribbon.ui
+
+/// Why a wait ended.
+pub enum Wake {
+    /// Input or a new size is in `Session.events`.
+    Input
+    /// A background task sent a result.
+    Result
+    Timeout
+    /// The terminal is gone.
+    Closed
+}
+
+/// The screen, and the input events that are not handled yet.
+pub struct Session {
+    pub screen: terminal.Screen
+    pub events: Vec<terminal.Event>
+    /// Text of the last paste. The bytes of an event live only until the next read.
+    pub pasted: Vec<str>
+    /// What tells a typed line feed from a pasted one.
+    line_feeds: LineFeeds
+}
+
+pub fn Session.new(caps: terminal.Caps, size: terminal.Winsize) -> Session {
+    let screen = terminal.Screen.from_caps(caps, ui.tokens.Theme.Dark, size.ws_col, size.ws_row)
+    Session { screen, events: [], pasted: [], line_feeds: LineFeeds {} }
+}
+
+/// Writes the frame in the grid: only the cells that changed since the last one.
+pub fn Session.show(mut s: Session, mut h: terminal.Host) -> bool needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    s.screen.dirty = true
+    let bytes = s.screen.present(0)
+    h.show(mut s.screen, bytes)
+}
+
+/// Waits for input, a background result, or `timeout_ns`. All the input that has arrived is
+/// decoded at once, so a burst from the wheel draws one frame.
+pub fn Session.wait(mut s: Session, mut h: terminal.Host, wake: terminal.WakeChannel, timeout_ns: i64) -> Wake needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
+    let deadline = s.screen.wait_deadline(h.now() + timeout_ns.to_u64())
+    h.sync_input_deadline(s.screen.wait_deadline(0))
+    let ready = wake.wait_host(mut h, -1, deadline.saturating_sub(h.now()).to_i64())
+    if ready < 0 { return .Closed }
+    if (ready & (terminal.WAIT_RESIZE | terminal.WAIT_RESUMED)) != 0 {
+        let size = h.size()
+        s.screen.fit(size.ws_col, size.ws_row)
+        s.events.push(.Resize { cols: size.ws_col.to_u32(), rows: size.ws_row.to_u32(), width: size.ws_xpixel.to_u32(), height: size.ws_ypixel.to_u32(), inband: false })
+    }
+    if (ready & terminal.WAIT_INPUT) != 0 {
+        let buffer: [u8; 4096] = [0; 4096]
+        let count = h.read(h.now(), mut buffer)
+        if count < 0 { return .Closed }
+        s.screen.keys_from_host(h)
+        let bytes = s.line_feeds.name(buffer[..count.to_u64()])
+        s.decode(bytes)
+    } else if ready == 0 {
+        // An Escape key alone is known only when nothing follows it in time.
+        s.screen.keys_from_start()
+        s.decode(b"")
+    }
+    if !s.events.is_empty() { return .Input }
+    if (ready & terminal.WAIT_WAKE) != 0 { .Result } else { .Timeout }
+}
+
+priv fn Session.decode(mut s: Session, bytes: [u8]) {
+    loop {
+        let event = s.screen.read_event(bytes)
+        if event is .None { break }
+        if event is .Paste(span) {
+            s.pasted.push(std.text.from_utf8_lossy(s.screen.rx.view_span(span)))
+        }
+        s.events.push(event)
+    }
+}
+
+/// Ctrl-J is a line feed in terminals without the Kitty keyboard protocol, and the terminal package
+/// takes that for Enter. This names it, so it can start a new line in a note.
+pub struct LineFeeds {
+    /// How many bytes of the start (or, in a paste, the end) mark have come.
+    matched: u64 = 0
+    in_paste: bool = false
+}
+
+const PASTE_START: [u8] = b"\x1b[200~"
+const PASTE_END: [u8] = b"\x1b[201~"
+/// Ctrl-J in the Kitty protocol.
+const CTRL_J: [u8] = b"\x1b[106;5u"
+
+/// The bytes with each typed line feed as the key Ctrl-J. A mark can come in two reads.
+pub fn LineFeeds.name(mut f: LineFeeds, bytes: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for b in bytes {
+        let mark = if f.in_paste { PASTE_END } else { PASTE_START }
+        f.matched = if b == mark[f.matched] { f.matched + 1 } else if b == mark[0] { 1 } else { 0 }
+        if f.matched == mark.len() {
+            f.matched = 0
+            f.in_paste = !f.in_paste
+        }
+        if b == 10 && !f.in_paste {
+            out.push_bytes(CTRL_J)
+        } else {
+            out.push(b)
+        }
+    }
+    out
+}

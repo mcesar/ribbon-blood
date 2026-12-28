@@ -1,0 +1,77 @@
+/// These tests never run `rex`: it would control the person's real terminal.
+namespace ribbon.rexpane.tests
+
+fn pane() -> ribbon.rexpane.Pane {
+    ribbon.rexpane.Pane { session: "s1", block: "b2", place: "tab / claude" }
+}
+
+test "builds the rex command" {
+    let cmd = ribbon.rexpane.call_command("b1", "session.view")
+    assert cmd.program == "rex"
+    assert std.text.join(cmd.args, " ") == "api call -s b1 session.view -"
+}
+
+test "finds the shells of a session, but not its own" {
+    let view = """
+        {"session_id":"s1","extra":1,"windows":[
+          {"label":"tab","layers":[{"blocks":[
+            {"block_id":"b1","label":"ribbon","flavor":"com.superlogical.terminal.shell"},
+            {"block_id":"b2","label":"claude","flavor":"com.superlogical.terminal.shell"},
+            {"block_id":"b3","label":"web","flavor":"com.superlogical.browser"}]}]},
+          {"label":"empty","layers":null}]}
+        """
+    let found = ribbon.rexpane.shells(view, "b1")?
+    assert found.len() == 1
+    assert found[0] == pane()
+    assert ribbon.rexpane.shells("{}", "b1")?.is_empty()
+    assert (try ribbon.rexpane.shells("nothing", "b1")).is_err()
+}
+
+test "knows a Claude by its program" {
+    let folder = ribbon.rexpane.claude_folder("{\"foreground\":{\"argv0\":\"/opt/bin/claude\",\"path\":\"/x\",\"cwd\":\"/work\"}}")
+    assert folder is .Some(cwd) && cwd == "/work"
+    assert ribbon.rexpane.claude_folder("{\"foreground\":{\"argv0\":\"zsh\",\"cwd\":\"/work\"}}") is .None
+    assert ribbon.rexpane.claude_folder("{\"foreground\":null}") is .None
+    assert ribbon.rexpane.claude_folder("no json") is .None
+}
+
+test "knows when Claude waits for the person" {
+    assert ribbon.rexpane.says_blocked("{\"records\":[{\"id\":\"sub\",\"state\":\"idle\"},{\"id\":\"\",\"state\":\"blocked\"}]}")
+    assert !ribbon.rexpane.says_blocked("{\"records\":[{\"id\":\"sub\",\"state\":\"blocked\"},{\"state\":\"working\"}]}")
+    assert !ribbon.rexpane.says_blocked("{}")
+}
+
+test "writes the arguments of the methods" {
+    assert pane().block_call() == "{\"session_id\":\"s1\",\"block_id\":\"b2\",\"args\":{}}"
+    assert pane().paste_event("a \"b\"\nc") == "{\"session_id\":\"s1\",\"block_id\":\"b2\",\"event\":{\"type\":\"paste\",\"payload\":{\"text\":\"a \\\"b\\\"\\nc\"}}}"
+    assert pane().enter_event("press") == "{\"session_id\":\"s1\",\"block_id\":\"b2\",\"event\":{\"type\":\"key\",\"payload\":{\"key\":\"enter\",\"mods\":\"\",\"consumed_mods\":\"\",\"text\":\"\",\"unshifted_codepoint\":0,\"composing\":false,\"action\":\"press\"}}}"
+}
+
+test "keeps a pane in JSON" {
+    let text = std.json.encode(pane())
+    assert text == "{\"session\":\"s1\",\"block\":\"b2\",\"where\":\"tab / claude\"}"
+    assert std.json.decode<ribbon.rexpane.Pane>(text)? == pane()
+}
+
+/// True when ribbon may paste, with these variables.
+fn available_with(pairs: [(str, str)]) -> bool needs { std.sys.Fs } fails { std.Malformed } {
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from(pairs)?) } { ribbon.rexpane.available() }
+}
+
+test "is off outside Rex, without rex, or when told so" {
+    provide { std.sys.Host } {
+        // The search only looks for the file.
+        let temp = std.r#test.TempDir.with_prefix("ribbon-rex")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        std.sys.write_text("${temp.path()}/rex", "#!/bin/sh\nexit 1\n")?
+        let cmd = std.sys.command("chmod")
+        std.sys.arg(mut cmd, "+x")
+        std.sys.arg(mut cmd, "${temp.path()}/rex")
+        let _ = std.sys.Process.run(cmd)?
+        let bin = temp.path()
+        assert available_with([("PATH", bin.clone()), ("REX_BLOCK", "b1")])?
+        assert !available_with([("PATH", bin.clone())])?
+        assert !available_with([("PATH", bin.clone()), ("REX_BLOCK", "b1"), ("RIBBON_AGENT_PANE", "off")])?
+        assert !available_with([("PATH", "/nowhere"), ("REX_BLOCK", "b1")])?
+    }
+}

@@ -1,0 +1,426 @@
+/// Reads the two sides to compare: git changes, two files or folders, a patch, or files to browse.
+namespace ribbon.source
+
+pub struct Error { pub message: str }
+
+impl std.Show for Error {
+    fn show(e: Error, mut out: str) { out.push(e.message) }
+}
+
+/// Where the files come from.
+@derive(Copy, Eq)
+pub enum Kind {
+    /// A patch, read before anything else.
+    Patch
+    /// Git calls ribbon as GIT_EXTERNAL_DIFF: 1, 7, or 9 arguments for one path.
+    External
+    /// Two existing files or folders.
+    Paths
+    /// `git diff` with the arguments.
+    Git
+    /// `ribbon browse`: tracked files, the same on both sides.
+    Browse
+}
+
+/// All it takes to read the files, now and again later.
+pub struct Options {
+    pub kind: Kind
+    /// The arguments that are not ribbon's own: paths, or what goes to `git diff`.
+    pub args: Vec<str> = []
+    /// The text of the patch.
+    pub patch: str = ""
+    /// The name to show for two files.
+    pub name: Option<str> = .None
+    pub untracked: bool = false
+    pub ignore_whitespace: bool = false
+    pub ignore_comments: bool = false
+    pub ignore_imports: bool = false
+    /// Patterns of paths to leave out.
+    pub exclude: Vec<str> = []
+}
+
+/// Both sides of one changed path, read into memory.
+pub struct Pair {
+    pub old_name: str
+    pub new_name: str
+    pub old: Vec<u8>
+    pub new: Vec<u8>
+    /// The new side on disk, for the editor.
+    pub path: Option<str>
+}
+
+pub struct Loaded {
+    pub files: Vec<ribbon.ui.FileDiff>
+    /// What the files were read from, in the same order.
+    pub pairs: Vec<Pair>
+    /// Lines to print about renames and binary files, which have nothing to show.
+    pub reports: Vec<str>
+}
+
+/// The lines parsed before each change for `--ignore-comments`, so a comment that starts above
+/// the change is still seen.
+const COMMENT_LOOKBACK: u64 = 100
+
+/// Tells where the files come from, for arguments that are not a patch or `ribbon browse`.
+pub fn kind_of(args: [str]) -> Kind needs { std.sys.Env, std.sys.Fs } {
+    let external = std.sys.Env.var_bytes("GIT_DIFF_PATH_COUNTER").is_some() || std.sys.Env.var_bytes("GIT_DIFF_PATH_TOTAL").is_some()
+    if external && (args.len() is 1 | 7 | 9) { return .External }
+    if args.len() == 2 && exists(args[0]) && exists(args[1]) { .Paths } else { .Git }
+}
+
+/// True when something is at a path, after symlinks.
+pub fn exists(path: str) -> bool needs { std.sys.Fs } { ribbon.git.stat(path).is_some() }
+
+priv fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+    ribbon.git.stat(path) is .Some(info) && info.kind is .Dir
+}
+
+/// The path, when a regular file is there.
+priv fn file_at(path: str) -> Option<str> needs { std.sys.Fs } {
+    if ribbon.git.is_file(path) { .Some(path.clone()) } else { .None }
+}
+
+/// What went wrong with a file, in the words of the system.
+pub fn file_problem(path: str, kind: std.sys.IoKind) -> str {
+    match kind {
+        .NotFound => "open $path: no such file or directory",
+        .Denied => "open $path: permission denied",
+        .NotDir => "open $path: not a directory",
+        .IsDir => "read $path: is a directory",
+        _ => "open $path: $kind",
+    }
+}
+
+pub fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Error } {
+    std.sys.Fs.read(path) catch {
+        std.sys.IoError { kind, .. } => fail Error { message: "cannot read $path: ${file_problem(path, kind)}" }
+    }
+}
+
+/// The bytes as text. Each run of bytes that are not UTF-8 becomes one U+FFFD.
+pub fn to_text(bytes: [u8]) -> str {
+    if (try std.text.from_utf8_slice(bytes)) is .Ok(text) { return text }
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    let bad = false
+    let i: u64 = 0
+    while i < bytes.len() {
+        let width = (try std.bytes.utf8_step(bytes, i)).ok()
+        if width is .Some(w) {
+            out.push_bytes(bytes[i..i + w])
+        } else if !bad {
+            out.push_str("\u{FFFD}")
+        }
+        bad = width.is_none()
+        i += width ?? 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn is_binary(data: [u8]) -> bool {
+    std.bytes.find_byte_opt(data[..std.num.min(data.len(), 8000)], 0).is_some()
+}
+
+/// Every file under a folder, relative to it, sorted. Links to files count as files:
+/// `git difftool --dir-diff` links working-tree files into its temporary folder.
+priv fn walk(root: str) -> Vec<str> needs { std.sys.Fs } fails { Error } {
+    let top = std.sys.Fs.lstat(root) catch {
+        std.sys.IoError { .. } => fail Error { message: "lstat $root: no such file or directory" }
+    }
+    if !(top.kind is .Dir) { return if ribbon.git.is_file(root) { ["."] } else { [] } }
+    let names: Vec<str> = []
+    let folders: Vec<str> = [""]
+    while folders.try_pop() is .Some(folder) {
+        let path = std.path.join(root, folder)
+        let entries = std.sys.Fs.list(path) catch {
+            std.sys.IoError { kind, .. } => fail Error { message: file_problem(path, kind) }
+        }
+        for entry in entries {
+            let name = std.path.join(folder, entry.name)
+            if entry.kind is .Dir {
+                folders.push(name)
+            } else if ribbon.git.is_file(std.path.join(root, name)) {
+                names.push(name)
+            }
+        }
+    }
+    names.sort()
+    names
+}
+
+/// The path of a name that `walk` gave for `root`.
+priv fn under(root: str, name: str) -> str { std.path.normalize(std.path.join(root, name)) }
+
+priv fn read_dirs(old_root: str, new_root: str) -> Vec<Pair> needs { std.sys.Fs } fails { Error } {
+    let names = walk(old_root)?
+    names.append_move(walk(new_root)?)
+    names.sort()
+    names.dedup()
+    [
+        Pair {
+            old_name: name.clone(),
+            new_name: name.clone(),
+            old: std.sys.Fs.read(under(old_root, name)) ?? [],
+            new: std.sys.Fs.read(under(new_root, name)) ?? [],
+            path: file_at(under(new_root, name)),
+        }
+        for name in names
+    ]
+}
+
+priv fn git_changes(options: Options) -> Vec<ribbon.git.Change> needs { std.sys.Process, std.sys.Fs } fails { ribbon.git.Failed } {
+    if options.kind is .Browse { return ribbon.git.tracked("", options.args)? }
+    let changes = ribbon.git.changes("", options.args)?
+    if options.untracked {
+        changes.append_move(ribbon.git.untracked("", options.args)?)
+        changes.sort_by { a, b => std.text.cmp(a.new_name, b.new_name) }
+    }
+    changes
+}
+
+priv fn read_pairs(options: Options, mut reports: Vec<str>) -> Vec<Pair> needs { std.sys.Process, std.sys.Fs } fails { Error } {
+    let p = options.args
+    match options.kind {
+        .Patch => patch_pairs(options.patch),
+        .External => {
+            if p.len() == 1 {
+                reports.push("* Unmerged path ${p[0]}")
+                return []
+            }
+            // Git runs ribbon at the top of the work tree.
+            let new_name = if p.len() == 9 { p[7] } else { p[0] }
+            [Pair { old_name: p[0].clone(), new_name: new_name.clone(), old: read_file(p[1])?, new: read_file(p[4])?, path: file_at(new_name) }]
+        }
+        .Paths => {
+            if is_dir(p[0]) { return read_dirs(p[0], p[1])? }
+            let old_name = options.name.clone() ?? p[0].clone()
+            let new_name = options.name.clone() ?? p[1].clone()
+            [Pair { old_name, new_name, old: read_file(p[0])?, new: read_file(p[1])?, path: .Some(p[1].clone()) }]
+        }
+        .Git | .Browse => {
+            let changes = git_changes(options) catch {
+                ribbon.git.Failed { message } => fail Error { message }
+            }
+            let pairs: Vec<Pair> = []
+            for c in move changes {
+                let ribbon.git.Change { old_name, new_name, old, new, path } = move c
+                pairs.push(Pair { old_name, new_name, old, new, path })
+            }
+            pairs
+        }
+    }
+}
+
+/// Both sides of each file in a patch. Full files come from git when its `index` lines name
+/// objects git has; the new side can also be the working-tree file, when it hashes the same.
+/// Otherwise both sides are built from the patch.
+priv fn patch_pairs(text: str) -> Vec<Pair> needs { std.sys.Process, std.sys.Fs } {
+    let files = ribbon.patch.parse(text)
+    files.retain { f => !f.binary }
+    let root = (try ribbon.git.top_level("")).ok()
+    let ids: Vec<str> = []
+    for f in files {
+        if f.old_id is .Some(id) { ids.push(id.clone()) }
+        if f.new_id is .Some(id) { ids.push(id.clone()) }
+    }
+    let blobs: Map<str, Vec<u8>> = if root.is_some() { ribbon.git.read_blobs("", ids) ?? Map.new() } else { Map.new() }
+    let pairs: Vec<Pair> = []
+    for f in files {
+        let path = file_at(std.path.join(root ?? "", f.new_name))
+        let old: Option<Vec<u8>> = if f.old_missing { .Some([]) } else { blobs.lookup(f.old_id ?? "") }
+        let new: Option<Vec<u8>> = if f.new_missing { .Some([]) } else { blobs.lookup(f.new_id ?? "") }
+        if new.is_none() && f.new_id is .Some(id) && path is .Some(file) && hashes_to(file, id) {
+            new = (try std.sys.Fs.read(file)).ok()
+        }
+        if old.is_none() || new.is_none() {
+            let (a, b) = f.sides()
+            old = .Some(std.bytes.of_str(a))
+            new = .Some(std.bytes.of_str(b))
+        }
+        pairs.push(Pair { old_name: f.old_name.clone(), new_name: f.new_name.clone(), old: old ?? [], new: new ?? [], path })
+    }
+    pairs
+}
+
+/// True when git gives the file the object id, which may be shortened.
+priv fn hashes_to(file: str, id: str) -> bool needs { std.sys.Process } {
+    git_output(["hash-object", file.clone()]) is .Some(hash) && hash.starts_with(id)
+}
+
+/// Runs git and gives its output, trimmed, when it succeeds.
+pub fn git_output(args: [str]) -> Option<str> needs { std.sys.Process } {
+    let .Ok(run) = try std.sys.run_bytes(ribbon.git.command("", args), std.u64.MAX) else { return .None }
+    if !(run.status is .Code(0)) { return .None }
+    .Some(ribbon.text.trim(to_text(run.stdout)).to_owned())
+}
+
+/// Diffs one file, comparing by keys when whitespace or comments are ignored.
+priv fn model_for(pair: Pair, options: Options, highlighter: ribbon.highlight.Highlighter) -> ribbon.model.Model {
+    let old = ribbon.model.split_lines(to_text(pair.old))
+    let new = ribbon.model.split_lines(to_text(pair.new))
+    // Browsed files have no changes to ignore.
+    if options.kind is .Browse || !(options.ignore_whitespace || options.ignore_comments || options.ignore_imports) {
+        return ribbon.model.from_lines(move old, move new, .None)
+    }
+    // Finding comments needs a syntax parse, so it is done only near the changes.
+    let (old_near, new_near): (Vec<bool>, Vec<bool>) = if options.ignore_comments { ribbon.model.near_changes(old, new, COMMENT_LOOKBACK) } else { ([], []) }
+    let keys = ribbon.model.Keys {
+        old: line_keys(old, pair.old_name, old_near, options, highlighter),
+        new: line_keys(new, pair.new_name, new_near, options, highlighter),
+    }
+    ribbon.model.from_lines(move old, move new, .Some(keys))
+}
+
+/// What each line is compared by. An empty key makes a line count as unchanged, like a blank line.
+priv fn line_keys(lines: [str], name: str, near: [bool], options: Options, highlighter: ribbon.highlight.Highlighter) -> Vec<str> {
+    let comments: Vec<Vec<ribbon.edits.Range>> = if options.ignore_comments { highlighter.comment_ranges(name, lines, near) } else { [] }
+    let imports: Vec<bool> = if options.ignore_imports { ribbon.imports.import_lines(lines) } else { [] }
+    let keys: Vec<str> = []
+    for i in 0..lines.len() {
+        keys.push(if i < imports.len() && imports[i] {
+            ""
+        } else if i < comments.len() {
+            ribbon.model.line_key(lines[i], comments[i], options.ignore_whitespace)
+        } else {
+            ribbon.model.line_key(lines[i], [], options.ignore_whitespace)
+        })
+    }
+    keys
+}
+
+/// The name to match with `exclude`: the new one, or the old one of a deleted file.
+priv fn filter_name(pair: Pair) -> view str {
+    if pair.new_name.is_empty() || pair.new_name == "/dev/null" { pair.old_name } else { pair.new_name }
+}
+
+/// Reads the changed files and diffs them. With `report`, it also gives lines about renames and
+/// binary files, for the first load: later loads happen while the viewer is on screen.
+pub fn load(options: Options, highlighter: ribbon.highlight.Highlighter, report: bool) -> Loaded needs { std.sys.Process, std.sys.Fs, std.tasks.Tasks } fails { Error } {
+    let reports: Vec<str> = []
+    let browse = options.kind is .Browse
+    // Read both sides now: git deletes its temporary files when this process exits.
+    let pairs: Vec<Pair> = []
+    for pair in move read_pairs(options, mut reports)? {
+        if ribbon.config.excluded(filter_name(pair), options.exclude) { continue }
+        if pair.old == pair.new && (!browse || is_binary(pair.new)) {
+            if pair.old_name != pair.new_name { reports.push("renamed ${pair.old_name} -> ${pair.new_name}") }
+        } else if is_binary(pair.old) || is_binary(pair.new) {
+            reports.push("Binary files ${pair.old_name} and ${pair.new_name} differ")
+        } else {
+            pairs.push(move pair)
+        }
+    }
+    // One at a time to each thread, so one large file does not hold up the others.
+    let models = std.tasks.par_map_dynamic(pairs, 1) { pair => model_for(pair, options, highlighter) }
+    // Files whose only changes are ignored (whitespace, comments) drop out, as with `git diff -w`.
+    let loaded = Loaded { files: [], pairs: [], reports: if report { reports } else { [] } }
+    let i: u64 = 0
+    for model in move models {
+        if !model.blocks.is_empty() || browse {
+            loaded.files.push(ribbon.ui.FileDiff {
+                old_name: pairs[i].old_name.clone(),
+                new_name: pairs[i].new_name.clone(),
+                model: move model,
+                path: pairs[i].path.clone(),
+            })
+            loaded.pairs.push(pairs[i].clone())
+        }
+        i += 1
+    }
+    loaded
+}
+
+/// Changes when the files to compare change, for `--watch`. It is empty when the source can't be
+/// watched, such as git's temporary files.
+pub fn signature(options: Options) -> str needs { std.sys.Process, std.sys.Fs } {
+    match options.kind {
+        .Patch | .External => "",
+        .Git => to_text(ribbon.git.signature("", options.args, options.untracked) ?? []),
+        .Browse => to_text(ribbon.git.tracked_signature("", options.args) ?? []),
+        .Paths => {
+            let out = ""
+            for root in options.args {
+                if is_dir(root) {
+                    for name in walk(root) ?? [] { push_stamp(mut out, under(root, name)) }
+                } else {
+                    push_stamp(mut out, root)
+                }
+            }
+            out
+        }
+    }
+}
+
+priv fn push_stamp(mut out: str, file: str) needs { std.sys.Fs } {
+    out.push("$file=${ribbon.git.stamp(file)}\0")
+}
+
+/// The arguments before `--`.
+pub fn before_dashes(args: [str]) -> [str] {
+    args[..args.find_index({ arg => arg == "--" }) ?? args.len()]
+}
+
+/// What the diff compares, for the status line: "unstaged changes", "main → working tree",
+/// "main...HEAD", or the two paths.
+pub fn compared_label(options: Options) -> Option<str> needs { std.sys.Fs } {
+    match options.kind {
+        .Patch => .Some("a patch"),
+        .External => .None,
+        .Browse => .Some("browse"),
+        .Paths => .Some("${options.args[0]} → ${options.args[1]}"),
+        .Git => .Some(git_label(before_dashes(options.args))),
+    }
+}
+
+priv fn git_label(args: [str]) -> str needs { std.sys.Fs } {
+    let staged = args.any({ arg => arg == "--cached" || arg == "--staged" })
+    let revisions = [arg.clone() for arg in args if !arg.starts_with("-") && !exists(arg)]
+    if revisions.is_empty() { return if staged { "staged changes" } else { "unstaged changes" } }
+    let first = revisions[0]
+    if revisions.len() > 1 { return "$first → ${revisions[1]}" }
+    if first.contains("..") { return first.clone() }
+    if staged { "$first → staged" } else { "$first → working tree" }
+}
+
+/// The ends of a range, `A..B` or `A...B`; an end left out is HEAD.
+struct RevisionRange {
+    from: str
+    to: str
+    /// `A...B`: from the commit both ends come from.
+    merge_base: bool
+}
+
+priv fn revision_range(arg: str) -> Option<RevisionRange> {
+    let merge_base = arg.contains("...")
+    let ends = (try arg.split_once(if merge_base { "..." } else { ".." })).ok()?
+    .Some(RevisionRange { from: or_head(ends.before), to: or_head(ends.after), merge_base })
+}
+
+priv fn or_head(move name: str) -> str { if name.is_empty() { "HEAD" } else { name } }
+
+/// The commit the old side comes from, for `git blame`: the first commit of the arguments, the
+/// start of a range, or the merge base for `A...B`; HEAD for changes not committed. None when the
+/// diff does not come from git.
+pub fn old_revision(options: Options) -> Option<str> needs { std.sys.Process } {
+    if !(options.kind is .Git) { return .None }
+    for arg in before_dashes(options.args) {
+        if arg.starts_with("-") { continue }
+        if revision_range(arg) is .Some(range) {
+            return if range.merge_base { git_output(["merge-base", range.from, range.to]) } else { .Some(range.from.clone()) }
+        }
+        if ribbon.git.is_commit("", arg) { return .Some(arg.clone()) }
+    }
+    .Some("HEAD")
+}
+
+/// The commit the new side comes from, to look up definitions in it. None for the working tree (or
+/// the index).
+pub fn new_revision(options: Options) -> Option<str> needs { std.sys.Process } {
+    if !(options.kind is .Git) { return .None }
+    let commits: Vec<str> = []
+    for arg in before_dashes(options.args) {
+        if arg.starts_with("-") { continue }
+        if revision_range(arg) is .Some(range) { return .Some(range.to.clone()) }
+        if ribbon.git.is_commit("", arg) { commits.push(arg.clone()) }
+    }
+    commits.get_cloned(1)
+}

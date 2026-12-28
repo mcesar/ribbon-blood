@@ -1,0 +1,5 @@
+{
+  // a comment
+  "name": "x", /* b */ "list": [1, -2.5, true, null],
+  "url": "http://a.b"
+}

@@ -1,0 +1,210 @@
+/// Reads the config file, `~/.config/ribbon/config.toml` (or under `$XDG_CONFIG_HOME`):
+///
+///     context = 5               # the same names as the long options
+///     ignore-comments = true
+///     watch = "500ms"           # or true
+///     layout = "auto"
+///     scroll-off = 4
+///
+///     [keys]                    # a key = the key it acts as
+///     "ctrl-d" = "pagedown"
+///     "K" = "{"
+///
+/// Options on the command line win over the file.
+namespace ribbon.config
+
+/// A config file or a key name that cannot be used, in words for the person.
+pub struct Bad { pub message: str }
+
+impl std.Show for Bad {
+    fn show(b: Bad, mut out: str) { out.push(b.message) }
+}
+
+/// The path of the config file, or none when neither `XDG_CONFIG_HOME` nor `HOME` is set.
+pub fn path() -> Option<str> needs { std.sys.Env } {
+    let base = std.sys.Env.var_non_empty("XDG_CONFIG_HOME")
+        ?? std.path.join(std.sys.Env.var("HOME")?, ".config")
+    .Some(std.path.join(base, "ribbon/config.toml"))
+}
+
+/// What the value of a setting can be.
+@derive(Copy, Eq)
+pub enum Kind {
+    Bool
+    Int
+    Text
+    /// A list of texts.
+    Texts
+    /// A table whose values are all texts.
+    TextTable
+}
+
+priv fn Kind.words(kind: Kind) -> str {
+    match kind {
+        .Bool => "true or false",
+        .Int => "a whole number",
+        .Text => "a text",
+        .Texts => "a list of texts",
+        .TextTable => "a table of texts",
+    }
+}
+
+priv fn Kind.accepts(kind: Kind, value: toml.Value) -> bool {
+    match value {
+        .Bool { .. } => kind == .Bool,
+        .Int { .. } => kind == .Int,
+        .Str { .. } => kind == .Text,
+        .Array { items } => kind == .Texts && items.all({ item => item is .Str { .. } }),
+        .Table { entries } => kind == .TextTable && entries.all({ e => e.value is .Str { .. } }),
+        _ => false,
+    }
+}
+
+/// A setting the file may have, and what its value can be.
+pub struct Setting {
+    pub name: str
+    pub kinds: Vec<Kind>
+}
+
+/// What the config file says.
+pub struct Loaded {
+    /// The path of the file, which may not exist.
+    pub path: Option<str>
+    /// The settings it has, by the names in the list given to `load`.
+    pub values: Map<str, toml.Value>
+}
+
+/// Reads the config file. With no file there are no values. A setting that is not in `settings`
+/// is an error.
+pub fn load(settings: [Setting]) -> Loaded needs { std.sys.Env, std.sys.Fs } fails { Bad } {
+    let .Some(file) = path() else { return Loaded { path: .None, values: Map.new() } }
+    let bytes = std.sys.Fs.read(file) catch {
+        std.sys.IoError { kind: .NotFound, .. } => { return Loaded { path: .Some(file), values: Map.new() } }
+        std.sys.IoError { kind, .. } => fail Bad { message: "cannot read $file: $kind" }
+    }
+    Loaded { values: read_settings(bytes, file, settings)?, path: .Some(file) }
+}
+
+/// The settings in the text of a config file. `file` is its path, for the messages.
+pub fn read_settings(bytes: [u8], file: str, settings: [Setting]) -> Map<str, toml.Value> fails { Bad } {
+    let document = toml.parse_bytes(bytes) catch {
+        toml.Error { line, msg, .. } => fail Bad { message: "cannot read $file: line $line: $msg" }
+    }
+    let values: Map<str, toml.Value> = Map.new()
+    let unknown: Vec<str> = []
+    if document is .Table { entries } {
+        for entry in entries {
+            if settings.find_index({ s => std.text.eq_fold(s.name, entry.key) }) is .Some(i) {
+                check_kind(settings[i], entry.value, file)?
+                values.insert(settings[i].name.clone(), entry.value.clone())
+                continue
+            }
+            let name = std.bytes.Bytes.new()
+            toml.write_toml_key_seg(mut name, entry.key)
+            unknown.push(std.text.from_utf8_lossy(name))
+        }
+    }
+    unknown.sort()
+    if !unknown.is_empty() {
+        fail Bad { message: "in $file: unknown setting ${std.text.fmt_quoted(unknown[0])}" }
+    }
+    values
+}
+
+priv fn check_kind(setting: Setting, value: toml.Value, file: str) fails { Bad } {
+    let words: Vec<str> = []
+    for kind in setting.kinds {
+        if kind.accepts(value) { return }
+        words.push(kind.words())
+    }
+    fail Bad { message: "cannot read $file: ${setting.name} must be ${std.text.join(words, " or ")}" }
+}
+
+/// A key as `terminal.Event.Key` gives it: the character it types or a `terminal.KEY_*` code, and
+/// `terminal.MOD_*` bits.
+@derive(Copy, Eq)
+pub struct Key {
+    pub code: u32
+    pub mods: u8 = 0
+}
+
+priv fn named_key(name: str) -> Option<u32> {
+    match name {
+        "space" => .Some(' '),
+        "enter" => .Some(terminal.KEY_ENTER),
+        "tab" => .Some(terminal.KEY_TAB),
+        "esc" => .Some(terminal.KEY_ESCAPE),
+        "backspace" => .Some(terminal.KEY_BACKSPACE),
+        "up" => .Some(terminal.KEY_UP),
+        "down" => .Some(terminal.KEY_DOWN),
+        "left" => .Some(terminal.KEY_LEFT),
+        "right" => .Some(terminal.KEY_RIGHT),
+        "pageup" => .Some(terminal.KEY_PAGE_UP),
+        "pagedown" => .Some(terminal.KEY_PAGE_DOWN),
+        "home" => .Some(terminal.KEY_HOME),
+        "end" => .Some(terminal.KEY_END),
+        _ => .None,
+    }
+}
+
+/// Reads a key name: one character (`x`, `{`), a name (`space`, `enter`, `tab`, `esc`,
+/// `backspace`, `up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home`, `end`), with `ctrl-`
+/// or `alt-` in front if needed.
+pub fn parse_key(spec: str) -> Key fails { Bad } {
+    let mods: u8 = 0
+    let rest = spec.clone()
+    while true {
+        if rest.len() > 5 && rest.starts_with("ctrl-") {
+            mods |= terminal.MOD_CTRL
+            rest = rest[5..].clone()
+        } else if rest.len() > 4 && rest.starts_with("alt-") {
+            mods |= terminal.MOD_ALT
+            rest = rest[4..].clone()
+        } else {
+            break
+        }
+    }
+    if named_key(rest) is .Some(code) { return Key { code, mods } }
+    if rest.char_count() != 1 { fail Bad { message: "unknown key ${std.text.fmt_quoted(spec)}" } }
+    Key { code: std.text.scalar_at(rest, 0), mods }
+}
+
+/// True when a path matches an `exclude` pattern: `*` matches any text (`/` too), `?` one
+/// character. A pattern matches the whole path, its end after a `/` (`*.test.ts`,
+/// `package-lock.json`), or a folder in it (`generated`, `src/vendor`).
+pub fn excluded(path: str, patterns: [str]) -> bool {
+    // Slashes at both ends make "a whole part of the path" the same test everywhere in it.
+    let slashed = "/$path/"
+    patterns.any { pattern => glob_matches("*/$pattern/*", slashed) }
+}
+
+/// True when `*` (any text) and `?` (one character) make the pattern equal to the whole text.
+pub fn glob_matches(pattern: str, text: str) -> bool {
+    let p: u64 = 0
+    let t: u64 = 0
+    // Where to go on when a character does not match: after the last `*`, which takes one more.
+    let star: Option<u64> = .None
+    let taken: u64 = 0
+    while t < text.len() {
+        if p < pattern.len() && pattern.byte(p) == '*' {
+            p += 1
+            star = .Some(p)
+            taken = t
+        } else if p < pattern.len() && pattern.byte(p) == '?' {
+            p += 1
+            t += std.text.decode_char(text, t).len
+        } else if p < pattern.len() && pattern.byte(p) == text.byte(t) {
+            p += 1
+            t += 1
+        } else if star is .Some(after) {
+            p = after
+            taken += 1
+            while !text.is_char_boundary(taken) { taken += 1 }
+            t = taken
+        } else {
+            return false
+        }
+    }
+    while p < pattern.len() && pattern.byte(p) == '*' { p += 1 }
+    p == pattern.len()
+}

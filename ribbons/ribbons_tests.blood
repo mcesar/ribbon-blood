@@ -1,0 +1,111 @@
+namespace ribbon.ribbons.tests
+
+fn colors() -> ribbon.ribbons.RibbonColors {
+    ribbon.ribbons.RibbonColors {
+        background: .Some(ribbon.highlight.Rgb { r: 0, g: 0, b: 0 })
+        insert: ribbon.highlight.Rgb { r: 0, g: 255, b: 0 }
+        delete: ribbon.highlight.Rgb { r: 255, g: 0, b: 0 }
+    }
+}
+
+fn view_of_rows(rows: u64) -> ribbon.ribbons.View {
+    ribbon.ribbons.View { left_top: 0, right_top: 0, columns: 6, rows, cell_width: 10, cell_height: 20 }
+}
+
+fn pixel(emphasis: ribbon.ribbons.Emphasis, x: u64, y: u64) -> ribbon.ribbons.Pixel fails { std.NotFound } {
+    let blocks = [ribbon.model.Block { a0: 0, a1: 2, b0: 0, b1: 2 }]
+    let .Some(canvas) = ribbon.ribbons.rasterize(blocks, [emphasis], view_of_rows(4), colors()) else { fail std.NotFound {} }
+    let .Some(p) = canvas.pixel(x, y) else { fail std.NotFound {} }
+    p.demultiply()
+}
+
+test "draws an insert ribbon and leaves other rows empty" {
+    let blocks = [ribbon.model.Block { a0: 2, a1: 2, b0: 2, b1: 5 }]
+    let .Some(canvas) = ribbon.ribbons.rasterize(blocks, [], view_of_rows(8), colors()) else { assert false }
+    let .Some(above) = canvas.pixel(30, 10) else { assert false }
+    let .Some(inside) = canvas.pixel(55, 70) else { assert false }
+    assert above.g == 0
+    assert inside.g > 60
+    assert canvas.pixel(60, 0).is_none()
+}
+
+test "quiet ribbons are fainter and risky ones have orange edges" {
+    let normal = pixel(.Normal, 30, 20)?
+    let quiet = pixel(.Quiet, 30, 20)?
+    let faint = quiet.r.to_u64() + quiet.g.to_u64()
+    assert faint > 0
+    assert faint < normal.r.to_u64() + normal.g.to_u64()
+    let edge = pixel(.Risky, 30, 1)?
+    assert edge.r == 255
+    assert edge.g > 100
+    assert edge.b < 60
+}
+
+test "the Kitty command names cells and splits its payload" {
+    // A Retina-sized frame: 6 columns x 60 rows at 18x38 px a cell.
+    let v = ribbon.ribbons.View { left_top: 0, right_top: 0, columns: 6, rows: 60, cell_width: 18, cell_height: 38 }
+    let blocks = [ribbon.model.Block { a0: 2, a1: 3, b0: 2, b1: 40 }, ribbon.model.Block { a0: 45, a1: 50, b0: 41, b1: 42 }]
+    let c = ribbon.ribbons.RibbonColors {
+        background: .Some(ribbon.highlight.Rgb { r: 43, g: 48, b: 59 })
+        insert: ribbon.highlight.Rgb { r: 0, g: 200, b: 0 }
+        delete: ribbon.highlight.Rgb { r: 200, g: 0, b: 0 }
+    }
+    let .Some(canvas) = ribbon.ribbons.rasterize(blocks, [], v, c) else { assert false }
+    let sequence = ribbon.ribbons.kitty_place(canvas, 40, 1, v)
+    assert sequence.starts_with("\x1b[2;41H\x1b_Ga=T,f=100,i=29289,p=1,c=6,r=60,C=1,q=2,m=1;")
+    assert sequence.ends_with("\x1b\\")
+    assert sequence.contains("\x1b_Gm=0,q=2;")
+    assert sequence.len() * 10 < canvas.pixels.len() * 4 / 3
+    assert ribbon.ribbons.kitty_delete() == "\x1b_Ga=d,d=I,i=29289,q=2\x1b\\"
+}
+
+test "the PNG holds the pixels of the canvas" {
+    let blocks = [ribbon.model.Block { a0: 1, a1: 2, b0: 0, b1: 3 }]
+    let .Some(canvas) = ribbon.ribbons.rasterize(blocks, [], view_of_rows(4), colors()) else { assert false }
+    let back = image.decode(canvas.encode_png()?, image.Caps {})?
+    assert back.w == 60
+    assert back.h == 80
+    assert back.pixels == canvas.pixels
+}
+
+/// The colors ribbon draws for a few blocks, one letter a half cell.
+test "half blocks show the ribbons and leave the rest empty" {
+    let v = ribbon.ribbons.View { left_top: 0, right_top: 0, columns: 4, rows: 4, cell_width: 10, cell_height: 20 }
+    let cells = ribbon.ribbons.half_blocks([ribbon.model.Block { a0: 1, a1: 2, b0: 1, b1: 2 }], [], v, colors())
+    assert cells.len() == 4
+    for row in 0..4 {
+        assert cells[row].len() == 4
+        for cell in cells[row] {
+            assert cell.top.is_some() == (row == 1)
+            assert cell.bottom.is_some() == (row == 1)
+        }
+    }
+    assert ribbon.ribbons.half_blocks([], [], ribbon.ribbons.View { rows: 0, ..v }, colors()).is_empty()
+}
+
+fn next(mut seed: u64, n: u64) -> u64 {
+    seed ^= seed << 13
+    seed ^= seed >> 7
+    seed ^= seed << 17
+    seed % n
+}
+
+/// Far scrolled and tiny frames included.
+test "draws random views without a trap" {
+    let seed: u64 = 88172645463325252
+    for _ in 0..1000 {
+        let v = ribbon.ribbons.View { left_top: next(mut seed, 5000), right_top: next(mut seed, 5000), columns: 1 + next(mut seed, 12), rows: 1 + next(mut seed, 60), cell_width: 1 + next(mut seed, 20), cell_height: 1 + next(mut seed, 40) }
+        let blocks: Vec<ribbon.model.Block> = []
+        let emphasis: Vec<ribbon.ribbons.Emphasis> = []
+        for _ in 0..1 + next(mut seed, 6) {
+            let a = (v.left_top + next(mut seed, v.rows + 40)).saturating_sub(20)
+            let b = (v.right_top + next(mut seed, v.rows + 40)).saturating_sub(20)
+            blocks.push(ribbon.model.Block { a0: a, a1: a + next(mut seed, 10), b0: b, b1: b + next(mut seed, 10) })
+            emphasis.push(match next(mut seed, 3) { 0 => .Normal, 1 => .Quiet, _ => .Risky })
+        }
+        let c = colors()
+        if next(mut seed, 3) == 0 { c.background = .None }
+        assert ribbon.ribbons.rasterize(blocks, emphasis, v, c).is_some()
+        assert ribbon.ribbons.half_blocks(blocks, emphasis, v, c).len() == v.rows
+    }
+}

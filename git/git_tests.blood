@@ -1,0 +1,227 @@
+namespace ribbon.git.tests
+
+/// A commit of the ribbon-diff repository that the `changes` and `blobs` cases need.
+const NEEDED: str = "8a5c5c4d2d0b4e5070f4e14a0b203092416f4e89"
+
+@derive(std.Json)
+struct ChangeJson { old_name: str, new_name: str, old: str, new: str, path: Option<str> }
+
+@derive(std.Json)
+struct ChangesJson { changes: Option<Vec<ChangeJson>>, ok: Option<Vec<ChangeJson>>, err: Option<str> }
+
+@derive(std.Json)
+struct TextJson { ok: Option<str>, err: Option<str> }
+
+@derive(std.Json)
+struct Head { kind: str }
+
+@derive(std.Json)
+struct ChangesCase { args: Vec<str>, result: ChangesJson }
+
+@derive(std.Json)
+struct BlobsCase { ids: Vec<str>, blobs: Vec<Vec<str>> }
+
+@derive(std.Json)
+struct WorktreeCase { args: Vec<str>, changes: ChangesJson, untracked: ChangesJson, signature: TextJson, signature_tracked: TextJson }
+
+/// The length and FNV-1a hash of some bytes.
+@overflow(wrap)
+fn fnv(bytes: [u8]) -> str {
+    let h: u64 = 0xcbf29ce484222325
+    for b in bytes { h = (h ^ b.to_u64()) * 0x100000001b3 }
+    "${bytes.len()}:${std.text.fmt_hex_u64(h, 16)}"
+}
+
+fn show_change(c: ChangeJson) -> str {
+    "${c.old_name} > ${c.new_name} ${c.old} ${c.new} ${c.path.clone() ?? "(no path)"}\n"
+}
+
+fn show_wanted(want: ChangesJson) -> str {
+    if want.err.clone() is .Some(e) { return "error $e" }
+    let out = "ok\n"
+    for c in want.ok.clone() ?? (want.changes.clone() ?? []) { out.push(show_change(c)) }
+    out
+}
+
+fn show_got(got: Result<Vec<ribbon.git.Change>, ribbon.git.Failed>, top: str) -> str {
+    match got {
+        .Err(e) => "error ${e.message}",
+        .Ok(changes) => {
+            let out = "ok\n"
+            for c in changes {
+                let path: Option<str> = if c.path is .Some(p) { .Some(p.replace("$top/", "")) } else { .None }
+                out.push(show_change(ChangeJson { old_name: c.old_name.clone(), new_name: c.new_name.clone(), old: fnv(c.old), new: fnv(c.new), path }))
+            }
+            out
+        }
+    }
+}
+
+/// The signature with `<top>` for the repository and `N` for each file time.
+fn show_signature(got: Result<Vec<u8>, ribbon.git.Failed>, top: str) -> str {
+    match got {
+        .Err(e) => "error ${e.message}",
+        .Ok(bytes) => {
+            let text = std.text.from_utf8_lossy(bytes).replace(top, "<top>")
+            let out = "ok "
+            let at: u64 = 0
+            while (try text.find_from("=", at)).ok() is .Some(equals) {
+                let end = equals + 1
+                while end < text.len() && std.text.is_ascii_digit(text.byte(end)) { end += 1 }
+                let is_time = end > equals + 1 && end < text.len() && text.byte(end) == ':'
+                out.push(text[at..equals + 1])
+                if is_time { out.push("N") } else { out.push(text[equals + 1..end]) }
+                at = end
+            }
+            out.push(text[at..])
+            out
+        }
+    }
+}
+
+fn show_text(want: TextJson) -> str {
+    if want.err.clone() is .Some(e) { "error $e" } else { "ok ${want.ok.clone() ?? ""}" }
+}
+
+fn note(mut wrong: Vec<str>, what: str, args: Vec<str>, got: str, want: str) {
+    if got != want { wrong.push("$what [${std.text.join(args, " ")}]\n got $got\nwant $want") }
+}
+
+/// The cases that run in the ribbon-diff repository: `$RIBBON_DIFF`, or the folder beside this one.
+test "changes and blobs match the Rust cases" {
+    provide { std.sys.Host } {
+        let dir = std.sys.Env.var_non_empty("RIBBON_DIFF") ?? "../ribbon-diff"
+        if !(std.sys.Fs.exists(dir) ?? false) || !ribbon.git.is_commit(dir, NEEDED) {
+            std.sys.Stdio.eprintln("SKIPPED: no ribbon-diff repository with the commits of the file at $dir")
+            return
+        }
+        let top = ribbon.git.top_level(dir)?
+        let count: u64 = 0
+        let wrong: Vec<str> = []
+        for line in std.sys.Fs.read_text("git/testdata/git_cases.jsonl")?.lines() {
+            let head: Head = std.json.decode<Head>(line)?
+            if head.kind == "changes" {
+                let c: ChangesCase = std.json.decode<ChangesCase>(line)?
+                note(mut wrong, "changes", c.args, show_got(try ribbon.git.changes(dir, c.args), top), show_wanted(c.result))
+                count += 1
+            } else if head.kind == "blobs" {
+                let c: BlobsCase = std.json.decode<BlobsCase>(line)?
+                let blobs = ribbon.git.read_blobs(dir, c.ids)?
+                let ids = blobs.keys()
+                ids.sort()
+                let got = ""
+                for id in ids {
+                    let blob: Vec<u8> = blobs.get(id)?
+                    got.push("$id ${fnv(blob)}\n")
+                }
+                let want = ""
+                for pair in c.blobs { want.push("${pair[0]} ${pair[1]}\n") }
+                note(mut wrong, "blobs", c.ids, got, want)
+                count += 1
+            }
+        }
+        std.sys.Stdio.eprintln("$count repository cases, ${wrong.len()} wrong")
+        for w in wrong { std.sys.Stdio.eprintln(w) }
+        assert count == 7
+        assert wrong.is_empty()
+    }
+}
+
+/// Builds the repository of `make_repo.sh` in an empty folder.
+fn make_repo(folder: str) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let cmd = std.sys.command("sh")
+    std.sys.arg(mut cmd, "git/testdata/make_repo.sh")
+    std.sys.arg(mut cmd, folder)
+    let _ = std.sys.Process.run(cmd)?
+}
+
+test "the working tree cases match the Rust cases" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("ribbon-git")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        make_repo(temp.path())?
+        // The cases ran in a folder inside the repository.
+        let dir = "${temp.path()}/sub"
+        let top = ribbon.git.top_level(dir)?
+        let count: u64 = 0
+        let wrong: Vec<str> = []
+        for line in std.sys.Fs.read_text("git/testdata/git_cases.jsonl")?.lines() {
+            let head: Head = std.json.decode<Head>(line)?
+            if head.kind != "worktree" { continue }
+            let c: WorktreeCase = std.json.decode<WorktreeCase>(line)?
+            note(mut wrong, "changes", c.args, show_got(try ribbon.git.changes(dir, c.args), top), show_wanted(c.changes))
+            note(mut wrong, "untracked", c.args, show_got(try ribbon.git.untracked(dir, c.args), top), show_wanted(c.untracked))
+            note(mut wrong, "signature", c.args, show_signature(try ribbon.git.signature(dir, c.args, true), top), show_text(c.signature))
+            note(mut wrong, "signature_tracked", c.args, show_signature(try ribbon.git.signature(dir, c.args, false), top), show_text(c.signature_tracked))
+            count += 1
+        }
+        std.sys.Stdio.eprintln("$count worktree cases, 4 checks each, ${wrong.len()} wrong")
+        for w in wrong { std.sys.Stdio.eprintln(w) }
+        assert count == 10
+        assert wrong.is_empty()
+    }
+}
+
+test "tracked files have the same text on both sides" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("ribbon-git")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        make_repo(temp.path())?
+        let dir = temp.path()
+        let names: Vec<str> = []
+        for c in ribbon.git.tracked(dir, [])? {
+            assert c.old == c.new
+            names.push(c.new_name.clone())
+        }
+        // c.txt is tracked, but not in the working tree.
+        assert std.text.join(names, " ") == ".gitignore a.txt renamed.txt sub/b.txt sub/new.txt"
+        assert ribbon.git.tracked(dir, ["sub"])?.len() == 2
+        let before = ribbon.git.tracked_signature(dir, [])?
+        assert before == ribbon.git.tracked_signature(dir, [])?
+        assert std.text.from_utf8_lossy(before).contains("c.txt=missing\0")
+        std.sys.write_text("$dir/a.txt", "longer than before\n")?
+        assert before != ribbon.git.tracked_signature(dir, [])?
+    }
+}
+
+test "says why git failed" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("ribbon-git")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let failed = (try ribbon.git.top_level(temp.path())).err()
+        assert failed is .Some(e) && e.message.starts_with("fatal: not a git repository")
+        assert !ribbon.git.is_file(temp.path())
+        assert ribbon.git.stamp("${temp.path()}/none") == "missing"
+    }
+}
+
+test "reads more blobs than a pipe holds" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("ribbon-git")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        make_repo(temp.path())?
+        // Bytes that are not text, and longer than the buffer of a pipe.
+        let big: Vec<u8> = []
+        for i in 0..300_000 { big.push((i % 256).to_u8()) }
+        std.sys.Fs.write("${temp.path()}/big.bin", big)?
+        let _ = std.sys.Process.run(ribbon.git.command(temp.path(), ["add", "big.bin"]))?
+        let found = false
+        for c in ribbon.git.changes(temp.path(), ["--cached"])? {
+            if c.new_name == "big.bin" { found = c.new == big && c.old.is_empty() }
+        }
+        assert found
+        // Every id is asked for before any answer is read.
+        let ids: Vec<str> = []
+        for i in 0..5000 { ids.push(if i % 2 == 0 { "HEAD:a.txt" } else { "HEAD:none$i" }) }
+        assert ribbon.git.read_blobs(temp.path(), ids)?.len() == 1
+    }
+}
+
+test "parses modified and renamed entries" {
+    let entries = ribbon.git.parse_raw(std.bytes.of_str(":100644 100644 aaaa bbbb M\0src/a.ts\0:100644 100644 cccc dddd R087\0old/b.ts\0new/b.ts\0"))
+    assert entries.len() == 2
+    assert entries[0].old_mode == "100644"
+    assert entries[0].old_path == "src/a.ts" && entries[0].new_path == "src/a.ts"
+    assert entries[1].old_path == "old/b.ts" && entries[1].new_path == "new/b.ts"
+    assert entries[1].new_id == "dddd"
+}

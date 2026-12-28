@@ -1,0 +1,324 @@
+/// Git mode: asks git which files changed for a set of `git diff` arguments, then reads both
+/// versions of each file from git's object store or the working tree.
+///
+/// `dir` is the folder git runs in, which paths in the arguments start from; "" is the current
+/// folder.
+namespace ribbon.git
+
+/// Both sides of one changed path.
+pub struct Change {
+    pub old_name: str
+    pub new_name: str
+    pub old: Vec<u8>
+    pub new: Vec<u8>
+    /// The new side in the working tree, when it is there.
+    pub path: Option<str>
+}
+
+/// Git could not run, or it refused: what it said.
+pub struct Failed { pub message: str }
+
+impl std.Show for Failed {
+    fn show(f: Failed, mut out: str) { out.push(f.message) }
+}
+
+const ZERO: str = "0000000000000000000000000000000000000000"
+const SUBMODULE_MODE: str = "160000"
+
+/// A `git` command that runs in `dir`.
+pub fn command(dir: str, args: [str]) -> std.sys.Command {
+    std.sys.Command { args: args.to_vec(), cwd: dir.clone(), ..std.sys.command("git") }
+}
+
+/// Runs git and gives what it wrote.
+priv fn git(dir: str, args: [str]) -> Vec<u8> needs { std.sys.Process } fails { Failed } {
+    let run = std.sys.run_bytes(command(dir, args), std.u64.MAX) catch {
+        e => fail Failed { message: "cannot run git: $e" }
+    }
+    if !(run.status is .Code(0)) {
+        fail Failed { message: ribbon.text.trim(std.text.from_utf8_lossy(run.stderr)).to_owned() }
+    }
+    run.stdout
+}
+
+/// Writes to a program's input. A program that stops reading early is not an error: its exit
+/// status tells what happened.
+priv fn feed(mut child: std.sys.PipeChild, input: [u8]) needs { std.sys.Process } fails { std.sys.IoError } {
+    child.write_all(input) catch {
+        std.sys.IoError { kind: .BrokenPipe, .. } => {}
+        e => fail e
+    }
+}
+
+/// Runs a command with `input` as its input, and waits for it.
+pub fn run_with_input(cmd: std.sys.Command, input: [u8]) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    let child = std.sys.spawn_stdin(cmd)?
+    if (try feed(mut child, input)) is .Err(e) {
+        std.sys.PipeChild.abort(move child)
+        fail e
+    }
+    std.sys.PipeChild.close(move child)?
+}
+
+/// One record of `git diff --raw -z`.
+pub struct Entry {
+    pub old_mode: str
+    pub new_mode: str
+    pub old_id: str
+    pub new_id: str
+    pub old_path: str
+    pub new_path: str
+}
+
+/// The parts of a list that ends or separates its parts with NUL.
+priv fn nul_fields(raw: [u8]) -> Vec<str> {
+    let fields = std.text.from_utf8_lossy(raw).split("\0")
+    fields.retain { f => !f.is_empty() }
+    fields
+}
+
+/// Parses `:old_mode new_mode old_id new_id status NUL path NUL [new_path NUL]`.
+pub fn parse_raw(raw: [u8]) -> Vec<Entry> {
+    let fields = nul_fields(raw)
+    let entries: Vec<Entry> = []
+    let i: u64 = 0
+    while i < fields.len() {
+        let parts = fields[i].split(" ")
+        i += 1
+        if parts.len() != 5 { continue }
+        if i >= fields.len() { break }
+        let old_path = fields[i].clone()
+        i += 1
+        let new_path = old_path.clone()
+        let renamed = parts[4].starts_with("R") || parts[4].starts_with("C")
+        if renamed && i < fields.len() {
+            new_path = fields[i].clone()
+            i += 1
+        }
+        entries.push(Entry {
+            old_mode: ribbon.text.trim_start_of(parts[0], ":").to_owned(),
+            new_mode: parts[1].clone(),
+            old_id: parts[2].clone(),
+            new_id: parts[3].clone(),
+            old_path,
+            new_path,
+        })
+    }
+    entries
+}
+
+/// Runs `git cat-file --batch` for the ids and gives its raw output.
+priv fn cat_files(dir: str, ids: [str]) -> std.bytes.Bytes needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = command(dir, ["cat-file", "--batch"])
+    cmd.stderr = .Inherit
+    let input = ""
+    for id in ids { input.push("$id\n") }
+    let child = std.sys.spawn_stdin(cmd)?
+    let out = std.bytes.Bytes.new()
+    if (try exchange(mut child, input, mut out)) is .Err(e) {
+        std.sys.PipeChild.abort(move child)
+        fail e
+    }
+    // Objects read before git stopped are still good, so its exit status does not matter.
+    std.sys.PipeChild.close_exit(move child)?
+    out
+}
+
+/// Writes the input and reads the output to its end.
+priv fn exchange(mut child: std.sys.PipeChild, input: [u8], mut out: std.bytes.Bytes) needs { std.sys.Process } fails { std.sys.IoError } {
+    feed(mut child, input)?
+    child.close_stdin()
+    while child.read_some(mut out)? > 0 {}
+}
+
+/// Splits the output of `git cat-file --batch` into the objects asked for.
+priv fn split_blobs(ids: [str], raw: [u8]) -> Map<str, Vec<u8>> {
+    let blobs: Map<str, Vec<u8>> = Map.new()
+    let at: u64 = 0
+    for id in ids {
+        let end = std.bytes.find_byte(raw, at, raw.len(), '\n')
+        if end == raw.len() { break }
+        let parts = std.text.from_utf8_lossy(raw[at..end]).split(" ")
+        at = end + 1
+        // A missing object is "<id> missing".
+        if parts.len() < 3 { continue }
+        let .Some(size) = (try std.num.parse_u64(parts[2])).ok() else { continue }
+        let stop = at + std.num.min(size, raw.len() - at)
+        blobs.insert(id.clone(), raw[at..stop].to_vec())
+        at = std.num.min(stop + 1, raw.len())
+    }
+    blobs
+}
+
+/// Reads many blobs with one `git cat-file --batch`.
+pub fn read_blobs(dir: str, ids: [str]) -> Map<str, Vec<u8>> needs { std.sys.Process } fails { Failed } {
+    if ids.is_empty() { return Map.new() }
+    let raw = cat_files(dir, ids) catch {
+        e => fail Failed { message: "cannot run git cat-file: $e" }
+    }
+    split_blobs(ids, raw)
+}
+
+/// The `git diff --raw` output for the user's arguments.
+priv fn raw_diff(dir: str, args: [str]) -> Vec<u8> needs { std.sys.Process } fails { Failed } {
+    // Our format options come first so the user's pathspecs, after "--", stay last.
+    let whole: Vec<str> = ["-c", "core.quotepath=false", "diff", "--raw", "-z", "--no-abbrev", "-M", "--no-ext-diff", "--no-textconv", "--no-color"]
+    whole.append_move(args.to_vec())
+    git(dir, whole)?
+}
+
+/// The top folder of the repository.
+pub fn top_level(dir: str) -> str needs { std.sys.Process } fails { Failed } {
+    ribbon.text.trim(std.text.from_utf8_lossy(git(dir, ["rev-parse", "--show-toplevel"])?)).to_owned()
+}
+
+/// What is at a path, after symlinks.
+pub fn stat(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
+    (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))).ok()
+}
+
+/// The modification time and size of a file, or "missing".
+pub fn stamp(path: str) -> str needs { std.sys.Fs } {
+    let .Some(info) = stat(path) else { return "missing" }
+    "${std.num.max(info.modified.ns, 0)}:${info.len}"
+}
+
+/// Something that changes whenever `changes(args)` (and `untracked(args)`) would: git's list of
+/// changed files, plus the time and size of each working-tree file in it. Editing a file that is
+/// already changed does not change git's list, so the times are needed too.
+pub fn signature(dir: str, args: [str], with_untracked: bool) -> Vec<u8> needs { std.sys.Process, std.sys.Fs } fails { Failed } {
+    let root = top_level(dir)?
+    let raw = raw_diff(dir, args)?
+    let names = [e.new_path.clone() for e in parse_raw(raw) if e.new_id == ZERO]
+    if with_untracked { names.append_move(untracked_names(dir, args)?) }
+    for name in names {
+        raw.append_move(std.bytes.of_str("\0$name=${stamp(std.path.join(root, name))}"))
+    }
+    raw
+}
+
+/// True when a path is a regular file, after symlinks.
+pub fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    stat(path) is .Some(info) && info.kind is .File
+}
+
+/// The changed files for `git diff <args>`, with both versions read into memory.
+pub fn changes(dir: str, args: [str]) -> Vec<Change> needs { std.sys.Process, std.sys.Fs } fails { Failed } {
+    let root = top_level(dir)?
+    let entries = parse_raw(raw_diff(dir, args)?)
+    entries.retain { e => e.old_mode != SUBMODULE_MODE && e.new_mode != SUBMODULE_MODE }
+    let ids: Vec<str> = []
+    for e in entries {
+        if e.old_id != ZERO { ids.push(e.old_id.clone()) }
+        if e.new_id != ZERO { ids.push(e.new_id.clone()) }
+    }
+    let blobs = read_blobs(dir, ids)?
+    let out: Vec<Change> = []
+    for e in entries {
+        let path = std.path.join(root, e.new_path)
+        // A zero id on the new side means the working tree, or nothing for a deleted file.
+        let new = if e.new_id != ZERO {
+            blobs.lookup(e.new_id) ?? []
+        } else if e.new_mode == "000000" {
+            []
+        } else {
+            std.sys.Fs.read(path) ?? []
+        }
+        out.push(Change {
+            old_name: e.old_path.clone(),
+            new_name: e.new_path.clone(),
+            old: blobs.lookup(e.old_id) ?? [],
+            new,
+            path: if is_file(path) { .Some(path) } else { .None },
+        })
+    }
+    out
+}
+
+/// True when `arg` names a commit.
+pub fn is_commit(dir: str, arg: str) -> bool needs { std.sys.Process } {
+    (try git(dir, ["rev-parse", "--verify", "--quiet", "$arg^{commit}"])).is_ok()
+}
+
+/// The pathspecs of `git diff <args>`, given after `--` or, as git allows, without it; none when
+/// the new side is not the working tree.
+priv fn worktree_pathspecs(dir: str, args: [str]) -> Option<Vec<str>> needs { std.sys.Process } {
+    let revisions: u64 = 0
+    let pathspecs: Vec<str> = []
+    let index_only = false
+    let after_dashes = false
+    for arg in args {
+        if after_dashes {
+            pathspecs.push(arg.clone())
+        } else if arg == "--" {
+            after_dashes = true
+        } else if arg == "--cached" || arg == "--staged" {
+            index_only = true
+        } else if arg.starts_with("-") {
+            continue
+        } else if arg.contains("..") {
+            revisions += 2
+        } else if is_commit(dir, arg) {
+            revisions += 1
+        } else {
+            pathspecs.push(arg.clone())
+        }
+    }
+    if index_only || revisions > 1 { .None } else { .Some(pathspecs) }
+}
+
+/// The untracked files that are not ignored, as new files, for a `git diff <args>` that compares
+/// with the working tree. Other comparisons get none. The same pathspecs apply.
+pub fn untracked(dir: str, args: [str]) -> Vec<Change> needs { std.sys.Process, std.sys.Fs } fails { Failed } {
+    let root = top_level(dir)?
+    let out: Vec<Change> = []
+    for name in untracked_names(dir, args)? {
+        let path = std.path.join(root, name)
+        let .Ok(data) = try std.sys.Fs.read(path) else { continue }
+        out.push(Change { old_name: name.clone(), new_name: name.clone(), old: [], new: data, path: .Some(path) })
+    }
+    out
+}
+
+/// The files `git ls-files` lists, by their paths from the top of the repository, like
+/// `git diff --raw`.
+priv fn listed_names(dir: str, options: [str], pathspecs: [str]) -> Vec<str> needs { std.sys.Process } fails { Failed } {
+    let whole: Vec<str> = ["-c", "core.quotepath=false", "ls-files", "-z", "--full-name"]
+    whole.append_move(options.to_vec())
+    whole.push("--")
+    whole.append_move(pathspecs.to_vec())
+    nul_fields(git(dir, whole)?)
+}
+
+/// The untracked, not ignored paths, when `git diff <args>` compares with the working tree.
+priv fn untracked_names(dir: str, args: [str]) -> Vec<str> needs { std.sys.Process } fails { Failed } {
+    let .Some(pathspecs) = worktree_pathspecs(dir, args) else { return [] }
+    let names = listed_names(dir, ["--others", "--exclude-standard"], pathspecs)?
+    // Ribbon's own folder (notes, explain files, markers) is never a change to read.
+    names.retain { name => !name.starts_with(".ribbon/") }
+    names
+}
+
+/// The tracked files that match the pathspecs (all with none), read from the working tree, with
+/// the same text on both sides. Files missing from the working tree are left out.
+pub fn tracked(dir: str, pathspecs: [str]) -> Vec<Change> needs { std.sys.Process, std.sys.Fs } fails { Failed } {
+    let root = top_level(dir)?
+    let out: Vec<Change> = []
+    for name in listed_names(dir, [], pathspecs)? {
+        let path = std.path.join(root, name)
+        if !is_file(path) { continue }
+        let .Ok(data) = try std.sys.Fs.read(path) else { continue }
+        out.push(Change { old_name: name.clone(), new_name: name.clone(), old: data.clone(), new: data, path: .Some(path) })
+    }
+    out
+}
+
+/// Changes whenever `tracked(pathspecs)` would: the list of files, and the time and size of each.
+pub fn tracked_signature(dir: str, pathspecs: [str]) -> Vec<u8> needs { std.sys.Process, std.sys.Fs } fails { Failed } {
+    let root = top_level(dir)?
+    let out: Vec<u8> = []
+    for name in listed_names(dir, [], pathspecs)? {
+        out.append_move(std.bytes.of_str("$name=${stamp(std.path.join(root, name))}\0"))
+    }
+    out
+}

@@ -1,0 +1,65 @@
+/// Keys and the mouse, as the app sees them.
+namespace ribbon.ui
+
+/// A key press. A shifted character is the character itself: Shift-k is `K`, without Shift. Other
+/// keys (Space, Tab, Enter, arrows) keep Shift. Codes and modifiers are the terminal package's.
+@derive(Copy, Eq)
+pub struct Key {
+    pub code: u32
+    pub mods: u8 = 0
+}
+
+pub fn Key.ctrl(k: Key) -> bool { (k.mods & terminal.MOD_CTRL) != 0 }
+pub fn Key.alt(k: Key) -> bool { (k.mods & terminal.MOD_ALT) != 0 }
+pub fn Key.shift(k: Key) -> bool { (k.mods & terminal.MOD_SHIFT) != 0 }
+
+/// Tab without Shift.
+pub fn Key.is_tab(k: Key) -> bool { k.code == terminal.KEY_TAB && !k.shift() }
+pub fn Key.is_back_tab(k: Key) -> bool { k.code == terminal.KEY_TAB && k.shift() }
+
+/// Whether this is the character with Ctrl.
+pub fn Key.is_ctrl(k: Key, c: u32) -> bool { k.code == c && k.ctrl() }
+
+/// The text the key types; `.None` for Ctrl and Alt keys and for keys that type nothing.
+pub fn Key.text(k: Key) -> Option<str> {
+    if k.ctrl() || k.alt() || !types_text(k.code) { return .None }
+    .Some(std.text.from_scalar(k.code))
+}
+
+/// Whether a code is a character, and not a control or a key such as F1. The terminal package
+/// keeps named keys above the last character or in the private use area.
+priv fn types_text(code: u32) -> bool {
+    code >= 32 && !(code >= 127 && code < 160) && !(code >= 0xd800 && code < 0xf900) && code < 0x110000
+}
+
+@derive(Copy, Eq)
+pub enum MouseKind { Press, Drag, Release, WheelUp, WheelDown, WheelLeft, WheelRight }
+
+/// A mouse event, at a cell of the screen. Presses, drags and releases are the left button's.
+@derive(Copy, Eq)
+pub struct Mouse {
+    pub kind: MouseKind
+    pub x: u64
+    pub y: u64
+    pub mods: u8 = 0
+}
+
+pub enum Input {
+    Key(Key)
+    Mouse(Mouse)
+    Paste(str)
+}
+
+/// The key of a terminal event, or `.None` for a release.
+pub fn key_from(code: u32, mods: u8, kind: u8) -> Option<Key> {
+    if kind == terminal.KEY_RELEASE { return .None }
+    // Caps Lock and Num Lock are not part of a shortcut.
+    let known = mods & (terminal.MOD_SHIFT | terminal.MOD_ALT | terminal.MOD_CTRL)
+    if types_text(code) && code != ' ' { known &= (terminal.MOD_ALT | terminal.MOD_CTRL) }
+    .Some(Key { code, mods: known })
+}
+
+/// The text without its last character.
+pub fn drop_last(text: str) -> str {
+    if text.is_empty() { "" } else { text[..text.char_start_before(text.len())].clone() }
+}

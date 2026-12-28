@@ -1,0 +1,56 @@
+/// What Claude is told about a note.
+namespace ribbon.notes
+
+/// A note's lines as "12" or "12-14", with " (old side)" for the old version.
+pub fn lines(note: Note) -> str {
+    let out = if note.first == note.last { "${note.first}" } else { "${note.first}-${note.last}" }
+    if note.old_side { out.push(" (old side)") }
+    out
+}
+
+priv fn template_path(top: str) -> str {
+    std.path.normalize(std.path.join(top, "$EXPLAIN_DIR/$TEMPLATE_NAME"))
+}
+
+/// What to write into an explain request's file.
+pub fn explain_format(top: str, artifact: str) -> str {
+    if artifact.ends_with("-diagram.png") { return "a diagram of the lines (for example Graphviz: dot -Tpng)" }
+    let format = "high-level pseudo code of the lines in the style of Cormen's Introduction to Algorithms: the idea in 5 to 15 lines, not a translation of the code; "
+    format.push("say what a step is for in a // comment where it helps; write English phrases in double quotes. Typeset it with Typst: ")
+    format.push("write a .typ file next to the PNG that imports ${template_path(top)} (its first lines show the syntax), then run typst compile --ppi 200 FILE.typ on it to this PNG")
+    format
+}
+
+/// Writes the pseudo code template into the explain folder, for an explain request that asks for
+/// pseudo code. A failure is not reported: Claude can write pseudo code without the template.
+pub fn write_template(top: str, artifact: str) needs { std.sys.Fs } {
+    if !artifact.ends_with("-pseudo.png") { return }
+    let template = template_path(top)
+    if (try std.sys.Fs.make_dir_all(dir_of(template))).is_ok() {
+        let _ = try std.sys.Fs.write_atomic(template, PSEUDO_TEMPLATE)
+    }
+}
+
+/// What Claude is told about an open note: its place and text, the conversation so far for a
+/// follow-up, and for an explain request what to write. `top` is the top of the repository; for
+/// pseudo code, the template is written there.
+pub fn request(note: Note, top: str) -> str needs { std.sys.Fs } {
+    let what = if note.is_ask() { note.kind.clone() } else { "note" }
+    let out = "$what ${or(note.id, "?")} on ${note.path}:${lines(note)}: ${note.summary}\n"
+    if note.waiting() is .Some(follow_up) {
+        // A conversation: what was said, then the follow-up to answer.
+        out.push("  you answered: ${note.reply}\n")
+        for m in note.thread[..note.thread.len() - 1] {
+            let said = if m.from_claude() { "you answered" } else { "they asked" }
+            out.push("  $said: ${m.text}\n")
+        }
+        out.push("  Follow-up: $follow_up\n")
+        out.push("  Answer it: add {\"author\": \"claude\", \"text\": \"...\"} to the note's \"thread\" and set \"status\": \"done\"; keep \"reply\" as it is.\n")
+    }
+    if note.is_explain() && !note.artifact.is_empty() {
+        write_template(top, note.artifact)
+        let file = std.path.normalize(std.path.join(top, note.artifact))
+        out.push("  First write $file: ${explain_format(top, note.artifact)}. Then set a one-sentence reply and \"status\": \"done\". ribbon opens it in a Rex popup.\n")
+    }
+    out
+}

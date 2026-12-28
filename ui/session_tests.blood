@@ -1,0 +1,9 @@
+namespace ribbon.ui.tests
+
+test "a typed line feed is Ctrl-J, and a pasted one stays" {
+    let f = ribbon.ui.LineFeeds {}
+    let out = f.name(b"a\n\x1b[20")
+    assert out.view_of().eq(b"a\x1b[106;5u\x1b[20")
+    assert f.name(b"0~x\ny\x1b[201~").view_of().eq(b"0~x\ny\x1b[201~")
+    assert f.name(b"\n").view_of().eq(b"\x1b[106;5u")
+}

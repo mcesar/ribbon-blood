@@ -1,0 +1,175 @@
+/// Compares the colors of small files with the ones the chroma library gives them: one letter for
+/// each byte of `sample.*` in paints.txt.
+namespace ribbon.highlight.tests
+
+fn terminal() -> ribbon.highlight.Highlighter fails { ribbon.highlight.UnknownTheme } {
+    ribbon.highlight.Highlighter.new(ribbon.highlight.DEFAULT_THEME)?
+}
+
+fn letter(paint: ribbon.highlight.Paint) -> str {
+    match paint { .Plain => ".", .Comment => "c", .Ansi(n) => "$n", .Rgb(_) => "r" }
+}
+
+fn text_of(tokens: [ribbon.highlight.Token]) -> str {
+    let out = ""
+    for t in tokens { out.push(t.text) }
+    out
+}
+
+fn paints(tokens: [ribbon.highlight.Token]) -> str {
+    let out = ""
+    for t in tokens {
+        for b in std.bytes.of_str(t.text) { out.push(if b == ' ' || b == '\t' { "_" } else { letter(t.paint) }) }
+    }
+    out
+}
+
+fn paint_of(tokens: [ribbon.highlight.Token], text: str) -> Option<ribbon.highlight.Paint> {
+    for t in tokens {
+        if t.text.trim() == text { return .Some(t.paint) }
+    }
+    .None
+}
+
+test "colors match the ones of chroma" {
+    provide { std.sys.Host } {
+        let h = terminal()?
+        let files: u64 = 0
+        let checked: u64 = 0
+        let wrong: u64 = 0
+        let name = ""
+        let lines: Vec<str> = []
+        let tokens: Vec<Vec<ribbon.highlight.Token>> = []
+        let at: u64 = 0
+        for want in ribbon.model.split_lines(std.sys.Fs.read_text("highlight/testdata/paints.txt")?) {
+            if want.starts_with("@ ") {
+                assert at == lines.len()
+                name = want[2..].clone()
+                lines = ribbon.model.split_lines(std.sys.Fs.read_text("highlight/testdata/$name")?)
+                tokens = h.highlight(name, lines)
+                files += 1
+                at = 0
+                continue
+            }
+            assert text_of(tokens[at]) == lines[at]
+            let got = paints(tokens[at])
+            if got != want {
+                std.sys.Stdio.eprintln("$name:${at + 1} ${lines[at]}\n got $got\nwant $want")
+                wrong += 1
+            }
+            checked += 1
+            at += 1
+        }
+        std.sys.Stdio.eprintln("$files files, $checked lines, $wrong wrong")
+        assert at == lines.len()
+        assert files == 19
+        assert wrong == 0
+    }
+}
+
+test "languages in use have a lexer" {
+    for name in ["a.ts", "a.tsx", "a.js", "a.json", "a.toml", "a.rs", "a.py", "a.sql", "a.yml", "a.md", "a.go", "dir.d/Makefile"] {
+        assert !(ribbon.highlight.language_of(name, []) is .Plain)
+    }
+    assert ribbon.highlight.language_of("dir.rs/notes", []) is .Plain
+}
+
+test "a first line names the language" {
+    assert ribbon.highlight.language_of("script", ["#!/usr/bin/env python3"]) == .Python
+    assert ribbon.highlight.language_of("script", ["#!/usr/bin/python3.12"]) == .Python
+    assert ribbon.highlight.language_of("script", ["#!/bin/bash"]) == .Shell
+    assert ribbon.highlight.language_of("script", ["#!/usr/bin/env node"]) == .JavaScript
+    assert ribbon.highlight.language_of("script", ["#!/bin/sh -e"]) == .Shell
+    assert ribbon.highlight.language_of("script", ["#!"]) == .Plain
+}
+
+test "finds comments in any theme" {
+    let h = ribbon.highlight.Highlighter.new("monokai")?
+    let lines = ["let a = 1 // note", "/* block", "   still */ b()"]
+    let ranges = h.comment_ranges("a.ts", lines, [true, true, true])
+    let want = ["// note", "/* block", "   still */"]
+    for i in 0..3 { assert lines[i][ranges[i][0].start..ranges[i][0].end] == want[i] }
+}
+
+test "comment ranges only parse the lines asked for" {
+    let lines = ["/* a", "b */", "c // d"]
+    let ranges = terminal()?.comment_ranges("a.c", lines, [false, true, true])
+    assert ranges[0].is_empty()
+    assert ranges[1].is_empty()
+    assert ranges[2].len() == 1
+    assert lines[2][ranges[2][0].start..] == "// d"
+}
+
+test "the terminal theme uses the palette" {
+    let line = terminal()?.highlight("a.ts", ["let total: number = 'a' // note"])[0].clone()
+    assert paint_of(line, "let") == .Some(.Ansi(1))
+    assert paint_of(line, "number") == .Some(.Ansi(3))
+    assert paint_of(line, "'a'") == .Some(.Ansi(4))
+    assert paint_of(line, "// note") == .Some(.Comment)
+    assert paint_of(line, "total") == .Some(.Plain)
+}
+
+test "an unknown theme lists the themes" {
+    let failed = try ribbon.highlight.Highlighter.new("nope")
+    let .Err(e) = failed else { assert false }
+    let message = "$e"
+    assert message.starts_with("unknown theme \"nope\"; available: terminal, ")
+    assert message.contains("monokai")
+}
+
+test "a theme gives its own colors" {
+    let h = ribbon.highlight.Highlighter.new("Monokai")?
+    let .Some(colors) = h.colors() else { assert false }
+    assert colors.background == ribbon.highlight.Rgb { r: 0x27, g: 0x28, b: 0x22 }
+    assert colors.foreground == ribbon.highlight.Rgb { r: 0xf8, g: 0xf8, b: 0xf2 }
+    let first = h.highlight("a.go", ["func main() {}"])[0][0].clone()
+    assert first.text == "func"
+    assert first.paint == .Rgb(ribbon.highlight.Rgb { r: 0x66, g: 0xd9, b: 0xef })
+    assert terminal()?.colors().is_none()
+}
+
+test "without syntax, code is plain and comments are still found" {
+    let h = terminal()?
+    h.syntax = false
+    assert h.highlight("a.go", ["x // y"])[0] == [ribbon.highlight.Token { paint: .Plain, text: "x // y" }]
+    assert h.comment_ranges("a.go", ["x // y"], [true])[0].len() == 1
+}
+
+test "a file with a very long line is plain" {
+    let long = ""
+    for _ in 0..4097 { long.push("1") }
+    let lines = ["1", long]
+    let tokens = terminal()?.highlight("a.go", lines)
+    assert tokens[0][0].paint == .Plain
+    assert tokens[1][0].text == lines[1]
+}
+
+test "pieces cover any text in every language" {
+    let parts = ["`", "```", "$${", "}", "{", "{{!", "}}", "\"", "'", "\"\"\"", "/*", "*/", "//", "<!--", "-->", "<", "</", ">", "<script>", "</script>", "<style>", "#", "#[", "]", "[", "](", ")", "(", "$$(", "\\", " ", "  ", "|", ": ", ":", "@", "@a", "--", "- ", "é", "日", "\u{1F600}", "a", "fn", "f", "r#", "b", "1", ".5", "0x", "**", "_", "~~", "&", ";", "=", "!", "url(", "---", "+", "\t", "\r", "CASE", "EOF", "<<EOF"]
+    let names = ["a.ts", "a.tsx", "a.jsx", "a.js", "a.json", "a.yml", "a.toml", "a.rs", "a.py", "a.sh", "a.sql", "a.c", "a.cpp", "a.swift", "a.kt", "a.diff", "a.go", "a.css", "a.scss", "a.html", "a.hbs", "a.md", "a.java", "a.rb", "a.none"]
+    let h = terminal()?
+    let seed: u64 = 88172645463325252
+    for name in names {
+        for _ in 0..150 {
+            let lines: Vec<str> = []
+            for _ in 0..6 {
+                let line = ""
+                seed ^= seed << 13
+                seed ^= seed >> 7
+                seed ^= seed << 17
+                let bits = seed
+                for _ in 0..bits % 9 {
+                    line.push(parts[bits % parts.len()])
+                    bits = bits / 61
+                }
+                lines.push(move line)
+            }
+            let all = h.highlight(name, lines)
+            assert all.len() == lines.len()
+            for i in 0..lines.len() {
+                assert text_of(all[i]) == lines[i]
+                for t in all[i] { assert !t.text.is_empty() }
+            }
+        }
+    }
+}

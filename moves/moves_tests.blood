@@ -1,0 +1,45 @@
+namespace ribbon.moves.tests
+
+fn moved(old_file: u64, old: (u64, u64), new_file: u64, new: (u64, u64)) -> ribbon.moves.Move {
+    ribbon.moves.Move {
+        old_file,
+        old: ribbon.edits.Range { start: old.0, end: old.1 },
+        new_file,
+        new: ribbon.edits.Range { start: new.0, end: new.1 },
+    }
+}
+
+test "finds blocks moved within and across files" {
+    // File 0: a function moves from the top to the bottom, indented one level deeper.
+    let old0 = ribbon.model.split_lines("fn helper() {\n    compute_the_answer(42)\n}\nfn main() {}\nx")
+    let new0 = ribbon.model.split_lines("fn main() {}\nmod inner {\n    fn helper() {\n        compute_the_answer(42)\n    }\n}\nx")
+    // File 1: a line too short to count moves to file 2.
+    let old1 = ribbon.model.split_lines("return;\nlet configuration_value = load_settings();")
+    let new2 = ribbon.model.split_lines("let configuration_value = load_settings();\nreturn;")
+    let none: Vec<str> = []
+    let files = [
+        ribbon.moves.FilePair {
+            old: ribbon.moves.Side { lines: old0, changed: [true, true, true, false, false] },
+            new: ribbon.moves.Side { lines: new0, changed: [false, true, true, true, true, true, false] },
+        },
+        ribbon.moves.FilePair {
+            old: ribbon.moves.Side { lines: old1, changed: [true, true] },
+            new: ribbon.moves.Side { lines: none, changed: [] },
+        },
+        ribbon.moves.FilePair {
+            old: ribbon.moves.Side { lines: none, changed: [] },
+            new: ribbon.moves.Side { lines: new2, changed: [true, true] },
+        },
+    ]
+    assert ribbon.moves.find(files) == [moved(0, (0, 3), 0, (2, 5)), moved(1, (1, 2), 2, (0, 1))]
+}
+
+test "unchanged lines and small blocks are not moves" {
+    let old = ribbon.model.split_lines("a\nb\nshort")
+    let new = ribbon.model.split_lines("short\na\nb")
+    let files = [ribbon.moves.FilePair {
+        old: ribbon.moves.Side { lines: old, changed: [true, true, true] },
+        new: ribbon.moves.Side { lines: new, changed: [true, false, false] },
+    }]
+    assert ribbon.moves.find(files).is_empty()
+}

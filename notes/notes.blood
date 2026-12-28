@@ -1,0 +1,556 @@
+/// Keeps notes on lines of the diff: the user's notes for Claude in `.ribbon/notes.json`, and
+/// notes from an agent (`--agent-context`). Both files use Hunk's agent-context format:
+///
+///     { "version": 1, "files": [ { "path": "src/a.ts", "annotations": [
+///         { "newRange": [12, 14], "summary": "...", "rationale": "...", "author": "claude" } ] } ] }
+///
+/// Ranges are 1-based and inclusive; `oldRange` puts a note on the old side. Ribbon's own notes
+/// add `id`, `status` ("open" or "done"), `reply`, and `anchor` (the text of the range's last line,
+/// to find the line again after edits move it). Hunk ignores those fields.
+///
+/// Findings from a code review are notes with `author` "review". Their status starts "new"; the
+/// person sets it to "open" (Claude fixes it, then marks it "done") or "dismissed".
+namespace ribbon.notes
+
+/// Why the notes cannot be read or changed.
+pub struct Error { pub message: str }
+
+impl std.Show for Error {
+    fn show(e: Error, mut out: str) { out.push(e.message) }
+}
+
+/// One note. An empty text is a field the note does not have.
+pub struct Note {
+    pub id: str = ""
+    pub path: str
+    pub old_side: bool = false
+    /// 1-based, inclusive.
+    pub first: u64
+    pub last: u64
+    /// The text of a blank line is "", so a note without an anchor has `.None`.
+    pub anchor: Option<str> = .None
+    pub summary: str
+    pub rationale: str = ""
+    pub author: str = ""
+    pub status: str = ""
+    pub reply: str = ""
+    /// "question" for a question to the session that wrote the code, "explain" for a request for
+    /// pseudo code or a diagram of the lines; "" for a note.
+    pub kind: str = ""
+    /// The file Claude writes for an explain request, relative to the top of the repository. It is
+    /// "" for other notes, and when the path is not directly in `EXPLAIN_DIR`.
+    pub artifact: str = ""
+    /// The conversation after the first answer (`reply`) of a question or an explain request,
+    /// oldest first.
+    pub thread: Vec<Message> = []
+    /// From the notes file, so it can be deleted. Notes from `--agent-context` can't.
+    pub editable: bool = false
+}
+
+/// One message of a note's thread: the author is "you" or "claude".
+@derive(Eq)
+pub struct Message {
+    pub author: str
+    pub text: str
+}
+
+pub fn Message.from_claude(m: Message) -> bool { m.author == "claude" }
+
+priv fn or(text: str, fallback: str) -> str {
+    if text.is_empty() { fallback.clone() } else { text.clone() }
+}
+
+/// The person's follow-up that has no answer yet.
+pub fn Note.waiting(n: Note) -> Option<str> {
+    if n.thread.is_empty() { return .None }
+    let last = n.thread[n.thread.len() - 1]
+    if last.from_claude() || last.text.is_empty() { .None } else { .Some(last.text.clone()) }
+}
+
+/// True for a note from the person that is not done yet, and for a finding the person chose to
+/// fix. Claude's own notes explain its changes and are never open.
+pub fn Note.is_open(n: Note) -> bool {
+    n.editable && (n.is_from_person() || n.is_finding()) && n.state() == .Some("open")
+}
+
+/// True for a finding that the person has not decided on: fix it, or dismiss it.
+pub fn Note.is_undecided(n: Note) -> bool {
+    n.editable && n.is_finding() && or(n.status, "new") == "new"
+}
+
+pub fn Note.is_question(n: Note) -> bool { n.kind == "question" }
+
+/// True for a request for pseudo code or a diagram.
+pub fn Note.is_explain(n: Note) -> bool { n.kind == "explain" }
+
+/// True for a question or an explain request: both go to the session that wrote the code.
+pub fn Note.is_ask(n: Note) -> bool { n.is_question() || n.is_explain() }
+
+/// True for a note that a code review wrote.
+pub fn Note.is_finding(n: Note) -> bool { n.author == "review" }
+
+priv fn Note.is_from_person(n: Note) -> bool { n.author.is_empty() || n.author == "you" }
+
+/// The status to show: the one written, or "open" for the person's notes without one, or "new" for
+/// a finding without one.
+pub fn Note.state(n: Note) -> Option<str> {
+    if !n.status.is_empty() { return .Some(n.status.clone()) }
+    if !n.editable { return .None }
+    if n.is_finding() { .Some("new") } else if n.is_from_person() { .Some("open") } else { .None }
+}
+
+/// Where Claude writes the files for explain requests, under the top of the repository. ribbon
+/// opens a viewer on these files, so it takes no path outside it.
+pub const EXPLAIN_DIR: str = ".ribbon/explain"
+
+/// The PNG to write for an explain request: typeset pseudo code, or a diagram.
+pub fn explain_file(id: str, diagram: bool) -> str {
+    "$EXPLAIN_DIR/$id-${if diagram { "diagram" } else { "pseudo" }}.png"
+}
+
+/// The path when it is a file directly in `EXPLAIN_DIR`, or "".
+pub fn artifact_path(path: str) -> str {
+    if path.ends_with("/") { return "" }
+    let clean = std.path.normalize(path)
+    if (std.path.parent(clean) ?? "") == EXPLAIN_DIR { clean } else { "" }
+}
+
+/// The folder of a file: "." for a name alone.
+pub fn dir_of(path: str) -> str { std.path.parent(path) ?? "." }
+
+/// `.ribbon/notes.json` under `root`.
+pub fn notes_file(root: str) -> str { std.path.join(root, ".ribbon/notes.json") }
+
+/// The folder with a file for each request handed to Claude and not answered yet: named by the
+/// request's id, holding the id of the process that handed it. `ribbon explain` writes pseudo code
+/// with a headless Claude; a viewer pastes a request into Claude's pane in Rex.
+pub fn taken_dir(notes_file: str) -> str { std.path.join(dir_of(notes_file), "taken") }
+
+/// Says that process `pid` handed the request `id` to Claude.
+pub fn mark_taken(notes_file: str, id: str, pid: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = taken_dir(notes_file)
+    std.sys.Fs.make_dir_all(dir)?
+    std.sys.Fs.write_atomic(std.path.join(dir, id), "$pid")?
+}
+
+/// Removes the mark of `mark_taken`: nothing handles the request.
+pub fn untake(notes_file: str, id: str) needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.remove(std.path.join(taken_dir(notes_file), id))
+}
+
+/// The ids of the requests that a running process handles. A file left by a process that is gone
+/// does not count.
+pub fn taken(notes_file: str) -> Set<str> needs { std.sys.Fs, std.sys.Process } {
+    let ids: Set<str> = []
+    let dir = taken_dir(notes_file)
+    for entry in std.sys.Fs.list(dir) ?? [] {
+        let text = std.sys.Fs.read_text(std.path.join(dir, entry.name)) ?? ""
+        let pid = std.num.parse_u64(ribbon.text.trim(text)) ?? 0
+        if pid > 0 && (try std.sys.Process.kill(pid, 0)).is_ok() { ids.insert(entry.name.clone()) }
+    }
+    ids
+}
+
+/// The JSON of a notes file.
+priv struct Document {
+    version: i64 = 1
+    files: Vec<FileNotes> = []
+    /// False when the file has no list, so a rewrite adds none.
+    has_files: bool = true
+    other: ribbon.fields.Fields = ribbon.fields.Fields.new()
+}
+
+priv struct FileNotes {
+    path: str
+    annotations: Vec<Annotation>
+    other: ribbon.fields.Fields = ribbon.fields.Fields.new()
+}
+
+priv struct Annotation {
+    id: str
+    new_range: Option<(i64, i64)>
+    old_range: Option<(i64, i64)>
+    anchor: Option<str>
+    summary: str
+    rationale: str
+    author: str
+    status: str
+    kind: str
+    reply: str = ""
+    artifact: str
+    /// `.None` when the note has no list, so a rewrite adds none.
+    thread: Option<Vec<Message>> = .None
+    other: ribbon.fields.Fields = ribbon.fields.Fields.new()
+}
+
+priv fn take_range(mut f: ribbon.fields.Fields, name: str) -> Option<(i64, i64)> fails { ribbon.fields.Error } {
+    let .Some(ints) = f.take_ints(name)? else { return .None }
+    if ints.len() != 2 { fail .WrongType("$name does not have two numbers") }
+    .Some((ints[0], ints[1]))
+}
+
+priv fn read_annotation(value: std.json.Value) -> Annotation fails { ribbon.fields.Error } {
+    let f = ribbon.fields.Fields.of(value, "an annotation")?
+    Annotation {
+        id: f.text("id")?,
+        new_range: take_range(mut f, "newRange")?,
+        old_range: take_range(mut f, "oldRange")?,
+        anchor: f.take_text("anchor")?,
+        summary: f.text("summary")?,
+        rationale: f.text("rationale")?,
+        author: f.text("author")?,
+        status: f.text("status")?,
+        kind: f.text("kind")?,
+        reply: f.text("reply")?,
+        artifact: f.text("artifact")?,
+        thread: if f.take_list("thread")? is .Some(items) {
+            .Some([read_message(m)? for m in items])
+        } else {
+            .None
+        },
+        other: f,
+    }
+}
+
+priv fn read_message(value: std.json.Value) -> Message fails { ribbon.fields.Error } {
+    let m = ribbon.fields.Fields.of(value, "a message")?
+    Message { author: m.text("author")?, text: m.text("text")? }
+}
+
+priv fn read_file(value: std.json.Value) -> FileNotes fails { ribbon.fields.Error } {
+    let f = ribbon.fields.Fields.of(value, "a file")?
+    let path = f.text("path")?
+    let annotations = [read_annotation(a)? for a in f.take_list("annotations")? ?? []]
+    FileNotes { path, annotations, other: f }
+}
+
+priv fn read_document(text: str) -> Document fails { ribbon.fields.Error } {
+    let value = ribbon.fields.parse(text)?
+    ribbon.fields.refuse_duplicates(value)?
+    let f = ribbon.fields.Fields.of(value, "the text")?
+    let version = f.take_int("version")? ?? 0
+    let items = f.take_list("files")?
+    let has_files = items.is_some()
+    let files = [read_file(item)? for item in items ?? []]
+    Document { version, files, has_files, other: f }
+}
+
+priv fn range_value(range: (i64, i64)) -> std.json.Value {
+    ribbon.fields.list_value([ribbon.fields.int_value(range.0), ribbon.fields.int_value(range.1)])
+}
+
+priv fn annotation_value(a: Annotation) -> std.json.Value {
+    let o = std.json.object()
+    ribbon.fields.push_text(mut o, "id", a.id)
+    if a.new_range is .Some(r) { o.push("newRange", range_value(r)) }
+    if a.old_range is .Some(r) { o.push("oldRange", range_value(r)) }
+    if a.anchor is .Some(text) { o.push("anchor", ribbon.fields.text_value(text)) }
+    o.push("summary", ribbon.fields.text_value(a.summary))
+    ribbon.fields.push_text(mut o, "rationale", a.rationale)
+    ribbon.fields.push_text(mut o, "author", a.author)
+    ribbon.fields.push_text(mut o, "status", a.status)
+    ribbon.fields.push_text(mut o, "kind", a.kind)
+    ribbon.fields.push_text(mut o, "reply", a.reply)
+    ribbon.fields.push_text(mut o, "artifact", a.artifact)
+    if a.thread is .Some(messages) {
+        o.push("thread", ribbon.fields.list_value([message_value(m) for m in messages]))
+    }
+    a.other.finish(move o)
+}
+
+priv fn message_value(m: Message) -> std.json.Value {
+    let o = std.json.object()
+    o.push("author", ribbon.fields.text_value(m.author))
+    o.push("text", ribbon.fields.text_value(m.text))
+    std.json.ObjectBuilder.finish(move o)
+}
+
+priv fn file_value(file: FileNotes) -> std.json.Value {
+    let o = std.json.object()
+    o.push("path", ribbon.fields.text_value(file.path))
+    o.push("annotations", ribbon.fields.list_value([annotation_value(a) for a in file.annotations]))
+    file.other.finish(move o)
+}
+
+priv fn document_value(doc: Document) -> std.json.Value {
+    let o = std.json.object()
+    if doc.version != 0 { o.push("version", ribbon.fields.int_value(doc.version)) }
+    if doc.has_files || !doc.files.is_empty() {
+        o.push("files", ribbon.fields.list_value([file_value(file) for file in doc.files]))
+    }
+    doc.other.finish(move o)
+}
+
+priv fn check_range(range: Option<(i64, i64)>, name: str) fails { Error } {
+    if range is .Some((first, last)) && (first < 1 || first > last) {
+        fail Error { message: "$name must be [start, end] with 1-based line numbers" }
+    }
+}
+
+priv fn unless_blank(text: str) -> str {
+    if ribbon.text.is_blank(text) { "" } else { text.clone() }
+}
+
+/// Reads the notes in a file's text.
+pub fn parse(text: str, editable: bool) -> Vec<Note> fails { Error } {
+    let doc = try { read_document(text)? } catch { e => { fail Error { message: e.message() } } }
+    let notes: Vec<Note> = []
+    for file in doc.files {
+        if ribbon.text.is_blank(file.path) { fail Error { message: "each file needs a path" } }
+        for a in file.annotations {
+            if ribbon.text.is_blank(a.summary) { fail Error { message: "each annotation needs a summary" } }
+            check_range(a.new_range, "newRange")?
+            check_range(a.old_range, "oldRange")?
+            // A note with both ranges sits on the new side.
+            let (first, last) = a.new_range ?? (a.old_range ?? (1, 1))
+            notes.push(Note {
+                id: unless_blank(a.id),
+                path: file.path.clone(),
+                old_side: a.new_range.is_none() && a.old_range.is_some(),
+                first: first.to_u64(),
+                last: last.to_u64(),
+                anchor: a.anchor.clone(),
+                summary: a.summary.clone(),
+                rationale: unless_blank(a.rationale),
+                author: unless_blank(a.author),
+                status: unless_blank(a.status),
+                reply: unless_blank(a.reply),
+                kind: unless_blank(a.kind),
+                artifact: artifact_path(a.artifact),
+                thread: [m.clone() for m in a.thread ?? [] if !ribbon.text.is_blank(m.text)],
+                editable,
+            })
+        }
+    }
+    notes
+}
+
+/// The text of a file, or `.None` when there is no file.
+priv fn read_if_there(path: str) -> Option<str> needs { std.sys.Fs } fails { Error } {
+    try { .Some(std.sys.Fs.read_text(path)?) } catch {
+        std.sys.IoError { kind, .. } if kind is .NotFound => .None,
+        std.sys.IoError { kind, .. } => { fail Error { message: "cannot read $path: $kind" } }
+        std.Malformed { .. } => { fail Error { message: "cannot read $path: not UTF-8 text" } }
+    }
+}
+
+/// Reads the notes in a file. A missing file has none.
+pub fn load(path: str, editable: bool) -> Vec<Note> needs { std.sys.Fs } fails { Error } {
+    let .Some(text) = read_if_there(path)? else { return [] }
+    try { parse(text, editable)? } catch {
+        e => { fail Error { message: "cannot read notes in $path: ${e.message}" } }
+    }
+}
+
+/// Reads the notes file to change it. Every change reads the file again first, so changes another
+/// program (Claude) made since are kept, and a file that is not a notes file is not touched.
+priv fn open_document(path: str) -> Document needs { std.sys.Fs } fails { Error } {
+    let .Some(text) = read_if_there(path)? else { return Document {} }
+    if ribbon.text.trim(text) == "null" {
+        fail Error { message: "$path is not a notes file; fix it or move it away: it holds only null" }
+    }
+    try { read_document(text)? } catch {
+        e => { fail Error { message: "$path is not a notes file; fix it or move it away: ${e.message()}" } }
+    }
+}
+
+/// Gives `dir` a .gitignore that ignores the whole folder, so git status and --untracked don't
+/// show it.
+pub fn ensure_ignored(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let ignore = std.path.join(dir, ".gitignore")
+    if !(std.sys.Fs.exists(ignore) ?? false) { std.sys.Fs.write_atomic(ignore, "*\n")? }
+}
+
+/// Writes a value as indented JSON into a file in the `.ribbon` folder. The folder ignores itself.
+/// It writes a temporary file of its own and renames it, so a reader never sees half a file, and
+/// two ribbon processes that write at once don't share one.
+pub fn write_json<T: std.Json>(path: str, value: T) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = dir_of(path)
+    std.sys.Fs.make_dir_all(dir)?
+    ensure_ignored(dir)?
+    std.sys.Fs.write_atomic(path, "${std.json.encode_pretty(value)}\n")?
+}
+
+/// Writes a note to the notes file.
+pub fn add(path: str, note: Note) needs { std.sys.Fs } fails { Error, std.sys.IoError } {
+    let doc = open_document(path)?
+    let range = (note.first.to_i64(), note.last.to_i64())
+    let a = Annotation {
+        id: note.id.clone(),
+        new_range: if note.old_side { .None } else { .Some(range) },
+        old_range: if note.old_side { .Some(range) } else { .None },
+        anchor: note.anchor.clone(),
+        summary: note.summary.clone(),
+        rationale: note.rationale.clone(),
+        author: note.author.clone(),
+        status: note.status.clone(),
+        kind: note.kind.clone(),
+        artifact: note.artifact.clone(),
+    }
+    if doc.files.find_index({ file => file.path == note.path }) is .Some(i) {
+        doc.files[i].annotations.push(move a)
+    } else {
+        doc.files.push(FileNotes { path: note.path.clone(), annotations: [move a] })
+    }
+    write_json(path, document_value(doc))?
+}
+
+/// Changes the notes with this id. Without one it still writes the file, and gives false.
+priv fn edit(path: str, id: str, change: (mut Annotation) -> ()) -> bool
+    needs { std.sys.Fs } fails { Error, std.sys.IoError }
+{
+    let doc = open_document(path)?
+    let found = false
+    for file in mut doc.files {
+        for a in mut file.annotations {
+            if a.id == id {
+                change(mut a)
+                found = true
+            }
+        }
+    }
+    write_json(path, document_value(doc))?
+    found
+}
+
+/// Sets a note's status, such as "open" or "dismissed" for a finding.
+pub fn set_status(path: str, id: str, status: str) needs { std.sys.Fs } fails { Error, std.sys.IoError } {
+    let _ = edit(path, id) { mut a => a.status = status.clone() }?
+}
+
+/// Sets a note's reply and marks it done.
+pub fn answer(path: str, id: str, reply: str) needs { std.sys.Fs } fails { Error, std.sys.IoError } {
+    let found = edit(path, id) { mut a =>
+        a.reply = reply.clone()
+        a.status = "done"
+    }?
+    if !found { fail Error { message: "no note $id in $path" } }
+}
+
+/// Adds the person's message to a note's thread and opens the note again, so the Claude session
+/// that answered it answers again.
+pub fn follow_up(path: str, id: str, text: str) needs { std.sys.Fs } fails { Error, std.sys.IoError } {
+    let found = edit(path, id) { mut a =>
+        let thread = std.mem.take(mut a.thread) ?? []
+        thread.push(Message { author: "you", text: text.clone() })
+        a.thread = .Some(move thread)
+        a.status = "open"
+    }?
+    if !found { fail Error { message: "no note $id in $path" } }
+}
+
+/// Deletes a note, and a file entry left with no notes.
+pub fn remove(path: str, id: str) needs { std.sys.Fs } fails { Error, std.sys.IoError } {
+    let doc = open_document(path)?
+    for file in mut doc.files { file.annotations.retain { a => a.id != id } }
+    doc.files.retain { file => !file.annotations.is_empty() }
+    write_json(path, document_value(doc))?
+}
+
+/// A new note id: the time in milliseconds, which is unique enough for one person's notes.
+pub fn new_id() -> str needs { std.sys.Clock } {
+    "n${std.num.max(std.sys.Clock.wall().ns / 1_000_000, 0)}"
+}
+
+/// The zero-based line a note sits under: the last line of its range, or, when that line's text is
+/// no longer its anchor, the nearest line that has that text. `.None` when there are no lines.
+pub fn place(note: Note, lines: [str]) -> Option<u64> {
+    if lines.is_empty() { return .None }
+    let line = std.num.min(note.last.saturating_sub(1), lines.len() - 1)
+    let .Some(anchor) = note.anchor else { return .Some(line) }
+    for distance in 0..lines.len() {
+        // Of two lines at the same distance, the one above wins.
+        if distance <= line && lines[line - distance] == anchor { return .Some(line - distance) }
+        let below = line + distance
+        if below < lines.len() && lines[below] == anchor { return .Some(below) }
+    }
+    .Some(line)
+}
+
+/// The kind of a note's row on screen.
+@derive(Copy, Eq, Show)
+pub enum Part {
+    Title
+    Summary
+    Rationale
+    Reply
+    /// A yellow line that frames a tour stop: under its text, or alone above its lines.
+    Border
+}
+
+/// The kinds of the notes ribbon makes for the tour stop on screen: its text, and the line above
+/// its lines.
+pub const KIND_TOUR: str = "tour"
+pub const KIND_TOUR_TOP: str = "tour-top"
+
+/// Breaks text into rows of at most `cols` columns, at spaces when it can.
+pub fn wrap(text: str, cols: u64) -> Vec<str> {
+    let limit = std.num.max(cols, 4)
+    let rows: Vec<str> = []
+    for paragraph in text.split("\n") {
+        let row = ""
+        let used: u64 = 0
+        for word in paragraph.split(" ") {
+            let word_width: u64 = 0
+            for c in word.chars() { word_width += std.text.char_width(c) }
+            if used > 0 && used + 1 + word_width > limit {
+                rows.push(std.mem.take(mut row))
+                used = 0
+            }
+            if used > 0 {
+                row.push(" ")
+                used += 1
+            }
+            for c in word.chars() {
+                let w = std.text.char_width(c)
+                if used + w > limit {
+                    rows.push(std.mem.take(mut row))
+                    used = 0
+                }
+                row.push_char(c)
+                used += w
+            }
+        }
+        rows.push(move row)
+    }
+    rows
+}
+
+/// One row of a note on screen.
+@derive(Eq)
+pub struct Row {
+    pub part: Part
+    pub text: str
+}
+
+priv fn push_rows(mut rows: Vec<Row>, part: Part, text: str, cols: u64) {
+    for row in wrap(text, cols) { rows.push(Row { part, text: row.clone() }) }
+}
+
+/// Adds an answer from Claude: an arrow, then the text indented under it.
+priv fn push_answer(mut rows: Vec<Row>, text: str, cols: u64) {
+    let mark = "↳ "
+    for row in wrap(text, cols.saturating_sub(2)) {
+        rows.push(Row { part: .Reply, text: "$mark$row" })
+        mark = "  "
+    }
+}
+
+/// The rows a note takes on screen, `cols` columns wide.
+pub fn rows(note: Note, cols: u64) -> Vec<Row> {
+    let border = Row { part: .Border, text: "" }
+    if note.kind == KIND_TOUR_TOP { return [border] }
+    let title = if note.is_ask() { note.kind.clone() } else { or(note.author, "note") }
+    if note.state() is .Some(state) { title.push(" · $state") }
+    if note.first != note.last { title.push(" · lines ${note.first}–${note.last}") }
+    let out = [Row { part: .Title, text: title }]
+    push_rows(mut out, .Summary, note.summary, cols)
+    if !note.rationale.is_empty() { push_rows(mut out, .Rationale, note.rationale, cols) }
+    if !note.reply.is_empty() { push_answer(mut out, note.reply, cols) }
+    // The thread: the person's follow-ups as plain rows, Claude's answers like the reply.
+    for m in note.thread {
+        if m.from_claude() { push_answer(mut out, m.text, cols) } else { push_rows(mut out, .Summary, m.text, cols) }
+    }
+    if note.kind == KIND_TOUR { out.push(border) }
+    out
+}

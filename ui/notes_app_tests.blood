@@ -1,0 +1,120 @@
+/// An app with small files and a drawn frame, for the tests of what keys do.
+namespace ribbon.ui.tests
+
+/// The app as the event loop has it after the first frame: a wide screen in the split layout, on the
+/// first change. The notes file is `/repo/.ribbon/notes.json`.
+pub fn notes_app(files: Vec<ribbon.ui.FileDiff>) -> ribbon.ui.App {
+    let notes_file = "/repo/.ribbon/notes.json"
+    let views: Vec<view ribbon.ui.FileDiff> = []
+    let a = ribbon.ui.App {
+        files: [],
+        stream: ribbon.ui.Stream.new(views, ribbon.ui.StreamOptions { context: .Some(3), wrap: .None, unified: false }, Set.new(), []),
+        position: 0,
+        hscroll: 0,
+        max_width: 0,
+        number_width: 0,
+        theme: ribbon.ui.Theme.new(.None, ribbon.termcolors.TermColors {}),
+        highlighter: ribbon.highlight.Highlighter.terminal(),
+        panes: .Both,
+        split_panes: .Both,
+        layout_mode: .Split,
+        unified: false,
+        whole_file: false,
+        browse: false,
+        context: 3,
+        wrap: false,
+        scroll_off: 2,
+        keys: [],
+        opened: Set.new(),
+        generation: 0,
+        screen: ribbon.ui.Rect { x: 0, y: 0, width: 160, height: 21 },
+        left_area: ribbon.ui.Rect { x: 0, y: 0, width: 75, height: 20 },
+        right_area: ribbon.ui.Rect { x: 85, y: 0, width: 75, height: 20 },
+        code_width: 70,
+        body_rows: 20,
+        note_width: 68,
+        editor_columns: 86,
+        help_height: 15,
+        notice: .None,
+        search: .None,
+        selection: .None,
+        dragging: false,
+        gutter: false,
+        visual: false,
+        visual_anchor: ribbon.ui.SideRow { old_side: false, row: 0 },
+        clicked: .None,
+        word: .None,
+        picked_change: .None,
+        pending_edit: .None,
+        copy_menu: false,
+        explain_menu: false,
+        goto_text: .None,
+        picker: .None,
+        picker_filter: "",
+        help: .None,
+        help_filter: "",
+        repeat_list: .None,
+        history_list: .None,
+        note_list: .None,
+        note_draft: .None,
+        review: .None,
+        pane_choice: .None,
+        definition: .None,
+        definition_back: [],
+        definition_ages: Map.new(),
+        notes: [],
+        label_start: 0,
+        picked_note: .None,
+        notes_file: notes_file.clone(),
+        agent_file: .None,
+        notes_stamp: "",
+        tour: .None,
+        tour_file: ribbon.tour.tour_file(notes_file),
+        tour_stop: .None,
+        moves: [],
+        find_moves: false,
+        repeats: [],
+        reviewed: Set.new(),
+        reviewed_file: ribbon.reviewed.reviewed_file(notes_file),
+        old_revision: .None,
+        new_revision: .None,
+        recent_days: 0,
+        coverage_file: .None,
+        coverage_stale: false,
+        coverage_error: .None,
+        top: "/repo",
+        pull_request: .None,
+        checks: .None,
+        compared: .None,
+        agent_pane: .None,
+        to_send: [],
+        answering: Set.new(),
+        asked: Set.new(),
+        tasks: [],
+        job: .None,
+        next_job: 0,
+        load: 0,
+        watching: false,
+        restartable: true,
+        new_build: false,
+        now: 1_700_000_000,
+        now_ms: 1_700_000_000_000,
+        updated: 1_700_000_000,
+    }
+    a.set_files(files.clone())
+    a.rebuild(.None)
+    a
+}
+
+/// The notice, or "" when there is none.
+pub fn said(a: ribbon.ui.App) -> str { if a.notice is .Some(n) { n.text.clone() } else { "" } }
+
+pub fn failed(a: ribbon.ui.App) -> bool { if a.notice is .Some(n) { n.failed } else { false } }
+
+pub fn key(code: u32) -> ribbon.ui.Key { ribbon.ui.Key { code } }
+
+pub fn ctrl(code: u32) -> ribbon.ui.Key { ribbon.ui.Key { code, mods: terminal.MOD_CTRL } }
+
+pub fn alt(code: u32) -> ribbon.ui.Key { ribbon.ui.Key { code, mods: terminal.MOD_ALT } }
+
+pub fn shift(code: u32) -> ribbon.ui.Key { ribbon.ui.Key { code, mods: terminal.MOD_SHIFT } }

@@ -1,0 +1,11 @@
+# top
+name: build # why
+on: [push]
+env:
+  "quoted": 'one'
+  port: 8080
+run: |
+  # not a comment
+  echo hi
+enabled: true
+- item: plain text

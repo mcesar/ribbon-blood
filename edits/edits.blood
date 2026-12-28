@@ -1,0 +1,222 @@
+/// Finds the differences between two sequences with the Myers algorithm, and writes unified diffs.
+namespace ribbon.edits
+
+/// The indexes from `start` up to, not including, `end`.
+@derive(Copy, Eq)
+pub struct Range {
+    pub start: u64
+    pub end: u64
+}
+
+pub fn Range.len(r: Range) -> u64 { r.end.saturating_sub(r.start) }
+
+pub fn Range.is_empty(r: Range) -> bool { r.end <= r.start }
+
+/// A run of equal items, or of changed ones: `old` removed and `new` added.
+@derive(Copy, Eq)
+pub struct Op {
+    pub equal: bool
+    pub old: Range
+    pub new: Range
+}
+
+priv fn Op.new(equal: bool, a0: u64, a1: u64, b0: u64, b1: u64) -> Op {
+    Op { equal, old: Range { start: a0, end: a1 }, new: Range { start: b0, end: b1 } }
+}
+
+/// The most edits searched for in whole files: the trace grows with the square of the count.
+pub const MAX_EDITS: u64 = 4000
+
+/// Compares two sequences. When it needs `max_edits` edits or more, the part between the common
+/// start and end is one change. A limit on edits, unlike one on time, gives the same diff on
+/// every machine.
+pub fn diff<T: std.Eq>(old: [T], new: [T], max_edits: u64) -> Vec<Op> {
+    let prefix: u64 = 0
+    while prefix < old.len() && prefix < new.len() && old[prefix] == new[prefix] {
+        prefix += 1
+    }
+    let suffix: u64 = 0
+    while suffix < old.len() - prefix && suffix < new.len() - prefix && old[old.len() - 1 - suffix] == new[new.len() - 1 - suffix] {
+        suffix += 1
+    }
+    let old_end = old.len() - suffix
+    let new_end = new.len() - suffix
+    let ops: Vec<Op> = []
+    if prefix > 0 { ops.push(Op.new(true, 0, prefix, 0, prefix)) }
+    if prefix < old_end || prefix < new_end {
+        search(old[prefix..old_end], new[prefix..new_end], prefix, max_edits, mut ops)
+    }
+    if suffix > 0 { ops.push(Op.new(true, old_end, old.len(), new_end, new.len())) }
+    ops
+}
+
+/// The Myers search on the part without a common start or end. `base` is where that part starts
+/// on both sides.
+priv fn search<T: std.Eq>(a: [T], b: [T], base: u64, max_edits: u64, mut ops: Vec<Op>) {
+    let .Some((rows, last)) = trace(a, b, std.num.min(a.len() + b.len(), max_edits)) else {
+        ops.push(Op.new(false, base, base + a.len(), base, base + b.len()))
+        return
+    }
+    let reversed: Vec<Op> = []
+    let x = a.len().to_i64()
+    let y = b.len().to_i64()
+    let d = last.to_i64()
+    while d >= 0 {
+        let row = d * d
+        let k = x - y
+        let here = row + d + k
+        let up = k == 0 - d || (k != d && rows[(here - 1).to_u64()] < rows[(here + 1).to_u64()])
+        let prev_k = if up { k + 1 } else { k - 1 }
+        let at = d + prev_k
+        let prev_x: i64 = if at >= 0 && at < 2 * d + 1 { rows[(row + at).to_u64()] } else { 0 }
+        let prev_y = prev_x - prev_k
+        while x > prev_x && y > prev_y {
+            push_reversed(mut reversed, step(base, true, x - 1, x, y - 1, y))
+            x -= 1
+            y -= 1
+        }
+        if d > 0 { push_reversed(mut reversed, step(base, false, prev_x, x, prev_y, y)) }
+        x = prev_x
+        y = prev_y
+        d -= 1
+    }
+    reversed.reverse()
+    ops.append_move(move reversed)
+}
+
+/// Searches with 0, 1, 2 and more edits until both ends are reached, and gives how far each
+/// diagonal got on the old side before each round, and the last round. Row `d` holds diagonals
+/// `-d..=d`, and starts at `d * d`. `.None` when `limit` rounds are not enough, or a side is empty.
+priv fn trace<T: std.Eq>(a: [T], b: [T], limit: u64) -> Option<(Vec<i64>, u64)> {
+    if a.is_empty() || b.is_empty() { return .None }
+    let a_len = a.len().to_i64()
+    let b_len = b.len().to_i64()
+    // `v[middle + k]` is how far diagonal `k` got.
+    let middle = limit.to_i64() + 1
+    let v = Vec.filled<i64>(2 * limit + 3, 0)
+    let rows: Vec<i64> = []
+    for d in 0..limit {
+        let reach = d.to_i64()
+        for i in (middle - reach).to_u64()..=(middle + reach).to_u64() { rows.push(v[i]) }
+        let k = 0 - reach
+        while k <= reach {
+            let below = v[(middle + k + 1).to_u64()]
+            let above = v[(middle + k - 1).to_u64()]
+            let x = if k == 0 - reach || (k != reach && above < below) { below } else { above + 1 }
+            while x < a_len && x - k < b_len && a[x.to_u64()] == b[(x - k).to_u64()] {
+                x += 1
+            }
+            v[(middle + k).to_u64()] = x
+            if x >= a_len && x - k >= b_len { return .Some((rows, d)) }
+            k += 2
+        }
+    }
+    .None
+}
+
+priv fn step(base: u64, equal: bool, a0: i64, a1: i64, b0: i64, b1: i64) -> Op {
+    Op.new(equal, base + a0.to_u64(), base + a1.to_u64(), base + b0.to_u64(), base + b1.to_u64())
+}
+
+/// Adds the step before the last one, joined with it when both are equal runs or both changes.
+priv fn push_reversed(mut ops: Vec<Op>, op: Op) {
+    if op.old.is_empty() && op.new.is_empty() { return }
+    let n = ops.len()
+    if n > 0 && ops[n - 1].equal == op.equal {
+        ops[n - 1].old.start = op.old.start
+        ops[n - 1].new.start = op.new.start
+        return
+    }
+    ops.push(op)
+}
+
+/// How alike the two sides are, from 0 to 1: twice the equal items over all items.
+pub fn ratio(ops: [Op], old_len: u64, new_len: u64) -> f32 {
+    if old_len + new_len == 0 { return 1.0 }
+    let matches: u64 = 0
+    for op in ops {
+        if op.equal { matches += op.old.len() }
+    }
+    (2 * matches).to_f32() / (old_len + new_len).to_f32()
+}
+
+/// Splits text into lines that keep their "\n".
+pub fn lines(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let start: u64 = 0
+    while start < text.len() {
+        let end = (text.find_from("\n", start) ?? text.len() - 1) + 1
+        out.push(text[start..end].clone())
+        start = end
+    }
+    out
+}
+
+/// The unified diff of two texts, with `context` unchanged lines around each change. Empty when
+/// the texts are equal.
+pub fn unified(old: str, new: str, old_name: str, new_name: str, context: u64) -> str {
+    let a = lines(old)
+    let b = lines(new)
+    let out = ""
+    let groups = hunks(diff(a, b, MAX_EDITS), context)
+    if !groups.is_empty() { out.push("--- $old_name\n+++ $new_name\n") }
+    for hunk in groups {
+        let first = hunk[0]
+        let last = hunk[hunk.len() - 1]
+        out.push("@@ -${hunk_range(first.old.start, last.old.end)} +${hunk_range(first.new.start, last.new.end)} @@\n")
+        for op in hunk {
+            push_lines(mut out, if op.equal { " " } else { "-" }, a[op.old.start..op.old.end])
+            if !op.equal { push_lines(mut out, "+", b[op.new.start..op.new.end]) }
+        }
+    }
+    out
+}
+
+priv fn push_lines(mut out: str, mark: str, lines: [str]) {
+    for line in lines {
+        out.push(mark)
+        out.push(line)
+        if !line.ends_with("\n") { out.push("\n\\ No newline at end of file\n") }
+    }
+}
+
+/// "start,length" of a hunk header, 1-based. An empty range starts at the line before it, and a
+/// length of 1 is left out.
+priv fn hunk_range(start: u64, end: u64) -> str {
+    match end - start {
+        0 => "$start,0",
+        1 => "${start + 1}",
+        count => "${start + 1},$count",
+    }
+}
+
+priv fn equal_run(old: u64, new: u64, length: u64) -> Op {
+    Op.new(true, old, old + length, new, new + length)
+}
+
+/// Groups the changes with up to `n` equal items around each. Equal runs longer than `2n` split
+/// groups.
+priv fn hunks(ops: [Op], n: u64) -> Vec<Vec<Op>> {
+    let groups: Vec<Vec<Op>> = []
+    let group: Vec<Op> = []
+    for i in 0..ops.len() {
+        let op = ops[i]
+        let length = op.old.len()
+        let keep = std.num.min(length, n)
+        if !op.equal {
+            group.push(op)
+        } else if i == 0 {
+            group.push(equal_run(op.old.end - keep, op.new.end - keep, keep))
+        } else if i == ops.len() - 1 {
+            group.push(equal_run(op.old.start, op.new.start, keep))
+        } else if length > 2 * n {
+            group.push(equal_run(op.old.start, op.new.start, n))
+            groups.push(std.mem.take(mut group))
+            group.push(equal_run(op.old.end - n, op.new.end - n, n))
+        } else {
+            group.push(op)
+        }
+    }
+    if group.any({ op => !op.equal }) { groups.push(move group) }
+    groups
+}

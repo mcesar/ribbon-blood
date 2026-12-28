@@ -1,0 +1,81 @@
+/// The viewer's options, as the command line gives them.
+namespace ribbon.ui
+
+/// How the ribbons are drawn.
+@derive(Copy, Eq)
+pub enum Graphics { Kitty, Blocks }
+
+/// How the two versions are laid out.
+@derive(Copy, Eq)
+pub enum LayoutMode {
+    /// Unified in narrow terminals, split otherwise.
+    Auto
+    /// Two sides with ribbons between them.
+    Split
+    /// One column: removed lines above the lines that replace them.
+    Unified
+}
+
+/// How the viewer was left.
+pub enum Outcome {
+    Quit
+    QuitAll
+    /// `Ctrl-R` saved the state in this file: run ribbon again with `RESTORE_ENV` set to it.
+    Restart { file: str }
+}
+
+/// Names the file with the state of the ribbon before a restart.
+pub const RESTORE_ENV: str = "RIBBON_RESTORE"
+
+/// A key from the config file's `[keys]` table, and the key it acts as.
+@derive(Copy)
+pub struct KeyAlias {
+    pub from: ribbon.config.Key
+    pub to: ribbon.config.Key
+}
+
+pub struct Settings {
+    /// `.None`: Kitty graphics when the terminal answers the Kitty query, or with `kitty_hint`.
+    pub graphics: Option<Graphics>
+    /// The environment names a terminal known to show Kitty graphics.
+    pub kitty_hint: bool
+    /// The unchanged lines kept around each change; the `c` key shows the whole file instead.
+    pub context: u64
+    pub highlighter: ribbon.highlight.Highlighter
+    /// The rows kept above a change, a match or a note the view jumps to, and around the cursor of
+    /// a keyboard selection.
+    pub scroll_off: u64
+    pub wrap: bool
+    pub layout: LayoutMode
+    pub keys: Vec<KeyAlias>
+    /// Where notes for Claude are kept: `.ribbon/notes.json`.
+    pub notes_file: str
+    /// Notes from an agent to show, read-only (`--agent-context`).
+    pub agent_context: Option<str>
+    /// Shown in the status line at the start, such as the commit for `ribbon show`.
+    pub notice: Option<str>
+    /// Shows moved blocks of code in their own color.
+    pub moved: bool
+    /// The commit the old side comes from, to blame removed lines.
+    pub old_revision: Option<str>
+    /// The commit the new side comes from, to look up definitions. `.None`: the working tree.
+    pub new_revision: Option<str>
+    /// Removed code younger than this many days gets a label. 0: never.
+    pub recent_days: u64
+    /// An lcov file: added lines no test runs are marked.
+    pub coverage: Option<str>
+    /// The top of the repository, which file names are relative to.
+    pub top: str
+    pub pull_request: Option<ribbon.github.PullRequest>
+    /// What the two sides are, such as "main → working tree", for the status line.
+    pub compared: Option<str>
+    /// `ribbon browse`: files with no changes, shown whole on one side.
+    pub browse: bool
+    /// How to read the files again, after the editor closes and with `--watch`. `.None` when they
+    /// can't be read twice, such as a patch from a pipe.
+    pub source: Option<ribbon.source.Options>
+    /// With `--watch`: how often to look for changes, in milliseconds.
+    pub watch_ms: Option<u64>
+    /// With `--watch`: the state of the files on disk just before they were read.
+    pub signature: str = ""
+}

@@ -1,0 +1,195 @@
+/// Runs the cases that a small Rust program made with the original ribbon's `github.rs`. No test
+/// runs `gh`: the commands go to a layer that answers from a table.
+namespace ribbon.github.tests
+
+@derive(std.Json)
+struct NoteJson {
+    path: str
+    old_side: bool
+    range: Vec<u64>
+    summary: str
+    rationale: Option<str>
+}
+
+@derive(std.Json)
+struct Case {
+    kind: str
+    @std.Json(rename: "in")
+    text: Option<str>
+    line: Option<str>
+    /// The old and the new lines of each file.
+    lines: Option<Map<str, Vec<Vec<u64>>>>
+    notes: Option<Vec<NoteJson>>
+    comments: Option<Vec<str>>
+    elsewhere: Option<Vec<str>>
+}
+
+fn check_review(c: Case, mut t: ribbon.fields.tests.Tally) fails { std.json.Bad } {
+    let lines: Map<str, ribbon.github.Sides> = Map.new()
+    if c.lines is .Some(files) {
+        for path in files.keys() {
+            let sides = files.get(path) ?? []
+            lines.insert(path.clone(), ribbon.github.Sides { old: ribbon.github.LineSet.new(sides[0].clone()), new: ribbon.github.LineSet.new(sides[1].clone()) })
+        }
+    }
+    let notes: Vec<ribbon.notes.Note> = []
+    for n in c.notes.clone() ?? [] {
+        notes.push(ribbon.notes.Note { path: n.path.clone(), old_side: n.old_side, first: n.range[0], last: n.range[1], summary: n.summary.clone(), rationale: n.rationale.clone() ?? "", editable: true })
+    }
+    let (comments, elsewhere) = ribbon.github.review(notes, lines)
+    let want = c.comments.clone() ?? []
+    t.expect(elsewhere == (c.elsewhere.clone() ?? []), "case ${t.cases}: elsewhere")
+    t.expect(comments.len() == want.len(), "case ${t.cases}: ${comments.len()} comments")
+    for i in 0..std.num.min(comments.len(), want.len()) {
+        let got = std.json.decode<std.json.Value>(std.json.encode(comments[i]))?
+        t.expect(ribbon.fields.tests.same(got, std.json.decode<std.json.Value>(want[i])?), "case ${t.cases}: comment $i")
+    }
+}
+
+test "matches the Rust cases" {
+    provide { std.sys.Host } {
+        let t = ribbon.fields.tests.Tally.new()
+        for line in std.sys.Fs.read_text("github/testdata/github_cases.jsonl")?.lines() {
+            let c = std.json.decode<Case>(line)?
+            t.cases += 1
+            if c.kind == "review" {
+                check_review(c, mut t)?
+                continue
+            }
+            let got = ribbon.github.checks_line(c.text.clone() ?? "")
+            // The Rust code read lists of anything; ribbon refuses items of the wrong type.
+            if got.is_none() && c.line.is_some() { t.skipped += 1 } else { t.expect(got == c.line, line) }
+        }
+        t.print("github")
+        assert t.wrong.is_empty()
+        assert t.cases == 1206
+        assert t.skipped <= 182
+    }
+}
+
+test "sums up checks" {
+    assert ribbon.github.checks_line(r#"[{"name":"lint","bucket":"fail"},{"name":"test","bucket":"pass"},{"name":"e2e","bucket":"pending"},{"name":"x","bucket":"skipping"}]"#) == .Some("CI ✗ 1 failed (lint) · 1 running · 1 passed")
+    assert ribbon.github.checks_line("[]") == .Some("CI: no checks")
+    assert ribbon.github.checks_line("no checks reported") == .None
+    assert ribbon.github.checks_line("null") == .None
+    assert ribbon.github.repo_of("https://github.com/mcesar/ribbon-diff/pull/3") == .Some("mcesar/ribbon-diff")
+    assert ribbon.github.repo_of("https://github.com") == .None
+    assert ribbon.github.repo_of("mcesar/ribbon") == .None
+}
+
+fn note(path: str, old_side: bool, first: u64, last: u64) -> ribbon.notes.Note {
+    ribbon.notes.Note { id: "n", path: path.clone(), old_side, first, last, summary: "s", author: "you", status: "open", editable: true }
+}
+
+test "puts notes on lines the diff shows" {
+    let lines: Map<str, ribbon.github.Sides> = Map.new()
+    lines.insert("a.rs", ribbon.github.Sides { old: ribbon.github.LineSet.new([9, 10]), new: ribbon.github.LineSet.new([20, 12, 11, 10, 11]) })
+    let notes = [note("a.rs", false, 10, 12), note("a.rs", false, 12, 15), note("a.rs", false, 30, 31), note("a.rs", true, 9, 9), note("b.rs", false, 1, 1)]
+    let (comments, elsewhere) = ribbon.github.review(notes, lines)
+    assert comments.len() == 3
+    assert comments[0].start_line == .Some(10) && comments[0].line == 12
+    // Only line 12 of 12-15 is in the diff.
+    assert comments[1].start_line == .None && comments[1].line == 12
+    assert comments[2].side == "LEFT"
+    assert elsewhere == ["**a.rs:31** s", "**b.rs:1** s"]
+}
+
+test "reads the lines that a diff shows" {
+    let lines = ribbon.github.lines_in("--- a/x\n+++ b/x\n@@ -3,2 +3,2 @@\n a\n-b\n+c\n")
+    let sides = lines.get("x")?
+    assert sides.old.contains(3) && sides.old.contains(4) && !sides.old.contains(5)
+    assert sides.new.last_in(1, 9) == .Some(4)
+    assert sides.new.last_in(5, 9) == .None
+}
+
+fn pr() -> ribbon.github.PullRequest {
+    ribbon.github.PullRequest { number: 7, title: "T", url: "https://github.com/o/r/pull/7", repo: "o/r", base: "b1", head: "h1", base_ref: "main" }
+}
+
+test "builds the requests that post a review and a comment" {
+    let comment = ribbon.github.ReviewComment { path: "a", line: 4, side: "RIGHT", body: "x\"y", start_line: .Some(2), start_side: .Some("RIGHT") }
+    let review = ribbon.github.review_request(pr(), .RequestChanges, " \u{a0}Hi\n", [comment.clone()], ["**b:1** s"])
+    assert review.path == "repos/o/r/pulls/7/reviews"
+    assert review.json == r#"{"commit_id":"h1","event":"REQUEST_CHANGES","body":"Hi\n\n**b:1** s","comments":[{"path":"a","line":4,"side":"RIGHT","body":"x\"y","start_line":2,"start_side":"RIGHT"}]}"#
+    assert ribbon.github.review_request(pr(), .Approve, " ", [], []).json == r#"{"commit_id":"h1","event":"APPROVE","body":"","comments":[]}"#
+    let one = ribbon.github.comment_request(pr(), ribbon.github.ReviewComment { path: "a", line: 4, side: "LEFT", body: "x" })
+    assert one.path == "repos/o/r/pulls/7/comments"
+    assert one.json == r#"{"path":"a","line":4,"side":"LEFT","body":"x","commit_id":"h1"}"#
+}
+
+fn output(code: u8, stdout: str, stderr: str) -> std.sys.Output {
+    std.sys.Output { status: .Code(code), stdout: stdout.clone(), stderr: stderr.clone() }
+}
+
+fn refusal(out: std.sys.Output) -> str {
+    match try ribbon.github.parse_reply(pr(), "the review", out) {
+        .Ok(url) => "no refusal: $url",
+        .Err(e) => e.message.clone(),
+    }
+}
+
+test "reads the answer to a post" {
+    assert ribbon.github.parse_reply(pr(), "the review", output(0, "{\"html_url\":\"u\",\"id\":1}", ""))? == "u"
+    assert ribbon.github.parse_reply(pr(), "the review", output(0, "", ""))? == pr().url
+    assert refusal(output(1, r#"{"message":"Unprocessable","errors":["a",{"code":"x"},"b"]}"#, "gh: x")) == "GitHub refused the review: Unprocessable a; b"
+    assert refusal(output(1, "", " no network\n")) == "GitHub refused the review: no network "
+}
+
+const VIEW: str = r#"{"number":7,"title":"T","url":"https://github.com/o/r/pull/7","baseRefOid":"b1","headRefOid":"h1","baseRefName":"main"}"#
+
+test "reads pull requests" {
+    assert ribbon.github.parse_view(VIEW)? == pr()
+    assert (try ribbon.github.parse_view("{}")).is_err()
+    assert (try ribbon.github.parse_view("no")).is_err()
+    assert ribbon.github.view_args(.Some("7")) == ["pr", "view", "7", "--json", "number,title,url,baseRefOid,headRefOid,baseRefName"]
+    assert ribbon.github.diff_args(pr()) == ["b1...h1"]
+    let open = ribbon.github.parse_list(r#"[{"number":2,"title":"A","author":{"login":"me","id":"x"},"headRefName":"f","isDraft":true},{"number":1,"title":"B","author":null,"headRefName":"g","isDraft":false}]"#)?
+    assert open[0] == ribbon.github.OpenPullRequest { number: 2, line: "#2  A (draft)  ·  me  ·  f" }
+    assert open[1].line == "#1  B  ·  ?  ·  g"
+}
+
+test "finds the remote of a repository" {
+    let remotes = "origin\tgit@github.com:me/R.git (fetch)\nup\thttps://github.com/O/r.git (fetch)\n"
+    assert ribbon.github.remote_for(remotes, "o/R") == "up"
+    assert ribbon.github.remote_for(remotes, "me/r") == "origin"
+    assert ribbon.github.remote_for(remotes, "x/y") == "origin"
+}
+
+/// Answers the commands of the tests, and starts no process.
+layer FakeCommands: std.sys.Process needs { std.sys.Process } {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output {
+        match std.text.join(cmd.args, " ") {
+            "pr view --json number,title,url,baseRefOid,headRefOid,baseRefName" => output(0, VIEW, ""),
+            "pr checks 7 --repo o/r --json name,bucket" => output(1, "[{\"name\":\"a\",\"bucket\":\"fail\"}]", ""),
+            "cat-file -e b1^{commit}" => output(0, "", ""),
+            "remote -v" => output(0, "up\thttps://github.com/o/r (fetch)\n", ""),
+            _ => output(1, "", "refused: ${cmd.program} ${std.text.join(cmd.args, " ")}\n"),
+        }
+    }
+    ..
+}
+
+test "runs gh and git with the right arguments" {
+    provide { std.sys.Process.Test, FakeCommands } {
+        assert ribbon.github.view_pr(.None)? == pr()
+        // The checks are read although the command fails.
+        assert ribbon.github.checks(pr()) == .Some("CI ✗ 1 failed (a) · 0 passed")
+        let .Err(missing) = try ribbon.github.view_pr(.Some("9")) else { fail std.NotFound {} }
+        assert missing.message == "gh pr: refused: gh pr view 9 --json number,title,url,baseRefOid,headRefOid,baseRefName"
+        let .Err(fetch) = try ribbon.github.fetch(pr()) else { fail std.NotFound {} }
+        assert fetch.message == "cannot fetch pull request #7 from up: git fetch --quiet --no-tags up refs/pull/7/head main: refused: git fetch --quiet --no-tags up refs/pull/7/head main"
+        let .Err(diff) = try ribbon.github.commentable_lines(pr()) else { fail std.NotFound {} }
+        assert diff.message.ends_with("refused: git -c core.quotepath=false diff -U3 --no-color --no-ext-diff -M b1...h1")
+    }
+}
+
+namespace ribbon.github
+
+test "sends the input to a command" {
+    provide { std.sys.Host } {
+        let text = Vec.filled<u8>(300_000, 'x').to_str()?
+        let out = run_with_input(std.sys.command("cat"), text)?
+        assert out.stdout == text && succeeded(out)
+        assert !succeeded(run_with_input(std.sys.command("false"), text)?)
+    }
+}

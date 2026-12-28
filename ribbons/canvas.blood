@@ -1,0 +1,311 @@
+/// The image the ribbons are drawn on, and the shapes drawn on it.
+namespace ribbon.ribbons
+
+/// An RGBA image with premultiplied alpha.
+pub struct Canvas {
+    pub width: u64
+    pub height: u64
+    /// Four bytes a pixel, row by row.
+    pub pixels: Vec<u8>
+}
+
+@derive(Copy, Eq, Show)
+pub struct Pixel {
+    pub r: u8
+    pub g: u8
+    pub b: u8
+    pub a: u8
+}
+
+/// The largest width and height of a canvas.
+priv const MAX_SIDE: u64 = 32768
+
+/// The pixel with straight alpha.
+pub fn Pixel.demultiply(p: Pixel) -> Pixel {
+    if p.a == 255 || p.a == 0 { return p }
+    Pixel { r: divided(p.r, p.a), g: divided(p.g, p.a), b: divided(p.b, p.a), a: p.a }
+}
+
+priv fn divided(c: u8, a: u8) -> u8 { std.f64.min(255.0, std.f64.floor(c.to_f64() / (a.to_f64() / 255.0) + 0.5)).to_u8() }
+
+/// A clear canvas. None when it has no pixels or is too large.
+priv fn new_canvas(width: u64, height: u64) -> Option<Canvas> {
+    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE { return .None }
+    .Some(Canvas { width, height, pixels: Vec.filled<u8>(width * height * 4, 0) })
+}
+
+/// The pixel at (x, y). None outside the canvas.
+pub fn Canvas.pixel(c: Canvas, x: u64, y: u64) -> Option<Pixel> {
+    if x >= c.width || y >= c.height { return .None }
+    let at = (y * c.width + x) * 4
+    .Some(Pixel { r: c.pixels[at], g: c.pixels[at + 1], b: c.pixels[at + 2], a: c.pixels[at + 3] })
+}
+
+/// The canvas as an RGBA PNG with straight alpha.
+pub fn Canvas.encode_png(c: Canvas) -> Vec<u8> fails { image.Error } {
+    let straight = c.pixels.clone()
+    for i in 0..straight.len() / 4 {
+        let a = straight[i * 4 + 3].to_u32()
+        if a == 255 || a == 0 { continue }
+        for k in 0..3 {
+            straight[i * 4 + k] = std.num.min(straight[i * 4 + k].to_u32() * 65535 / a / 257, 255).to_u8()
+        }
+    }
+    image.png_encode(image.Image { w: c.width.to_u32(), h: c.height.to_u32(), pixels: move straight })?
+}
+
+priv fn fill(mut c: Canvas, color: ribbon.highlight.Rgb) {
+    for i in 0..c.width * c.height {
+        c.pixels[i * 4] = color.r
+        c.pixels[i * 4 + 1] = color.g
+        c.pixels[i * 4 + 2] = color.b
+        c.pixels[i * 4 + 3] = 255
+    }
+}
+
+/// A color with straight alpha.
+@derive(Copy, Eq)
+priv struct Color {
+    priv r: u8
+    priv g: u8
+    priv b: u8
+    priv a: u8
+}
+
+/// A horizontal fade from one color to another between two x positions, with the end colors kept
+/// past them.
+@derive(Copy)
+priv struct Gradient {
+    priv from: Color
+    priv to: Color
+    priv start: f32
+    priv end: f32
+}
+
+priv fn solid(c: Color) -> Gradient { Gradient { from: c, to: c, start: 0.0, end: 1.0 } }
+
+priv fn mix(a: u8, b: u8, t: f32) -> u32 { (a.to_f32() + (b.to_f32() - a.to_f32()) * t + 0.5).to_u32() }
+
+/// The premultiplied color of each pixel column.
+priv fn column_colors(g: Gradient, width: u64) -> Vec<[u32; 4]> {
+    let out = Vec.with_capacity<[u32; 4]>(width)
+    for x in 0..width {
+        let t = std.f32.clamp((x.to_f32() + 0.5 - g.start) / (g.end - g.start), 0.0, 1.0)
+        let a = mix(g.from.a, g.to.a, t)
+        out.push([mix(g.from.r, g.to.r, t) * a / 255, mix(g.from.g, g.to.g, t) * a / 255, mix(g.from.b, g.to.b, t) * a / 255, a])
+    }
+    out
+}
+
+/// A closed shape being traced, kept as how much each pixel adds to the cover of the ones to its
+/// right. It holds only the rows it can touch, so it costs its own height, not the whole canvas.
+priv struct Shape {
+    priv width: u64
+    priv height: u64
+    /// The canvas row of the first row held.
+    priv top: u64
+    priv change: Vec<f32>
+    priv first: Point
+    priv pen: Point
+}
+
+@derive(Copy)
+priv struct Point {
+    priv x: f32
+    priv y: f32
+}
+
+/// A shape between the rows `top` and `bottom` of a canvas. None when no row of it is on the canvas.
+priv fn new_shape(c: Canvas, top: f32, bottom: f32) -> Option<Shape> {
+    let y0 = std.num.max(std.f32.floor(top).to_i64(), 0)
+    let y1 = std.num.min(std.f32.ceil(bottom).to_i64(), c.height.to_i64())
+    if y1 <= y0 { return .None }
+    let height = (y1 - y0).to_u64()
+    let origin = Point { x: 0.0, y: 0.0 }
+    .Some(Shape { width: c.width, height, top: y0.to_u64(), change: Vec.filled<f32>(c.width * height, 0.0), first: origin, pen: origin })
+}
+
+priv fn move_to(mut s: Shape, x: f32, y: f32) {
+    s.pen = Point { x, y: y - s.top.to_f32() }
+    s.first = s.pen
+}
+
+priv fn line_to(mut s: Shape, x: f32, y: f32) { trace_line(mut s, Point { x, y: y - s.top.to_f32() }) }
+
+priv fn close_path(mut s: Shape) {
+    let first = s.first
+    trace_line(mut s, first)
+}
+
+priv fn between(t: f32, a: Point, b: Point) -> Point { Point { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) } }
+
+/// How far a curve through `b` bends away from the line from `a` to `c`.
+priv fn bend(a: Point, b: Point, c: Point) -> f32 {
+    let dx = a.x - 2.0 * b.x + c.x
+    let dy = a.y - 2.0 * b.y + c.y
+    dx * dx + dy * dy
+}
+
+/// A cubic curve from the pen, as enough straight lines to look smooth.
+priv fn cube_to(mut s: Shape, x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32) {
+    let top = s.top.to_f32()
+    let a = s.pen
+    let b = Point { x: x1, y: y1 - top }
+    let c = Point { x: x2, y: y2 - top }
+    let d = Point { x: x3, y: y3 - top }
+    let most = std.f32.max(bend(a, b, d), bend(a, c, d))
+    if most >= 0.333 {
+        let count = 1 + std.f64.sqrt(std.f64.sqrt(3.0 * most.to_f64())).to_u64()
+        let step: f32 = 1.0 / count.to_f32()
+        let t: f32 = 0.0
+        for _ in 1..count {
+            t += step
+            let bc = between(t, b, c)
+            let left = between(t, between(t, a, b), bc)
+            let right = between(t, bc, between(t, c, d))
+            trace_line(mut s, between(t, left, right))
+        }
+    }
+    trace_line(mut s, d)
+}
+
+/// Adds `amount` at column `x` of the row that starts at `row`. A column past the right side falls
+/// on the start of the next row, where it takes back what this row added.
+priv fn add_change(mut s: Shape, row: u64, x: i64, amount: f32) {
+    let at = row + std.num.min(std.num.max(x, 0).to_u64(), s.width)
+    if at < s.change.len() { s.change[at] += amount }
+}
+
+/// Adds the cover of the area to the right of one line, from the pen to `to`.
+priv fn trace_line(mut s: Shape, to: Point) {
+    let down = s.pen.y <= to.y
+    let direction: f32 = if down { 1.0 } else { -1.0 }
+    let a = if down { s.pen } else { to }
+    let b = if down { to } else { s.pen }
+    s.pen = to
+    // A flat line covers nothing, and dividing by its height would not be exact.
+    if b.y - a.y <= 0.000001 { return }
+    let slope = (b.x - a.x) / (b.y - a.y)
+    let x = a.x
+    let last = std.num.min(std.f32.ceil(b.y).to_i64(), s.height.to_i64())
+    let y = std.f32.floor(a.y).to_i64()
+    while y < last {
+        let dy = std.f32.min((y + 1).to_f32(), b.y) - std.f32.max(y.to_f32(), a.y)
+        let next = x + dy * slope
+        if y >= 0 { trace_row(mut s, y.to_u64() * s.width, x, next, dy * direction) }
+        x = next
+        y += 1
+    }
+}
+
+/// One row's part of a line, from `x` to `next`, which adds `d` in all.
+priv fn trace_row(mut s: Shape, row: u64, x: f32, next: f32, d: f32) {
+    let x0 = std.f32.min(x, next)
+    let x1 = std.f32.max(x, next)
+    let left = std.f32.floor(x0)
+    let right = std.f32.ceil(x1)
+    let first = left.to_i64()
+    let end = right.to_i64()
+    if end <= first + 1 {
+        // The line stays in one pixel.
+        let part = 0.5 * (x + next) - left
+        add_change(mut s, row, first, d - d * part)
+        add_change(mut s, row, first + 1, d * part)
+        return
+    }
+    let per = 1.0 / (x1 - x0)
+    let in_first = x0 - left
+    let in_last = x1 - right + 1.0
+    let a0 = 0.5 * per * (1.0 - in_first) * (1.0 - in_first)
+    let am = 0.5 * per * in_last * in_last
+    add_change(mut s, row, first, d * a0)
+    if end == first + 2 {
+        add_change(mut s, row, first + 1, d * (1.0 - a0 - am))
+    } else {
+        let a1 = per * (1.5 - in_first)
+        add_change(mut s, row, first + 1, d * (a1 - a0))
+        for i in first + 2..end - 1 { add_change(mut s, row, i, d * per) }
+        let a2 = a1 + per * (end - first - 3).to_f32()
+        add_change(mut s, row, end - 1, d * (1.0 - a2 - am))
+    }
+    add_change(mut s, row, end, d * am)
+}
+
+/// Fills a shape, anti-aliased, over what is there.
+priv fn fill_shape(mut c: Canvas, s: Shape, paint: Gradient) {
+    let fade = if paint.from == paint.to { [] } else { column_colors(paint, s.width) }
+    let flat = wide_color(paint.from)
+    let sum: f32 = 0.0
+    let at = s.top * c.width * 4
+    for y in 0..s.height {
+        for x in 0..s.width {
+            sum += s.change[y * s.width + x]
+            // Just under 65536, so that full cover does not wrap.
+            let cover = (std.f32.min(std.f32.abs(sum), 1.0) * 65535.996).to_u32()
+            if fade.is_empty() {
+                let keep = 65535 - flat[3] * cover / 65535
+                for i in 0..4 {
+                    c.pixels[at + i] = ((c.pixels[at + i].to_u32() * 257 * keep + flat[i] * cover) / 65535 / 256).to_u8()
+                }
+            } else if cover > 255 {
+                let source = fade[x]
+                let part = cover / 256
+                let keep = 65025 - source[3] * part
+                for i in 0..4 {
+                    c.pixels[at + i] = ((source[i] * part + c.pixels[at + i].to_u32() * keep / 255) / 255).to_u8()
+                }
+            }
+            at += 4
+        }
+    }
+}
+
+/// The premultiplied color with 16 bits a channel.
+priv fn wide_color(c: Color) -> [u32; 4] {
+    let a = c.a.to_u32()
+    [c.r.to_u32() * 257 * a / 255, c.g.to_u32() * 257 * a / 255, c.b.to_u32() * 257 * a / 255, a * 257]
+}
+
+/// A cubic curve from (x0, y0) to (x1, y1) whose ends are level, bent at the column `mid`.
+@derive(Copy)
+priv struct Curve {
+    priv x0: f32
+    priv y0: f32
+    priv x1: f32
+    priv y1: f32
+    priv mid: f32
+}
+
+priv fn point_at(c: Curve, t: f32) -> Point {
+    let u = 1.0 - t
+    let p = u * u * u
+    let q = 3.0 * u * u * t
+    let r = 3.0 * u * t * t
+    let s = t * t * t
+    Point { x: p * c.x0 + q * c.mid + r * c.mid + s * c.x1, y: p * c.y0 + q * c.y0 + r * c.y1 + s * c.y1 }
+}
+
+/// The straight lines that stand for one curve in `stroke`.
+priv const STEPS: u64 = 32
+
+/// Adds the outline of a line of the given width along the curve, with flat ends. The curves bend
+/// gently, so moving the points of the curve sideways is enough.
+priv fn stroke(mut s: Shape, c: Curve, width: f32) {
+    let points = [point_at(c, i.to_f32() / STEPS.to_f32()) for i in 0..=STEPS]
+    let half = width / 2.0
+    let right: Vec<Point> = []
+    for i in 0..points.len() {
+        let before = points[i.saturating_sub(1)]
+        let after = points[std.num.min(i + 1, STEPS)]
+        let dx = after.x - before.x
+        let dy = after.y - before.y
+        let length = std.f32.hypot(dx, dy)
+        let side = if length == 0.0 { Point { x: 0.0, y: half } } else { Point { x: 0.0 - dy / length * half, y: dx / length * half } }
+        let p = points[i]
+        if i == 0 { move_to(mut s, p.x + side.x, p.y + side.y) } else { line_to(mut s, p.x + side.x, p.y + side.y) }
+        right.push(Point { x: p.x - side.x, y: p.y - side.y })
+    }
+    right.reverse()
+    for p in right { line_to(mut s, p.x, p.y) }
+    close_path(mut s)
+}

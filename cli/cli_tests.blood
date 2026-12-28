@@ -1,0 +1,66 @@
+/// The cases of flag_cases.jsonl come from the flag parser this one must agree with: a config file,
+/// arguments, and the settings or the error they give.
+namespace ribbon.cli.tests
+
+@derive(std.Json)
+struct FlagCase { config: str, args: Vec<str>, out: str = "", err: str = "", printed: bool = false }
+
+fn show_text(text: Option<str>) -> str { if text is .Some(t) { "[$t]" } else { "-" } }
+
+fn show_flags(f: ribbon.cli.Flags, p: ribbon.cli.Parsed, left: Vec<str>) -> str {
+    let watch = if p.watch_ms is .Some(ms) { "$ms" } else { "-" }
+    let graphics = if p.graphics.is_some() { f.graphics.clone() } else { "-" }
+    let out = "${f.ignore_whitespace} ${f.ignore_comments} ${f.ignore_imports} ${f.untracked} ${f.wrap} theme=${f.theme} graphics=$graphics layout=${f.layout} context=${f.context} scroll=${f.scroll_off} moved=${f.moved} days=${f.recent_days} coverage=${f.coverage} "
+    out.push("exclude=${std.text.join(f.exclude, "|")} watch=$watch name=${show_text(f.name)} agent=${show_text(f.agent_context)} keys=${p.keys.len()} left=${std.text.join(left, "|")}")
+    out
+}
+
+fn result_of(home: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { std.Malformed } {
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("XDG_CONFIG_HOME", home.clone())])?) } {
+        try {
+            let (flags, left) = ribbon.cli.read_flags(args)?
+            if flags.help || flags.version { return "printed" }
+            show_flags(flags, flags.parsed(true)?, left)
+        } catch { ribbon.cli.Error { message } => "error ${message.replace("$home/ribbon/config.toml", "CONFIG")}" }
+    }
+}
+
+test "flags and settings match the cases" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("ribbon-cli")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let home = temp.path()
+        std.sys.Fs.make_dir_all("$home/ribbon")?
+        let count: u64 = 0
+        // The cases are sorted by config file: writing one is slow.
+        let written = "none"
+        let wrong: Vec<str> = []
+        for line in std.sys.Fs.read_text("cli/testdata/flag_cases.jsonl")?.lines() {
+            let c: FlagCase = std.json.decode<FlagCase>(line)?
+            if c.config != written {
+                std.sys.write_text("$home/ribbon/config.toml", c.config)?
+                written = c.config.clone()
+            }
+            let want = if c.printed { "printed" } else if !c.err.is_empty() { "error ${c.err}" } else { c.out.clone() }
+            let got = result_of(home, c.args)?
+            if got != want { wrong.push("config ${std.text.fmt_quoted(c.config)} args [${std.text.join(c.args, "] [")}]\n got $got\nwant $want") }
+            count += 1
+        }
+        std.sys.Stdio.eprintln("$count flag cases, ${wrong.len()} wrong")
+        for i in 0..std.num.min(wrong.len(), 12) { std.sys.Stdio.eprintln(wrong[i]) }
+        assert count == 6000
+        assert wrong.is_empty()
+    }
+}
+
+/// These never start `claude`.
+test "builds the headless Claude's command and reads its answer" {
+    let cmd = ribbon.cli.claude_command("/top", "do it", "sonnet", "low")
+    assert cmd.program == "claude" && cmd.cwd == "/top"
+    assert std.text.join(cmd.args, "|") == "-p|do it|--model|sonnet|--effort|low|--no-session-persistence|--output-format|json|--allowedTools|Read|Write|Bash(typst compile:*)"
+    assert ribbon.cli.explain_answer("{\"result\":\" It sorts. \",\"other\":1}", "/a.png", true)? == "It sorts."
+    let refused = (try ribbon.cli.explain_answer("{\"result\":\"no\",\"is_error\":true}", "/a.png", true)).err()
+    assert refused is .Some(e) && e.message.starts_with("claude -p gave no answer:\n")
+    let missing = (try ribbon.cli.explain_answer("{\"result\":\"done\"}", "/a.png", false)).err()
+    assert missing is .Some(e) && e.message == "claude -p did not write /a.png:\ndone"
+}

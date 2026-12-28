@@ -1,0 +1,363 @@
+/// Every file one after another, like `git diff` or a pull request page, as rows of the screen.
+namespace ribbon.ui
+
+/// One changed file, as given to the viewer.
+pub struct FileDiff {
+    pub old_name: str
+    pub new_name: str
+    pub model: ribbon.model.Model
+    /// The new side on disk, for opening it in an editor.
+    pub path: Option<str>
+}
+
+/// The file's name on one side.
+pub fn FileDiff.name(d: FileDiff, old_side: bool) -> view str { if old_side { d.old_name } else { d.new_name } }
+
+/// The file's lines on one side.
+pub fn FileDiff.lines(d: FileDiff, old_side: bool) -> [str] {
+    if old_side { d.model.old.view_of() } else { d.model.new.view_of() }
+}
+
+/// One row of one side of the stream.
+@derive(Copy, Eq)
+pub enum Row {
+    /// The title row that starts a file.
+    Header { file: u64 }
+    /// A source line, by zero-based index.
+    Line { file: u64, line: u64 }
+    /// More of a long line, with wrapping on: `part` is which screen row of the line, 1 or more.
+    Wrap { file: u64, line: u64, part: u64 }
+    /// Hidden unchanged lines. `start` is the first new line hidden, which names the fold for
+    /// opening it.
+    Fold { file: u64, hidden: u64, start: Option<u64> }
+    /// One row of a note under a line. `note` is its index in the app's notes.
+    Note { note: u64, part: u64 }
+    /// In the unified layout, a line of the old version. `part` is above 0 when it wraps.
+    Old { file: u64, line: u64, part: u64 }
+    /// Space between two files.
+    Gap
+}
+
+/// Where one note shows: under `line` of `file`, on one side, taking `rows` rows.
+@derive(Copy)
+pub struct NoteRows {
+    pub file: u64
+    pub old_side: bool
+    pub line: u64
+    pub note: u64
+    pub rows: u64
+}
+
+/// Names an opened fold: the new file name, and the first new line hidden.
+@derive(Eq, Hash)
+pub struct FoldKey {
+    pub name: str
+    pub start: u64
+}
+
+/// How the rows are built.
+@derive(Copy)
+pub struct StreamOptions {
+    /// Unchanged lines around each change; `.None` shows whole files.
+    pub context: Option<u64>
+    /// The columns per screen row when long lines wrap.
+    pub wrap: Option<u64>
+    /// One column for both versions: each change's old lines above its new lines, and no ribbons.
+    pub unified: bool
+}
+
+/// Header and gap rows sit on both sides, so the sides stay level between changes across file
+/// boundaries too.
+pub struct Stream {
+    pub left: Vec<Row>
+    pub right: Vec<Row>
+    pub blocks: Vec<ribbon.model.Block>
+    pub scroll: ribbon.model.ScrollMap
+    /// The left row of each file's header.
+    pub headers: Vec<u64>
+    pub wrap: Option<u64>
+    pub unified: bool
+}
+
+pub fn Stream.new(files: [view FileDiff], options: StreamOptions, opened: Set<FoldKey>, note_rows: [NoteRows]) -> Stream {
+    let left: Vec<Row> = []
+    let right: Vec<Row> = []
+    let headers: Vec<u64> = []
+    let blocks: Vec<ribbon.model.Block> = []
+    let scroll_blocks: Vec<ribbon.model.Block> = []
+    for index in 0..files.len() {
+        if index > 0 {
+            left.push(.Gap)
+            right.push(.Gap)
+        }
+        headers.push(left.len())
+        left.push(.Header { file: index })
+        right.push(.Header { file: index })
+        let part = file_rows(files[index], index, options, opened, note_rows)
+        let left_start = left.len()
+        let right_start = right.len()
+        for b in part.blocks { blocks.push(shift(b, left_start, right_start)) }
+        for b in part.scroll_blocks { scroll_blocks.push(shift(b, left_start, right_start)) }
+        left.append_copy(part.left)
+        right.append_copy(part.right)
+    }
+    let scroll = ribbon.model.ScrollMap.new(scroll_blocks, left.len(), right.len())
+    Stream { left, right, blocks, scroll, headers, wrap: options.wrap, unified: options.unified }
+}
+
+priv fn shift(b: ribbon.model.Block, left: u64, right: u64) -> ribbon.model.Block {
+    ribbon.model.Block { a0: b.a0 + left, a1: b.a1 + left, b0: b.b0 + right, b1: b.b1 + right }
+}
+
+/// The rows of one file, without its header.
+priv struct FileRows {
+    left: Vec<Row>
+    right: Vec<Row>
+    blocks: Vec<ribbon.model.Block>
+    scroll_blocks: Vec<ribbon.model.Block>
+}
+
+priv fn file_rows(file: FileDiff, index: u64, options: StreamOptions, opened: Set<FoldKey>, note_rows: [NoteRows]) -> FileRows {
+    // Lines with notes stay visible.
+    let keep = ribbon.model.Keep.new()
+    for k in opened.items_view() {
+        if k.name == file.new_name { keep.folds.insert(k.start) }
+    }
+    let notes = [n for n in note_rows if n.file == index]
+    for n in notes {
+        if n.old_side { keep.old.insert(n.line) } else { keep.new.insert(n.line) }
+    }
+    let display = ribbon.model.Display.new(file.model, options.context, keep)
+    let rows = FileRows {
+        left: to_rows(display.left, display.folds, index, true),
+        right: to_rows(display.right, display.folds, index, false),
+        blocks: display.blocks.clone(),
+        scroll_blocks: display.scroll_blocks.clone(),
+    }
+    if options.unified {
+        let column = unified_rows(rows)
+        expand_unified(file, options.wrap, notes, mut column)
+        return column
+    }
+    // Pad the shorter side right after the file's last change, so both sides end the file on the
+    // same row and the next file header lines up. The padding belongs to the last change for
+    // scrolling, but not to its ribbon.
+    if !rows.scroll_blocks.is_empty() {
+        let last = rows.scroll_blocks.len() - 1
+        let block = rows.scroll_blocks[last]
+        let (left, right) = (rows.left.len(), rows.right.len())
+        if left < right {
+            insert_gaps(mut rows.left, block.a1, right - left)
+            rows.scroll_blocks[last].a1 += right - left
+        } else if right < left {
+            insert_gaps(mut rows.right, block.b1, left - right)
+            rows.scroll_blocks[last].b1 += left - right
+        }
+    }
+    if options.wrap.is_none() && notes.is_empty() { return rows }
+    expand_rows(file, options.wrap, notes, rows)
+}
+
+priv fn to_rows(items: [ribbon.model.Item], folds: [ribbon.model.FoldRow], file: u64, old_side: bool) -> Vec<Row> {
+    let rows = Vec.with_capacity<Row>(items.len())
+    // Folds come in row order, one for each fold item.
+    let fold: u64 = 0
+    for item in items {
+        match item {
+            .Line(line) => rows.push(.Line { file, line }),
+            .Fold(hidden) => {
+                let start: Option<u64> = .None
+                if fold < folds.len() {
+                    let at = if old_side { folds[fold].left } else { folds[fold].right }
+                    if at == rows.len() { start = .Some(folds[fold].new_line) }
+                }
+                fold += 1
+                rows.push(.Fold { file, hidden, start })
+            }
+            .Blank => rows.push(.Gap),
+        }
+    }
+    rows
+}
+
+priv fn insert_gaps(mut rows: Vec<Row>, at: u64, count: u64) {
+    let tail = rows.slice(at, rows.len())
+    rows.truncate(at)
+    push_gaps(mut rows, count)
+    rows.append_copy(tail)
+}
+
+priv fn push_gaps(mut rows: Vec<Row>, count: u64) {
+    for _ in 0..count { rows.push(.Gap) }
+}
+
+/// The unified column of one file, from its two sides: rows outside changes once (from the new
+/// side), and for each shown change its old lines, then its new lines. A change whose differences
+/// are ignored shows only its new lines. Both sides of the result hold the same rows, and it
+/// scrolls with no blocks.
+priv fn unified_rows(two: FileRows) -> FileRows {
+    let rows: Vec<Row> = []
+    let blocks: Vec<ribbon.model.Block> = []
+    let b: u64 = 0
+    let sorted = two.scroll_blocks.clone()
+    sorted.sort_by_key { s => s.b0 }
+    sorted.push(ribbon.model.Block { a0: two.left.len(), a1: two.left.len(), b0: two.right.len(), b1: two.right.len() })
+    for block in sorted {
+        push_without_gaps(mut rows, two.right.view_of()[b..block.b0])
+        let start = rows.len()
+        let shown = two.blocks.any { s => s.a0 == block.a0 && s.b0 == block.b0 }
+        if shown {
+            for i in block.a0..block.a1 {
+                if two.left[i] is .Line { file, line } { rows.push(.Old { file, line, part: 0 }) }
+            }
+        }
+        push_without_gaps(mut rows, two.right.view_of()[block.b0..block.b1])
+        if shown { blocks.push(ribbon.model.Block { a0: start, a1: rows.len(), b0: start, b1: rows.len() }) }
+        b = block.b1
+    }
+    FileRows { left: rows.clone(), right: rows, blocks, scroll_blocks: [] }
+}
+
+priv fn push_without_gaps(mut rows: Vec<Row>, from: [Row]) {
+    for r in from {
+        if !(r is .Gap) { rows.push(r) }
+    }
+}
+
+/// How many screen rows a line takes at `width` columns.
+pub fn wrap_parts(text: str, width: u64) -> u64 {
+    let columns = std.num.max(width, 1)
+    std.num.max((ribbon.select.line_width(text) + columns - 1) / columns, 1)
+}
+
+/// Adds the rows of one row: the row itself, and for a line a row for each wrapped piece after the
+/// first and the rows of the line's notes.
+priv fn push_line(mut out: Vec<Row>, file: FileDiff, wrap: Option<u64>, notes: [NoteRows], row: Row, old_side: bool) {
+    out.push(row)
+    let is_old = row is .Old { .. } || old_side
+    let (f, line) = match row {
+        .Line { file: f, line } | .Old { file: f, line, .. } => (f, line),
+        _ => return,
+    }
+    if wrap is .Some(width) {
+        for part in 1..wrap_parts(file.lines(is_old)[line], width) {
+            out.push(match row {
+                .Old { .. } => .Old { file: f, line, part },
+                _ => .Wrap { file: f, line, part },
+            })
+        }
+    }
+    for n in notes {
+        if n.old_side == is_old && n.line == line {
+            for part in 0..n.rows { out.push(.Note { note: n.note, part }) }
+        }
+    }
+}
+
+/// Adds wrap rows and note rows to the unified column, moving the blocks to match.
+priv fn expand_unified(file: FileDiff, wrap: Option<u64>, notes: [NoteRows], mut column: FileRows) {
+    if wrap.is_none() && notes.is_empty() { return }
+    let out: Vec<Row> = []
+    let at: Vec<u64> = []
+    for row in column.right {
+        at.push(out.len())
+        push_line(mut out, file, wrap, notes, row, false)
+    }
+    at.push(out.len())
+    for b in mut column.blocks { b = moved(b, at, at) }
+    column.left = out.clone()
+    column.right = move out
+}
+
+/// A block after its rows moved: `left[i]` and `right[i]` are where old row `i` is now.
+priv fn moved(b: ribbon.model.Block, left: [u64], right: [u64]) -> ribbon.model.Block {
+    ribbon.model.Block { a0: left[b.a0], a1: left[b.a1], b0: right[b.b0], b1: right[b.b1] }
+}
+
+/// Gives each long line one more row per wrapped piece, and each line with notes the rows of its
+/// notes. Outside changes, the rows of the two sides are level pairs: both get as many rows as the
+/// taller of the two, so they stay level (lines that only look equal, with `-w`, can wrap
+/// differently). Blocks move to match.
+priv fn expand_rows(file: FileDiff, wrap: Option<u64>, notes: [NoteRows], rows: FileRows) -> FileRows {
+    let left: Vec<Row> = []
+    let right: Vec<Row> = []
+    let left_at: Vec<u64> = []
+    let right_at: Vec<u64> = []
+    let a: u64 = 0
+    let b: u64 = 0
+    let sorted = rows.scroll_blocks.clone()
+    sorted.sort_by_key { s => s.a0 }
+    sorted.push(ribbon.model.Block { a0: rows.left.len(), a1: rows.left.len(), b0: rows.right.len(), b1: rows.right.len() })
+    for block in sorted {
+        while a < block.a0 && b < block.b0 {
+            left_at.push(left.len())
+            right_at.push(right.len())
+            push_line(mut left, file, wrap, notes, rows.left[a], true)
+            push_line(mut right, file, wrap, notes, rows.right[b], false)
+            let height = std.num.max(left.len() - left_at[a], right.len() - right_at[b])
+            push_gaps(mut left, left_at[a] + height - left.len())
+            push_gaps(mut right, right_at[b] + height - right.len())
+            a += 1
+            b += 1
+        }
+        // Each side of a change grows on its own.
+        while a < block.a1 {
+            left_at.push(left.len())
+            push_line(mut left, file, wrap, notes, rows.left[a], true)
+            a += 1
+        }
+        while b < block.b1 {
+            right_at.push(right.len())
+            push_line(mut right, file, wrap, notes, rows.right[b], false)
+            b += 1
+        }
+    }
+    left_at.push(left.len())
+    right_at.push(right.len())
+    FileRows {
+        left,
+        right,
+        blocks: [moved(block, left_at, right_at) for block in rows.blocks],
+        scroll_blocks: [moved(block, left_at, right_at) for block in rows.scroll_blocks],
+    }
+}
+
+/// The rows of one side.
+pub fn Stream.side(s: Stream, old_side: bool) -> [Row] {
+    if old_side { s.left.view_of() } else { s.right.view_of() }
+}
+
+/// The file title to pin at the top: the file at the top of the view, unless its own header row is
+/// already there.
+pub fn Stream.sticky_file(s: Stream, top: u64, old_side: bool) -> Option<u64> {
+    let rows = s.side(old_side)
+    if top >= rows.len() || rows[top] is .Header { .. } { return .None }
+    let i = top
+    while i > 0 {
+        i -= 1
+        if rows[i] is .Header { file } { return .Some(file) }
+    }
+    .Some(0)
+}
+
+/// The scroll positions that put each shown change a few rows below the top.
+pub fn Stream.change_starts(s: Stream, scroll_off: u64) -> Vec<u64> {
+    let starts: Vec<u64> = []
+    for b in s.blocks {
+        let start: Option<u64> = if s.unified { .Some(s.scroll.position_of_row(b.b0, false)) } else { s.scroll.block_start(b.a0, b.b0) }
+        if start is .Some(p) { starts.push(p.saturating_sub(scroll_off)) }
+    }
+    starts
+}
+
+/// The scroll position that puts a file's header at the top.
+pub fn Stream.header_position(s: Stream, file: u64) -> u64 {
+    if file >= s.headers.len() { return 0 }
+    s.scroll.position_of_row(s.headers[file], true)
+}
+
+/// The file whose rows are at the top of the view.
+pub fn Stream.file_at(s: Stream, position: u64) -> u64 {
+    let (left_top, _) = s.scroll.tops(position)
+    s.headers.view_of().partition_point({ row => row <= left_top }).saturating_sub(1)
+}

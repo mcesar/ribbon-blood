@@ -1,0 +1,157 @@
+/// One file of the stream, with what is known about its lines.
+namespace ribbon.ui
+
+/// What is known about each line of one side.
+pub struct SideMarks {
+    /// A change holds the line.
+    pub changed: Vec<bool>
+    /// The moved block the line belongs to, by its index in the app's moves.
+    pub moved: Vec<Option<u64>>
+    /// Lines of the repeats after the first, drawn dimmer: the edit was already read.
+    pub seen: Vec<bool>
+    /// Lines of reviewed blocks, drawn dimmer.
+    pub reviewed: Vec<bool>
+    /// Empty until the background colored the side.
+    pub tokens: Vec<Vec<ribbon.highlight.Token>>
+}
+
+/// A repeated edit, and which of its places this is (0 for the first).
+@derive(Copy)
+pub struct RepeatAt {
+    pub group: u64
+    pub place: u64
+}
+
+pub struct FileState {
+    pub diff: FileDiff
+    pub old: SideMarks
+    pub new: SideMarks
+    // One entry for each block:
+    pub block_repeat: Vec<Option<RepeatAt>>
+    /// The block's content hash, which names it in the reviewed file.
+    pub block_hash: Vec<str>
+    pub block_reviewed: Vec<bool>
+    /// Blocks that remove recent code someone else wrote.
+    pub block_recent: Vec<bool>
+    /// Who wrote the removed lines, once `git blame` answers.
+    pub old_blame: Option<ribbon.history.Blame>
+    /// Added (or changed) lines that no test ran, from the coverage file.
+    pub new_uncovered: Vec<bool>
+    /// Changed lines the coverage file knows (it has no entry for blank lines and comments).
+    pub coverable: u64
+    pub added: u64
+    pub removed: u64
+}
+
+priv fn SideMarks.new(lines: u64) -> SideMarks {
+    SideMarks {
+        changed: Vec.filled(lines, false),
+        moved: Vec.filled(lines, .None),
+        seen: Vec.filled(lines, false),
+        reviewed: Vec.filled(lines, false),
+        tokens: [],
+    }
+}
+
+pub fn fill(mut marks: Vec<bool>, from: u64, to: u64, value: bool) {
+    for i in from..to { marks[i] = value }
+}
+
+/// A block's lines on one side.
+pub fn block_span(b: ribbon.model.Block, old_side: bool) -> ribbon.edits.Range {
+    if old_side { ribbon.edits.Range { start: b.a0, end: b.a1 } } else { ribbon.edits.Range { start: b.b0, end: b.b1 } }
+}
+
+pub fn FileState.new(move diff: FileDiff) -> FileState {
+    let old = SideMarks.new(diff.model.old.len())
+    let new = SideMarks.new(diff.model.new.len())
+    let hashes: Vec<str> = []
+    let added: u64 = 0
+    let removed: u64 = 0
+    for b in diff.model.blocks {
+        fill(mut old.changed, b.a0, b.a1, true)
+        fill(mut new.changed, b.b0, b.b1, true)
+        added += b.b1 - b.b0
+        removed += b.a1 - b.a0
+        hashes.push(ribbon.reviewed.hunk_hash(diff.new_name, diff.model.old.view_of()[b.a0..b.a1], diff.model.new.view_of()[b.b0..b.b1]))
+    }
+    let count = diff.model.blocks.len()
+    let lines = diff.model.new.len()
+    FileState {
+        diff,
+        old,
+        new,
+        block_repeat: Vec.filled(count, .None),
+        block_hash: hashes,
+        block_reviewed: Vec.filled(count, false),
+        block_recent: Vec.filled(count, false),
+        old_blame: .None,
+        new_uncovered: Vec.filled(lines, false),
+        coverable: 0,
+        added,
+        removed,
+    }
+}
+
+pub fn FileState.side(f: FileState, old_side: bool) -> view SideMarks { if old_side { f.old } else { f.new } }
+
+pub fn FileState.model(f: FileState) -> view ribbon.model.Model { f.diff.model }
+
+/// Whether any line of the block is moved code.
+pub fn FileState.block_moved(f: FileState, b: ribbon.model.Block) -> bool {
+    f.old.moved.view_of()[b.a0..b.a1].any({ m => m.is_some() })
+        || f.new.moved.view_of()[b.b0..b.b1].any({ m => m.is_some() })
+}
+
+/// Whether the block adds a line that no test ran.
+pub fn FileState.block_uncovered(f: FileState, b: ribbon.model.Block) -> bool {
+    f.new_uncovered.view_of()[b.b0..b.b1].any { uncovered => uncovered }
+}
+
+/// Finds the moved blocks in all files, and marks their lines.
+pub fn mark_moves(mut files: Vec<FileState>) -> Vec<ribbon.moves.Move> {
+    let pairs = [ribbon.moves.FilePair {
+        old: ribbon.moves.Side { lines: f.diff.model.old, changed: f.old.changed },
+        new: ribbon.moves.Side { lines: f.diff.model.new, changed: f.new.changed },
+    } for f in files]
+    let found = ribbon.moves.find(pairs)
+    for index in 0..found.len() {
+        let m = found[index]
+        for i in m.old.start..m.old.end { files[m.old_file].old.moved[i] = .Some(index) }
+        for i in m.new.start..m.new.end { files[m.new_file].new.moved[i] = .Some(index) }
+    }
+    found
+}
+
+/// Finds the edits made in more than one place, leaving out moved code, and marks their blocks.
+pub fn mark_repeats(mut files: Vec<FileState>) -> Vec<ribbon.repeats.Group> {
+    let models: Vec<view ribbon.model.Model> = []
+    for i in 0..files.len() {
+        if files.get_view(i) is .Some(f) { models.push(f.model()) }
+    }
+    let groups = ribbon.repeats.find(models) { file, block => files[file].block_moved(files[file].diff.model.blocks[block]) }
+    for group in 0..groups.len() {
+        for place in 0..groups[group].places.len() {
+            let p = groups[group].places[place]
+            let b = files[p.file].diff.model.blocks[p.block]
+            files[p.file].block_repeat[p.block] = .Some(RepeatAt { group, place })
+            if place > 0 {
+                fill(mut files[p.file].old.seen, b.a0, b.a1, true)
+                fill(mut files[p.file].new.seen, b.b0, b.b1, true)
+            }
+        }
+    }
+    groups
+}
+
+/// The columns of the widest line, and the width of the line number column.
+pub fn measure(files: [FileState]) -> (u64, u64) {
+    let widest: u64 = 0
+    let last: u64 = 1
+    for f in files {
+        for line in f.diff.model.old { widest = std.num.max(widest, ribbon.select.line_width(line)) }
+        for line in f.diff.model.new { widest = std.num.max(widest, ribbon.select.line_width(line)) }
+        last = std.num.max(last, std.num.max(f.diff.model.old.len(), f.diff.model.new.len()))
+    }
+    (widest, std.text.decimal_len(last) + 1)
+}

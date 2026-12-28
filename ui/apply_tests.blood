@@ -1,0 +1,363 @@
+namespace ribbon.ui.key_tests
+
+test "keys and the wheel scroll" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let settings = ribbon.ui.tests.test_settings()
+        settings.context = 100
+        let a = app_with([long_file("a.ts")], settings)
+        let page = a.body_rows
+        let last = a.stream.scroll.max_position(page)
+        assert last > page
+        keys(mut a, "jjk")
+        assert a.position == 1
+        press(mut a, terminal.KEY_DOWN)
+        press(mut a, terminal.KEY_ENTER)
+        assert a.position == 3
+        press(mut a, terminal.KEY_UP)
+        assert a.position == 2
+        keys(mut a, "g")
+        assert a.position == 0
+        keys(mut a, " ")
+        assert a.position == page
+        press_with(mut a, ' ', terminal.MOD_SHIFT)
+        assert a.position == 0
+        press(mut a, terminal.KEY_PAGE_DOWN)
+        assert a.position == page
+        press(mut a, terminal.KEY_PAGE_UP)
+        assert a.position == 0
+        press_with(mut a, 'f', terminal.MOD_CTRL)
+        assert a.position == page && a.picker.is_none()
+        press_with(mut a, 'b', terminal.MOD_CTRL)
+        assert a.position == 0
+        keys(mut a, "dd")
+        assert a.position == page / 2 * 2
+        keys(mut a, "u")
+        assert a.position == page / 2
+        keys(mut a, "G")
+        assert a.position == last
+        press(mut a, terminal.KEY_HOME)
+        assert a.position == 0
+        press(mut a, terminal.KEY_END)
+        assert a.position == last
+        keys(mut a, "g")
+        mouse(mut a, .WheelDown, 5, 5, 0)
+        assert a.position == 3
+        mouse(mut a, .WheelUp, 5, 5, 0)
+        assert a.position == 0
+    }
+}
+
+test "keys and the wheel scroll sideways, up to the widest line" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let wide = "x".repeat(200)
+        let a = test_app([ribbon.ui.tests.test_file("a.ts", "a\n", "$wide\n")])
+        let half = a.code_width / 2
+        keys(mut a, "l")
+        press(mut a, terminal.KEY_RIGHT)
+        assert a.hscroll == 16
+        keys(mut a, "h")
+        press(mut a, terminal.KEY_LEFT)
+        assert a.hscroll == 0
+        keys(mut a, "L")
+        assert a.hscroll == half
+        keys(mut a, "H")
+        assert a.hscroll == 0
+        mouse(mut a, .WheelRight, 5, 5, 0)
+        mouse(mut a, .WheelDown, 5, 5, terminal.MOD_SHIFT)
+        assert a.hscroll == 16
+        mouse(mut a, .WheelUp, 5, 5, terminal.MOD_SHIFT)
+        mouse(mut a, .WheelLeft, 5, 5, 0)
+        assert a.hscroll == 0
+        keys(mut a, "LLLLLLLLLL")
+        assert a.hscroll == 200 - half
+        keys(mut a, "0")
+        assert a.hscroll == 0
+        // Wrapped lines do not scroll sideways.
+        keys(mut a, "lwl")
+        assert a.wrap && a.hscroll == 0
+        assert a.stream.wrap == .Some(a.code_width)
+    }
+}
+
+test "n and N step over the changes, and skip repeats" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([long_file("a.ts"), long_file("b.ts")])
+        assert a.stream.blocks.len() == 6
+        keys(mut a, "n")
+        assert a.picked_change == .Some(0)
+        keys(mut a, "nn")
+        assert a.picked_change == .Some(2)
+        // The second file repeats the first two. Its last change is too little text to be a repeat.
+        keys(mut a, "n")
+        assert a.picked_change == .Some(5)
+        assert notice(a) == "skipped 2 changes already reviewed or repeating an edit shown before"
+        keys(mut a, "n")
+        assert a.picked_change == .Some(5) && notice(a) == ""
+        keys(mut a, "N")
+        assert a.picked_change == .Some(2)
+        keys(mut a, "N")
+        assert a.picked_change == .Some(1)
+        keys(mut a, "p")
+        assert a.picked_change == .Some(0)
+        keys(mut a, "N")
+        assert a.picked_change == .Some(0)
+    }
+}
+
+test "] and [ step over the files" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([long_file("a.ts"), long_file("b.ts"), long_file("c.ts")])
+        keys(mut a, "]")
+        let second = a.stream.header_position(1)
+        assert a.position == second
+        keys(mut a, "jj[")
+        assert a.position == second
+        keys(mut a, "[")
+        assert a.position == 0
+        keys(mut a, "[")
+        assert a.position == 0
+    }
+}
+
+test "keys change the view" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([long_file("a.ts")])
+        keys(mut a, "Z")
+        assert notice(a) == "no opened folds"
+        let folded = a.stream.right.len()
+        keys(mut a, "z")
+        assert a.opened.len() == 1 && a.stream.right.len() > folded
+        keys(mut a, "Z")
+        assert a.opened.len() == 0 && a.stream.right.len() == folded
+        keys(mut a, "c")
+        assert a.whole_file && a.stream.right.len() == 61
+        keys(mut a, "z")
+        assert notice(a) == "no fold on screen (c shows whole files)"
+        keys(mut a, "c")
+        assert !a.whole_file && a.stream.right.len() == folded
+
+        keys(mut a, "<")
+        assert a.panes is .Old
+        keys(mut a, ">")
+        assert a.panes is .New
+        keys(mut a, ">")
+        assert a.panes is .Both
+        keys(mut a, "s")
+        assert a.unified && a.layout_mode is .Unified
+        keys(mut a, "<")
+        assert notice(a) == "the unified layout shows both versions; s splits it"
+        keys(mut a, "s")
+        assert !a.unified && a.layout_mode is .Split && a.panes is .Both
+    }
+}
+
+test "q, Q, Ctrl-c and Escape leave" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([code_file()])
+        assert keys(mut a, "q") is .Some(.Quit)
+        assert keys(mut a, "Q") is .Some(.QuitAll)
+        assert press_with(mut a, 'c', terminal.MOD_CTRL) is .Some(.QuitAll)
+        // Escape clears the search, the word, then the selection, and quits when nothing is left.
+        let (x, y) = cell_of(a, 0, false, 1)
+        click(mut a, x + 7, y, 0)
+        assert a.word.is_some()
+        keys(mut a, "v/keep")
+        press(mut a, terminal.KEY_ENTER)
+        assert a.search.is_some() && a.selection.is_some()
+        assert press(mut a, terminal.KEY_ESCAPE).is_none() && a.search.is_none()
+        assert press(mut a, terminal.KEY_ESCAPE).is_none() && a.word.is_none()
+        assert a.visual
+        assert press(mut a, terminal.KEY_ESCAPE).is_none() && a.selection.is_none() && !a.visual
+        assert press(mut a, terminal.KEY_ESCAPE) is .Some(.Quit)
+    }
+}
+
+test "Escape stops waiting for a job, even under a box" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([code_file()])
+        assert a.start_job("looking up Foo") == .Some(1)
+        keys(mut a, "K")
+        assert press(mut a, terminal.KEY_ESCAPE).is_none()
+        assert notice(a) == "stopped waiting: looking up Foo"
+        assert a.job.is_none() && a.help.is_some()
+        assert !a.finish_job(1)
+    }
+}
+
+test "a key from the config file acts as another" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let settings = ribbon.ui.tests.test_settings()
+        settings.keys = [
+            ribbon.ui.KeyAlias { from: ribbon.config.Key { code: 'd', mods: terminal.MOD_CTRL }, to: ribbon.config.Key { code: terminal.KEY_END } },
+            ribbon.ui.KeyAlias { from: ribbon.config.Key { code: 'K' }, to: ribbon.config.Key { code: 'j' } },
+        ]
+        let a = app_with([long_file("a.ts"), long_file("b.ts")], settings)
+        keys(mut a, "K")
+        assert a.position == 1 && a.help.is_none()
+        press_with(mut a, 'd', terminal.MOD_CTRL)
+        assert a.position == a.stream.scroll.max_position(a.body_rows)
+    }
+}
+
+test "browsing has no changes" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let settings = ribbon.ui.tests.test_settings()
+        settings.browse = true
+        let a = app_with([ribbon.ui.tests.test_file("a.ts", ribbon.ui.tests.numbers(9), ribbon.ui.tests.numbers(9))], settings)
+        for c in "nNpYrRmUBc<>".chars() {
+            press(mut a, terminal.KEY_HOME)
+            press(mut a, c + 0)
+            assert notice(a) == "no changes: browsing files"
+        }
+        assert a.panes is .New && a.whole_file
+        // n still steps over the matches of a search.
+        keys(mut a, "/3")
+        press(mut a, terminal.KEY_ENTER)
+        keys(mut a, "n")
+        assert notice(a) == ""
+    }
+}
+
+test "the key list filters and scrolls" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([code_file()])
+        let last = ribbon.status.help_rows("").len() - a.help_height
+        keys(mut a, "K")
+        press(mut a, terminal.KEY_DOWN)
+        press_with(mut a, 'n', terminal.MOD_CTRL)
+        press_with(mut a, 'j', terminal.MOD_CTRL)
+        assert a.help == .Some(3)
+        press(mut a, terminal.KEY_UP)
+        press_with(mut a, 'p', terminal.MOD_CTRL)
+        press_with(mut a, 'k', terminal.MOD_CTRL)
+        press(mut a, terminal.KEY_UP)
+        assert a.help == .Some(0)
+        press(mut a, terminal.KEY_PAGE_DOWN)
+        assert a.help == .Some(std.num.min(a.help_height - 1, last))
+        press(mut a, terminal.KEY_PAGE_UP)
+        assert a.help == .Some(0)
+        for _ in 0..200 { press(mut a, terminal.KEY_DOWN) }
+        assert a.help == .Some(last)
+        // Letters filter, also those that are keys in the diff.
+        keys(mut a, "quit")
+        assert a.help_filter == "quit" && a.help == .Some(0)
+        press(mut a, terminal.KEY_BACKSPACE)
+        assert a.help_filter == "qui"
+        press(mut a, terminal.KEY_ESCAPE)
+        assert a.help_filter == "" && a.help == .Some(0)
+        press(mut a, terminal.KEY_ESCAPE)
+        assert a.help.is_none()
+        for close in [terminal.KEY_ENTER, terminal.KEY_F1] {
+            press(mut a, terminal.KEY_F1)
+            assert a.help.is_some()
+            press(mut a, close)
+            assert a.help.is_none()
+        }
+        keys(mut a, "K")
+        assert press_with(mut a, 'c', terminal.MOD_CTRL).is_none() && a.help.is_none()
+    }
+}
+
+test "the file list filters by words and goes to a file" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([long_file("src/a.ts"), long_file("lib/B.rs"), long_file("src/c.rs")])
+        keys(mut a, "f")
+        assert a.picker == .Some(0) && a.picker_files() == [0, 1, 2]
+        press(mut a, terminal.KEY_DOWN)
+        press_with(mut a, 'n', terminal.MOD_CTRL)
+        press_with(mut a, 'j', terminal.MOD_CTRL)
+        assert a.picker == .Some(2)
+        press(mut a, terminal.KEY_UP)
+        press_with(mut a, 'p', terminal.MOD_CTRL)
+        press_with(mut a, 'k', terminal.MOD_CTRL)
+        assert a.picker == .Some(0)
+        press(mut a, terminal.KEY_END)
+        assert a.picker == .Some(2)
+        press(mut a, terminal.KEY_HOME)
+        assert a.picker == .Some(0)
+        press(mut a, terminal.KEY_DOWN)
+        press(mut a, terminal.KEY_ENTER)
+        assert a.picker.is_none() && a.position == a.stream.header_position(1)
+        // Words match in any order and case. j and k are text here.
+        press(mut a, terminal.KEY_TAB)
+        assert a.picker == .Some(1)
+        keys(mut a, "RS b")
+        assert a.picker == .Some(0) && a.picker_files() == [1]
+        press(mut a, terminal.KEY_BACKSPACE)
+        assert a.picker_filter == "RS " && a.picker_files() == [1, 2]
+        keys(mut a, "jk")
+        assert a.picker_files().is_empty()
+        press(mut a, terminal.KEY_DOWN)
+        assert a.picker == .Some(0)
+        press(mut a, terminal.KEY_ESCAPE)
+        assert a.picker == .Some(0) && a.picker_filter == ""
+        press(mut a, terminal.KEY_ESCAPE)
+        assert a.picker.is_none()
+        press(mut a, terminal.KEY_TAB)
+        press(mut a, terminal.KEY_TAB)
+        assert a.picker.is_none()
+        keys(mut a, "f")
+        assert press_with(mut a, 'c', terminal.MOD_CTRL).is_none() && a.picker.is_none()
+        // The mouse stays out of the diff behind the list.
+        keys(mut a, "f")
+        let before = a.position
+        mouse(mut a, .WheelDown, 5, 5, 0)
+        assert a.position == before
+    }
+}
+
+test "the keys for notes" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([code_file()])
+        keys(mut a, "x")
+        assert notice(a) == "go to a note with } or { first"
+        keys(mut a, "A")
+        assert notice(a) == "no notes (a adds one)"
+        a.notes = [ribbon.notes.Note { path: "src/code.ts", first: 1, last: 1, summary: "one" }, ribbon.notes.Note { path: "src/code.ts", first: 2, last: 2, summary: "two" }]
+        a.label_start = 2
+        keys(mut a, "A")
+        assert a.note_list == .Some(0)
+        a.note_list = .None
+        a.picked_note = .Some(1)
+        keys(mut a, "A")
+        assert a.note_list == .Some(1)
+    }
+}
+
+test "a paste goes to the note being typed" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([code_file()])
+        assert send(mut a, .Paste("lost")).is_none()
+        a.note_draft = .Some(ribbon.ui.Draft { path: "src/code.ts", old_side: false, first: 1, last: 1, anchor: "", text: ribbon.textarea.TextArea.new(), line_y: .None, question: false, follow_up: .None })
+        send(mut a, .Paste("q\nkept"))
+        assert a.note_draft is .Some(d) && d.text.text() == "q\nkept"
+        // The mouse does nothing while a note is typed.
+        click(mut a, 5, 5, 0)
+        assert a.selection.is_none() && !a.dragging
+    }
+}
+
+test "the keys for notes, questions, reviews and the tour reach them" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([code_file()])
+        keys(mut a, "va")
+        assert a.note_draft is .Some(note) && !note.question && note.first == 1 && !a.visual
+        // The keys go to the note now.
+        keys(mut a, "q")
+        assert a.note_draft is .Some(typed) && typed.text.text() == "q"
+        press(mut a, terminal.KEY_ESCAPE)
+        assert a.note_draft.is_none()
+        keys(mut a, "?")
+        assert a.note_draft is .Some(asked) && asked.question
+        press(mut a, terminal.KEY_ESCAPE)
+        for (key, expected) in [
+            ("t", "no tour: ask Claude for one (it writes .ribbon/tour.json)"),
+            ("T", "no tour: ask Claude for one (it writes .ribbon/tour.json)"),
+            ("}", ""), ("{", ""), ("P", ""), ("F", ""), ("D", ""), ("S", ""),
+        ] {
+            a.notice = .None
+            assert keys(mut a, key).is_none()
+            assert notice(a) != "" && (expected == "" || notice(a) == expected)
+        }
+    }
+}

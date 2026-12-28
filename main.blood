@@ -1,0 +1,17 @@
+namespace ribbon
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.Host, std.sys.ProcSys, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys,
+        std.tasks.PoolTasks
+    } {
+        // A write to a closed pipe then fails, and does not end the program.
+        std.sys.Process.ignore_sigpipe()
+        ribbon.cli.run(std.os.args()) catch {
+            ribbon.cli.Error { message } => {
+                std.sys.Stdio.eprintln("ribbon: $message")
+                2
+            }
+        }
+    }
+}

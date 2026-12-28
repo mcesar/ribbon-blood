@@ -1,0 +1,118 @@
+/// Finds who wrote the lines a change removes, and when, with `git blame` on the old side.
+/// Removing code that was added recently, often as a fix, is worth a second look.
+namespace ribbon.history
+
+/// One commit from `git blame`.
+pub struct Commit {
+    pub id: str
+    pub author: str = ""
+    /// In seconds since 1970.
+    pub time: i64 = 0
+    pub summary: str = ""
+}
+
+/// False for lines that are only in the index or the working tree: they have no commit yet.
+pub fn Commit.is_committed(c: Commit) -> bool { !c.id.trim_matches("0").is_empty() }
+
+/// The first 8 characters of the id.
+pub fn Commit.short_id(c: Commit) -> str { c.id[0..std.num.min(c.id.len(), 8)].clone() }
+
+/// The commit that wrote each line, by zero-based line, for the lines asked about.
+pub struct Blame {
+    pub lines: Map<u64, str>
+    pub commits: Map<str, Commit>
+}
+
+priv fn is_commit_id(word: str) -> bool {
+    word.len() == 40 && std.bytes.of_str(word).all({ b => std.text.is_ascii_hexdigit(b) })
+}
+
+/// Reads `git blame --porcelain` output.
+pub fn parse_porcelain(output: str) -> Blame {
+    let blame = Blame { lines: Map.new(), commits: Map.new() }
+    // The commit and final line (1-based) of the line being read, and the details of a commit
+    // seen for the first time.
+    let current: Option<(str, u64)> = .None
+    let details: Option<Commit> = .None
+    for text in ribbon.model.split_lines(output) {
+        if text.starts_with("\t") {
+            if std.mem.take(mut details) is .Some(commit) { blame.commits.insert(commit.id.clone(), commit) }
+            if std.mem.take(mut current) is .Some((id, line)) {
+                blame.lines.insert(line.saturating_sub(1), id)
+            }
+            continue
+        }
+        let words = text.split(" ")
+        if is_commit_id(words[0]) {
+            let line = std.num.parse_u64(words.get(2) ?? "1") ?? 1
+            current = .Some((words[0].clone(), line))
+            if !blame.commits.contains(words[0]) { details = .Some(Commit { id: words[0].clone() }) }
+            continue
+        }
+        if std.mem.take(mut details) is .Some(commit) {
+            let value = if text.len() > words[0].len() { text[words[0].len() + 1..].clone() } else { "" }
+            match words[0] {
+                "author" => { commit.author = value }
+                "author-time" => { commit.time = std.num.parse_i64(value) ?? 0 }
+                "summary" => { commit.summary = value }
+                _ => {}
+            }
+            details = .Some(move commit)
+        }
+    }
+    blame
+}
+
+/// Blames some lines (zero-based, half-open ranges) of the old version of a file. `text` is that
+/// version, so the line numbers match it even when it is the index; `revision` is the commit it
+/// came from. `path` starts from `dir`, or from the current folder when `dir` is "". None when
+/// there are no ranges or git fails.
+pub fn blame_lines(dir: str, path: str, text: [u8], revision: str, ranges: [ribbon.edits.Range]) -> Option<Blame> needs { std.sys.Process } {
+    if ranges.is_empty() { return .None }
+    let args: Vec<str> = ["blame", "--porcelain", "--contents", "-"]
+    for r in ranges {
+        args.push("-L")
+        args.push("${r.start + 1},${r.end}")
+    }
+    args.push(revision.clone())
+    args.push("--")
+    args.push(path.clone())
+    let cmd = ribbon.git.command(dir, args)
+    cmd.stderr = .Null
+    let run = (try ribbon.git.run_with_input(cmd, text)).ok()?
+    if run.status is .Code(0) { .Some(parse_porcelain(run.stdout)) } else { .None }
+}
+
+/// The newest commit among lines `first..=last` (1-based) of a file in `revision`, or in the
+/// working tree with no revision. `path` starts from `top`. Lines not committed yet give a commit
+/// whose id is all zeros.
+pub fn last_change(top: str, path: str, revision: Option<str>, first: u64, last: u64) -> Option<Commit> needs { std.sys.Process } {
+    let args: Vec<str> = ["blame", "--porcelain", "-L", "$first,$last"]
+    if revision is .Some(r) { args.push(r.clone()) }
+    args.push("--")
+    args.push(path.clone())
+    let run = (try std.sys.run_bytes(ribbon.git.command(top, args), std.u64.MAX)).ok()?
+    if !(run.status is .Code(0)) { return .None }
+    let best: Option<Commit> = .None
+    for commit in parse_porcelain(std.text.from_utf8_lossy(run.stdout)).commits.values_view() {
+        if best is .Some(b) && !is_newer(commit, b) { continue }
+        best = .Some(commit.clone())
+    }
+    best
+}
+
+/// True when `c` is as new as `than`, or newer. Lines not committed yet are the newest of all.
+priv fn is_newer(c: Commit, than: Commit) -> bool {
+    !c.is_committed() || (than.is_committed() && c.time >= than.time)
+}
+
+/// "9 days ago", "3 months ago". Both times are in seconds since 1970.
+pub fn age(time: i64, now: i64) -> str {
+    match std.num.max(now - time, 0) / 86_400 {
+        0 => "today",
+        1 => "yesterday",
+        days if days <= 59 => "$days days ago",
+        days if days <= 729 => "${days / 30} months ago",
+        days => "${days / 365} years ago",
+    }
+}

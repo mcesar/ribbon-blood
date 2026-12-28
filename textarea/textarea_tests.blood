@@ -1,0 +1,147 @@
+namespace ribbon.textarea.tests
+
+@derive(std.Json)
+struct Step {
+    op: str
+    arg: str = ""
+    text: str = ""
+    cursor: u64 = 0
+    rows: Vec<Vec<u64>>
+    rows_text: Vec<str>
+    place: Vec<u64>
+    blank: bool
+}
+
+@derive(std.Json)
+struct Case { columns: u64, steps: Vec<Step> }
+
+fn apply(mut area: ribbon.textarea.TextArea, step: Step, columns: u64) -> bool {
+    match step.op {
+        "insert" => {
+            if step.arg.is_empty() { area.insert(std.text.Char('x')) } else { area.insert(std.text.decode_char(step.arg, 0).c) }
+        }
+        "insert_str" => area.insert_str(step.arg),
+        "backspace" => area.backspace(),
+        "delete" => area.delete(),
+        "delete_word" => area.delete_word(),
+        "delete_word_forward" => area.delete_word_forward(),
+        "word_left" => area.word_left(),
+        "word_right" => area.word_right(),
+        "left" => area.left(),
+        "right" => area.right(),
+        "home" => area.home(columns),
+        "end" => area.end(columns),
+        "up" => area.vertical(columns, false),
+        "down" => area.vertical(columns, true),
+        _ => return false,
+    }
+    true
+}
+
+fn show_state(area: ribbon.textarea.TextArea, columns: u64) -> str {
+    let place = area.cursor_place(columns)
+    let out = "text ${area.text()} cursor ${area.cursor} place ${place.row},${place.column} blank ${area.is_blank()} rows"
+    for r in area.rows(columns) { out.push(" ${r.start}-${r.end}[${area.row_text(r)}]") }
+    out
+}
+
+fn show_step(step: Step) -> str {
+    let out = "text ${step.text} cursor ${step.cursor} place ${step.place[0]},${step.place[1]} blank ${step.blank} rows"
+    for i in 0..step.rows.len() { out.push(" ${step.rows[i][0]}-${step.rows[i][1]}[${step.rows_text[i]}]") }
+    out
+}
+
+test "the text area matches the Rust cases" {
+    provide { std.sys.Host } {
+        let cases: u64 = 0
+        let steps: u64 = 0
+        let wrong: Vec<str> = []
+        for line in std.sys.Fs.read_text("textarea/testdata/rust_cases.jsonl")?.lines() {
+            let c: Case = std.json.decode<Case>(line)?
+            let area = ribbon.textarea.TextArea.new()
+            let done = ""
+            cases += 1
+            for step in c.steps {
+                steps += 1
+                done.push("${step.op}(${step.arg}) ")
+                if !apply(mut area, step, c.columns) {
+                    wrong.push("unknown op ${step.op}")
+                    break
+                }
+                let got = show_state(area, c.columns)
+                let want = show_step(step)
+                if got != want {
+                    wrong.push("columns ${c.columns}, after $done\n got $got\nwant $want")
+                    break
+                }
+            }
+        }
+        std.sys.Stdio.eprintln("$cases cases, $steps steps, ${wrong.len()} wrong")
+        for i in 0..std.num.min(wrong.len(), 5) { std.sys.Stdio.eprintln(wrong[i]) }
+        assert cases == 1500
+        assert wrong.is_empty()
+    }
+}
+
+fn typed(text: str) -> ribbon.textarea.TextArea {
+    let area = ribbon.textarea.TextArea.new()
+    area.insert_str(text)
+    area
+}
+
+fn row_texts(area: ribbon.textarea.TextArea, columns: u64) -> str {
+    let out: Vec<str> = []
+    for r in area.rows(columns) { out.push(area.row_text(r)) }
+    std.text.join(out, "|")
+}
+
+test "moves and deletes by words" {
+    let text = typed("word1 word2  bb")
+    text.word_left()
+    assert text.cursor == 13
+    text.word_left()
+    assert text.cursor == 6
+    text.word_right()
+    assert text.cursor == 11
+    text.word_left()
+    text.delete_word_forward()
+    assert text.text() == "word1   bb"
+    text.word_left()
+    text.word_left()
+    assert text.cursor == 0
+}
+
+test "wraps at spaces and breaks lines" {
+    assert row_texts(typed("one two three\n\nfour"), 8) == "one two |three||four"
+    assert row_texts(typed("abcdefghij"), 4) == "abcd|efgh|ij"
+    assert typed("a\r\nb\tc").text() == "a\nb    c"
+}
+
+fn place(row: u64, column: u64) -> ribbon.textarea.Place { ribbon.textarea.Place { row, column } }
+
+test "moves the cursor by rows" {
+    let area = typed("one two three\nfour")
+    // At the end: row 2 ("four"), column 4.
+    assert area.cursor_place(8) == place(2, 4)
+    area.vertical(8, false)
+    assert area.cursor_place(8) == place(1, 4)
+    area.vertical(8, false)
+    area.home(8)
+    assert area.cursor_place(8) == place(0, 0)
+    area.end(8)
+    area.insert(std.text.Char('!'))
+    assert area.text() == "one two !three\nfour"
+    // The cursor is at column 1 of "!three": one row up is column 1 of "one two ".
+    area.vertical(8, false)
+    assert area.cursor_place(8) == place(0, 1)
+    area.vertical(80, true)
+    area.vertical(80, true)
+    assert area.cursor_place(80) == place(1, 4)
+    area.delete_word()
+    assert area.text() == "one two !three\n"
+    area.backspace()
+    area.insert(std.text.Char('\n'))
+    assert area.text() == "one two !three\n"
+    assert !area.is_blank()
+    assert typed(" \n ").is_blank()
+}

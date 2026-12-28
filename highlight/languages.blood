@@ -1,0 +1,115 @@
+namespace ribbon.highlight
+
+@derive(Copy, Eq, Show)
+pub enum Language {
+    Plain
+    TypeScript
+    JavaScript
+    /// JavaScript with tags in it.
+    Jsx
+    Json
+    Yaml
+    Toml
+    Rust
+    Python
+    Shell
+    Sql
+    C
+    Cpp
+    Swift
+    Kotlin
+    Diff
+    Go
+    Css
+    Scss
+    Html
+    Handlebars
+    Markdown
+    /// Languages with C comments and strings that have no lexer of their own.
+    CLike
+    /// Languages with `#` comments that have no lexer of their own.
+    Hash
+}
+
+/// The part after the last slash.
+priv fn base_name(path: str) -> view str {
+    path[std.bytes.rfind(path, b"/").map_or(0) { move at => at + 1 }..]
+}
+
+/// The language of a file by its name.
+pub fn language_of_path(path: str) -> Language {
+    let base = base_name(path)
+    match base {
+        "Makefile" | "makefile" | "GNUmakefile" | "Dockerfile" | "Gemfile" | "Rakefile" | "CMakeLists.txt" | ".gitconfig" | ".editorconfig" | ".gitignore" | ".env" => return .Hash,
+        "Pipfile" | "poetry.lock" | "uv.lock" => return .Toml,
+        "PKGBUILD" | "APKBUILD" | "bashrc" | ".bashrc" | "zshrc" | ".zshrc" | "kshrc" | ".kshrc" => return .Shell,
+        "BUILD" | "BUILD.bazel" | "WORKSPACE" | "WORKSPACE.bazel" | "MODULE.bazel" | "SConstruct" | "SConscript" => return .Python,
+        _ => (),
+    }
+    if base.starts_with(".bash_") || base.starts_with("bash_") { return .Shell }
+    if base.starts_with(".env.") || base.starts_with("Dockerfile.") { return .Hash }
+    let .Some(dot) = std.bytes.rfind(base, b".") else { return .Plain }
+    match base[dot + 1..].lower() {
+        "ts" | "tsx" | "mts" | "cts" => .TypeScript,
+        "jsx" | "react" => .Jsx,
+        "js" | "mjs" | "cjs" | "jsm" => .JavaScript,
+        "json" | "jsonc" | "json5" | "jsonl" | "avsc" => .Json,
+        "yaml" | "yml" => .Yaml,
+        "toml" => .Toml,
+        "rs" => .Rust,
+        "py" | "pyi" | "pyw" | "bzl" | "star" => .Python,
+        "sh" | "bash" | "zsh" | "ksh" | "fish" | "ebuild" | "eclass" => .Shell,
+        "sql" => .Sql,
+        "c" | "h" | "m" | "idc" => .C,
+        "cc" | "cpp" | "cxx" | "c++" | "hh" | "hpp" | "hxx" | "h++" | "tpp" | "mm" => .Cpp,
+        "swift" => .Swift,
+        "kt" | "kts" => .Kotlin,
+        "diff" | "patch" => .Diff,
+        "go" => .Go,
+        "css" => .Css,
+        "scss" | "less" => .Scss,
+        "html" | "htm" | "xhtml" | "xslt" | "xml" | "xsl" | "xsd" | "svg" | "vue" | "svelte" | "rss" | "wsdl" | "csproj" | "vcxproj" => .Html,
+        "hbs" | "handlebars" => .Handlebars,
+        "md" | "mkd" | "markdown" => .Markdown,
+        "java" | "cs" | "scala" | "dart" | "groovy" | "gradle" | "php" | "proto" | "zig" | "glsl" | "frag" | "vert" | "hlsl" | "metal" | "wgsl" | "tf" | "hcl" | "sol" | "thrift" => .CLike,
+        "rb" | "pl" | "pm" | "r" | "ex" | "exs" | "nix" | "cmake" | "mk" | "mak" | "graphql" | "gql" | "ini" | "cfg" | "conf" | "env" | "properties" | "service" | "tcl" | "jl" | "ps1" | "awk" => .Hash,
+        _ => .Plain,
+    }
+}
+
+/// The language a program or a Markdown fence names, such as "python3" or "ts".
+pub fn language_named(name: str) -> Language {
+    let lower = name.lower()
+    match lower {
+        "typescript" => .TypeScript,
+        "javascript" | "node" => .JavaScript,
+        "golang" => .Go,
+        "rust" => .Rust,
+        "python" => .Python,
+        "sh" | "shell" => .Shell,
+        "kotlin" => .Kotlin,
+        "objective-c" | "objc" => .C,
+        "udiff" => .Diff,
+        "mysql" | "postgres" | "postgresql" => .Sql,
+        "ruby" | "perl" | "make" | "makefile" | "docker" | "dockerfile" | "elixir" => .Hash,
+        "csharp" | "c#" | "terraform" | "protobuf" => .CLike,
+        _ => language_of_path("x.$lower"),
+    }
+}
+
+/// The language named by a `#!` line.
+priv fn language_of_shebang(line: str) -> Language {
+    if !line.starts_with("#!") { return .Plain }
+    let args = ribbon.text.squash(line[2..]).split(" ")
+    let name = base_name(args[if args.len() > 1 && base_name(args[0]) == "env" { 1 } else { 0 }])
+    let found = language_named(name)
+    if !(found is .Plain) { return found }
+    // "python3.12" is named after its version.
+    language_named(name[..name.rskip_bytes(name.len()) { c => is_digit(c) || c == '.' }])
+}
+
+/// The language of a file, by its name, then by a `#!` first line.
+pub fn language_of(path: str, lines: [str]) -> Language {
+    let found = language_of_path(path)
+    if found is .Plain && lines.len() > 0 { language_of_shebang(lines[0]) } else { found }
+}
