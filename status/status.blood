@@ -208,25 +208,10 @@ pub enum HelpRow {
     Key { key: str, text: str }
 }
 
-/// The words of a text, in small letters.
-priv fn lower_words(text: str) -> Vec<str> {
-    let words: Vec<str> = []
-    let word = ""
-    for c in text.chars() {
-        if std.text.is_whitespace(c) {
-            if !word.is_empty() { words.push(std.mem.take(mut word)) }
-        } else {
-            word.push_char(std.text.lower_char(c))
-        }
-    }
-    if !word.is_empty() { words.push(move word) }
-    words
-}
-
 /// The rows of the help box for a filter: group titles and keys. A filter keeps the keys whose
 /// words all appear in the key or its text.
 pub fn help_rows(filter: str) -> Vec<HelpRow> {
-    let words = lower_words(filter)
+    let words = std.text.split_whitespace(std.text.lower(filter))
     let rows: Vec<HelpRow> = []
     for group in keys() {
         let found = [

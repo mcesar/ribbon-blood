@@ -35,60 +35,33 @@ pub fn tour_file(notes_file: str) -> str {
     std.path.join(ribbon.notes.dir_of(notes_file), "tour.json")
 }
 
-/// Takes a 1-based range whose first line is not after its last. Another range counts as none.
-/// Numbers after the second one are not used, and a missing one is 0.
-priv fn take_range(mut f: ribbon.fields.Fields, name: str) -> Option<(u64, u64)> fails { ribbon.fields.Error } {
-    let ints = f.take_ints(name)? ?? []
-    let (first, last) = (ints.get(0) ?? 0, ints.get(1) ?? 0)
-    if first >= 1 && first <= last { .Some((first.to_u64(), last.to_u64())) } else { .None }
-}
-
-/// A stop as the file has it, before the checks: a wrong type anywhere in the file is reported
-/// before them.
-priv struct RawStop {
-    path: str
-    new_range: Option<(u64, u64)>
-    old_range: Option<(u64, u64)>
-    text: str
-}
-
-/// The title, and the stops when the file has a list of them.
-priv fn read(text: str) -> (Option<str>, Option<Vec<RawStop>>) fails { ribbon.fields.Error } {
-    let f = ribbon.fields.Fields.of(ribbon.fields.parse(text)?, "the text")?
-    let title = f.take_text("title")?
-    let .Some(items) = f.take_list("stops")? else { return (title, .None) }
-    (title, .Some([read_stop(item)? for item in items]))
-}
-
-priv fn read_stop(item: std.json.Value) -> RawStop fails { ribbon.fields.Error } {
-    let s = ribbon.fields.Fields.of(item, "a stop")?
-    RawStop {
-        path: s.text("path")?,
-        new_range: take_range(mut s, "newRange")?,
-        old_range: take_range(mut s, "oldRange")?,
-        text: s.text("text")?,
-    }
-}
-
 /// Reads the text of a tour file.
 pub fn parse(text: str) -> Tour fails { Error } {
-    let (title, raw) = try { read(text)? } catch {
-        ribbon.fields.Error.Syntax(m) => { fail Error { message: "not valid JSON: $m" } }
-        ribbon.fields.Error.WrongType(m) => { fail Error { message: "not a tour: $m" } }
-    }
-    let .Some(items) = raw else { fail Error { message: "needs \"stops\": [...]" } }
-    let stops: Vec<Stop> = []
-    for i in 0..items.len() {
-        let s = items[i]
-        if s.path.is_empty() { fail Error { message: "stop ${i + 1} needs a path" } }
-        let old_side = s.new_range.is_none()
-        let .Some((first, last)) = (if old_side { s.old_range } else { s.new_range }) else {
-            fail Error { message: "stop ${i + 1} needs \"newRange\": [first, last] (1-based) or \"oldRange\"" }
+    try {
+        let f = ribbon.fields.Fields.of(ribbon.fields.parse(text)?, "the text")?
+        let title = f.take_text("title")?
+        let .Some(items) = f.take_list("stops")? else {
+            fail Error { message: "needs \"stops\": [...]" }
         }
-        let said = ribbon.text.trim(s.text).to_owned()
-        stops.push(Stop { path: s.path.clone(), old_side, first, last, text: said })
+        let stops = [read_stop(items[i], "stop ${i + 1}")? for i in 0..items.len()]
+        Tour { title, stops }
+    } catch {
+        ribbon.fields.Error { message } => { fail Error { message } }
+        e => fail e
     }
-    Tour { title, stops }
+}
+
+priv fn read_stop(item: std.json.Value, name: str) -> Stop fails { Error, ribbon.fields.Error } {
+    let s = ribbon.fields.Fields.of(item, name)?
+    let path = s.text("path")?
+    if path.is_empty() { fail Error { message: "$name needs a path" } }
+    let new_range = s.take_range("newRange")?
+    let old_range = s.take_range("oldRange")?
+    let .Some((first, last)) = (if new_range.is_some() { new_range } else { old_range }) else {
+        fail Error { message: "$name needs \"newRange\": [first, last] (1-based) or \"oldRange\"" }
+    }
+    let said = s.text("text")?.trim_view().to_owned()
+    Stop { path, old_side: new_range.is_none(), first, last, text: said }
 }
 
 /// Reads the tour in a file: `.None` when there is no file.

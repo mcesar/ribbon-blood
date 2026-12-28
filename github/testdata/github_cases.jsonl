@@ -3,740 +3,357 @@
 {"kind":"checks","in":"","line":null}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"null","line":null}
-{"kind":"checks","in":"[1]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"pending\"},{\"name\":\"build\"}]","line":"CI … 2 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (a b) · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"pass\"}]","line":"CI ✗ 2 failed (build) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (e2e, test) · 3 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"PASS\"},{\"bucket\":\"pending\",\"name\":\"build\"}]","line":"CI … 1 running · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"lint\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (test) · 1 running · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{}]","line":"CI ✗ 2 failed (lint, a b) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 4 running · 2 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"pass\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"name\":\"test\"}]","line":"CI ✗ 2 failed (a b, e2e) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"pass\"}]","line":"CI ✓ 2 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 1 passed"}
-{"kind":"checks","in":"[{\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (test) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"PASS\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"test\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"build\"}]","line":"CI ✗ 4 failed (build, e2e, build) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"\"}]","line":"CI ✗ 2 failed (build, a b) · 1 running · 2 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"lint\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (a b, e2e) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (?, e2e) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"PASS\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (build, e2e) · 2 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (test) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"lint\"}]","line":"CI ✗ 3 failed (a b, test, lint) · 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 4 failed (build, e2e, lint, …) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (e2e) · 1 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"pass\"}]","line":"CI … 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"a b\"},{\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"lint\"}]","line":"CI ✗ 1 failed (a b) · 3 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":1,\"name\":\"test\"},{\"bucket\":1,\"name\":\"lint\"}]","line":"CI ✗ 2 failed (test) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"\"},{\"bucket\":\"skipping\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (a b) · 2 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"lint\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"test\"}]","line":"CI ✗ 3 failed (a b, test, a b) · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"name\":\"e2e\"},{\"bucket\":\"\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"e2e\"}]","line":"CI ✗ 3 failed (test, build, e2e) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"}]","line":"CI … 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (lint) · 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"cancel\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (e2e, ?) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"build\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"test\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"name\":\"a b\"}]","line":"CI ✗ 1 failed (test) · 2 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (lint) · 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (lint) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"fail\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"test\"}]","line":"CI ✗ 2 failed (test, ?) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"lint\"}]","line":"CI … 3 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 3 failed (build, lint, e2e) · 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (e2e) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"e2e\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 1 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (build) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"\"},{\"bucket\":\"\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"\"}]","line":"CI ✗ 1 failed (build) · 2 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"PASS\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 1 running · 2 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"name\":\"a b\"}]","line":"CI … 3 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"build\"}]","line":"CI ✗ 3 failed (a b, test, build) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"name\":\"build\"}]","line":"CI ✗ 2 failed (build, a b) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":1},{\"bucket\":\"skipping\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (build) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI … 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (a b, e2e) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (lint, e2e) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"PASS\"},{\"bucket\":\"\",\"name\":\"build\"},{\"name\":\"test\"}]","line":"CI ✗ 1 failed (a b) · 1 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"}]","line":"CI … 2 running · 2 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"lint\"}]","line":"CI … 4 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"test\"}]","line":"CI ✗ 3 failed (test) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (build) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"build\"}]","line":"CI ✗ 2 failed (test, a b) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\"},{\"name\":\"test\"}]","line":"CI … 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"lint\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"pending\"}]","line":"CI ✗ 1 failed (lint) · 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (e2e, lint) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{}]","line":"CI … 1 running · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"build\"}]","line":"CI ✗ 3 failed (build, lint, build) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"test\"}]","line":"CI … 1 running · 2 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"fail\"},{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (?, e2e) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"test\"}]","line":"CI ✗ 3 failed (e2e, lint, build) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"test\"}]","line":"CI … 2 running · 2 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI … 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"build\"}]","line":"CI ✓ 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"build\"}]","line":"CI … 2 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"test\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\"},{\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (e2e) · 3 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"e2e\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":1,\"name\":\"build\"}]","line":"CI ✗ 1 failed (?) · 1 running · 2 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"test\"},{\"name\":\"e2e\"},{\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (test) · 3 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"PASS\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"\"}]","line":"CI ✗ 2 failed (test) · 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"name\":\"e2e\"}]","line":"CI … 2 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"test\"},{},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"test\"}]","line":"CI … 3 running · 3 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (lint, test) · 2 running · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"name\":\"test\"}]","line":"CI ✗ 4 failed (test, build, a b, …) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"build\"}]","line":"CI … 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"e2e\"}]","line":"CI … 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"fail\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"name\":\"a b\"}]","line":"CI ✗ 1 failed (?) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (build) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\"},{\"bucket\":\"PASS\",\"name\":\"lint\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI ✗ 2 failed (a b, e2e) · 1 running · 2 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"build\"},{\"name\":\"e2e\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"e2e\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"pending\"},{\"bucket\":\"\"},{\"bucket\":\"\",\"name\":\"test\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (build) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (build, a b) · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (e2e) · 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (lint) · 2 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"skipping\"},{\"bucket\":1,\"name\":\"e2e\"},{\"name\":\"a b\"}]","line":"CI ✗ 2 failed (a b, lint) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"pass\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 3 failed (lint, a b, lint) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"build\"},{\"bucket\":\"cancel\"}]","line":"CI ✗ 1 failed (?) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 3 failed (test, e2e) · 1 running · 2 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"a b\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"fail\"},{\"bucket\":1},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (?, build) · 2 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (lint) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"e2e\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"build\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"fail\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"e2e\"}]","line":"CI ✗ 3 failed (?, build, lint) · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":1},{\"bucket\":\"pending\"},{\"bucket\":\"pass\"},{\"bucket\":\"fail\"},{\"bucket\":\"cancel\",\"name\":\"build\"}]","line":"CI ✗ 2 failed (?, build) · 3 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"a b\"}]","line":"CI ✗ 2 failed (build, a b) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"test\"}]","line":"CI ✗ 2 failed (lint) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"lint\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"build\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"a b\"}]","line":"CI … 1 running · 2 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (test) · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"test\"},{\"bucket\":\"skipping\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (lint) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (build) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":1},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"lint\"}]","line":"CI ✗ 3 failed (e2e, test, build) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (lint) · 2 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"a b\"}]","line":"CI ✗ 3 failed (e2e, a b) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"a b\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"e2e\"}]","line":"CI … 3 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"build\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"e2e\"}]","line":"CI … 3 running · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (e2e, build) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"e2e\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"cancel\"},{\"bucket\":\"\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (build, ?) · 1 running · 0 passed"}
-{"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"name\":\"a b\"},{\"bucket\":\"skipping\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"skipping\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (build) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"cancel\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 3 failed (e2e, ?, e2e) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"cancel\"}]","line":"CI ✗ 3 failed (build, e2e, ?) · 1 running · 0 passed"}
+{"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"lint\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"lint\"}]","line":"CI ✗ 3 failed (?, test, lint) · 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"e2e\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"a b\"}]","line":"CI … 2 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"build\"},{},{\"bucket\":\"\",\"name\":\"e2e\"},{\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (build) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"e2e\"},{},{\"bucket\":\"pass\",\"name\":\"test\"}]","line":"CI … 1 running · 3 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (a b) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (e2e) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"test\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"build\"}]","line":"CI ✗ 2 failed (e2e, build) · 3 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":1},{\"name\":\"e2e\"},{\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"e2e\"}]","line":"CI … 4 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"a b\"}]","line":"CI … 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"a b\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"build\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"build\"}]","line":"CI ✗ 2 failed (test, a b) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"build\"},{\"name\":\"e2e\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"build\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"}]","line":"CI … 1 running · 2 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"build\"}]","line":"CI … 3 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"PASS\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (lint, test) · 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"\"},{\"bucket\":1,\"name\":\"a b\"}]","line":"CI … 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (build, test) · 2 running · 1 passed"}
-{"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"pass\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (e2e, lint) · 1 running · 2 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI … 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"PASS\"},{\"bucket\":\"cancel\",\"name\":\"test\"}]","line":"CI ✗ 3 failed (a b, e2e, test) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"PASS\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"}]","line":"CI … 1 running · 0 passed"}
+{"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"name\":\"build\"}]","line":"CI ✗ 1 failed (lint) · 1 running · 2 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"lint\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"test\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"test\"}]","line":"CI … 4 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"fail\"}]","line":"CI ✗ 1 failed (?) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"PASS\"}]","line":"CI ✗ 1 failed (test) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (e2e) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"e2e\"}]","line":"CI … 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"pending\"},{\"bucket\":\"pass\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (test, build) · 1 running · 2 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"build\"}]","line":"CI … 1 running · 2 passed"}
-{"kind":"checks","in":"[{\"name\":\"a b\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"test\"}]","line":"CI ✗ 3 failed (lint, a b, test) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\"},{\"bucket\":1,\"name\":\"test\"},{\"bucket\":\"skipping\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (e2e) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (a b) · 3 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (test) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"\"},{\"bucket\":\"fail\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (build, a b) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"test\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"pass\"},{\"bucket\":\"fail\"}]","line":"CI ✗ 1 failed (?) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (a b) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"pending\"},{\"bucket\":\"skipping\",\"name\":\"lint\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"\"}]","line":"CI ✗ 2 failed (e2e, test) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"test\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 3 failed (test, lint, e2e) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (test, e2e) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\"},{\"bucket\":\"PASS\"},{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (?, e2e) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"build\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"skipping\"},{\"bucket\":\"pending\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (build) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"test\"},{\"name\":\"build\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"skipping\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":1,\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (test, a b) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"test\"},{\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"name\":\"build\"}]","line":"CI … 3 running · 2 passed"}
-{"kind":"checks","in":"[{\"name\":\"test\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"pass\"},{\"bucket\":1,\"name\":\"test\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (test) · 3 running · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (lint, build) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":1,\"name\":\"e2e\"},{\"name\":\"lint\"},{\"name\":\"a b\"}]","line":"CI … 4 running · 2 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (e2e, lint) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"name\":\"e2e\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"e2e\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"skipping\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"build\"}]","line":"CI … 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"pass\"},{\"bucket\":\"fail\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (e2e, a b) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"e2e\"}]","line":"CI … 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (a b) · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"test\"}]","line":"CI … 2 running · 2 passed"}
-{"kind":"checks","in":"[{\"bucket\":1},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"test\"}]","line":"CI ✗ 2 failed (build, test) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"cancel\"},{\"bucket\":1,\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"pending\"}]","line":"CI ✗ 3 failed (a b, ?, e2e) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"test\"}]","line":"CI ✗ 2 failed (build) · 2 passed"}
-{"kind":"checks","in":"[{\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"cancel\"},{\"bucket\":\"PASS\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"lint\"}]","line":"CI ✗ 2 failed (e2e, ?) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (lint, e2e) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\"}]","line":"CI ✓ 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"name\":\"a b\"},{\"name\":\"a b\"},{\"name\":\"lint\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (e2e) · 4 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"PASS\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 2 running · 2 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"e2e\"}]","line":"CI … 1 running · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"name\":\"test\"},{\"bucket\":\"fail\"}]","line":"CI ✗ 1 failed (?) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"e2e\"}]","line":"CI ✓ 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (test) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"pass\"},{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (e2e, lint) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (lint) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (?) · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"test\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (a b) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"fail\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"PASS\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"build\"}]","line":"CI ✗ 3 failed (?, e2e, build) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 3 failed (lint, test, lint) · 1 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"lint\"}]","line":"CI … 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"PASS\"},{\"bucket\":\"\",\"name\":\"lint\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"e2e\"}]","line":"CI ✓ 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"pass\"},{\"bucket\":\"PASS\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{}]","line":"CI … 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"fail\"},{\"bucket\":\"skipping\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (?) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"cancel\"},{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (?) · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"cancel\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"test\"}]","line":"CI ✗ 2 failed (?, test) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"a b\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"name\":\"test\"},{\"bucket\":\"\"},{\"bucket\":\"fail\",\"name\":\"test\"}]","line":"CI ✗ 2 failed (test) · 3 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"lint\"},{\"name\":\"a b\"},{},{\"bucket\":\"PASS\",\"name\":\"lint\"}]","line":"CI … 3 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"a b\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI ✓ 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"test\"}]","line":"CI ✗ 2 failed (a b, lint) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (test, e2e) · 3 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"lint\"}]","line":"CI ✗ 2 failed (lint, a b) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"test\"}]","line":"CI … 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"lint\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"test\"},{},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (a b) · 3 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"PASS\"}]","line":"CI ✓ 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"test\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"fail\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"e2e\"}]","line":"CI ✗ 3 failed (lint, build, ?) · 1 running · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"pass\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (e2e) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"name\":\"build\"},{\"bucket\":1},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"e2e\"}]","line":"CI … 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"name\":\"test\"}]","line":"CI ✗ 1 failed (a b) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\"},{\"bucket\":\"pass\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (a b, lint) · 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"build\"}]","line":"CI ✗ 3 failed (e2e, lint, build) · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (lint) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"}]","line":"CI ✓ 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"lint\"}]","line":"CI ✗ 2 failed (build, a b) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"test\"},{\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"lint\"}]","line":"CI … 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"a b\"}]","line":"CI ✗ 2 failed (test) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"e2e\"},{\"bucket\":\"pending\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"name\":\"build\"}]","line":"CI ✗ 3 failed (lint, e2e) · 3 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":1}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (e2e) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":1}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":1},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (test, e2e) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"PASS\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 1 passed"}
-{"kind":"checks","in":"[{\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"pass\"},{\"bucket\":\"\",\"name\":\"test\"}]","line":"CI … 2 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"cancel\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 3 failed (lint, ?, e2e) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":1,\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (build) · 2 running · 2 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"build\"}]","line":"CI ✗ 2 failed (e2e, build) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (test) · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"test\"}]","line":"CI ✗ 3 failed (build, a b, test) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"lint\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"fail\"}]","line":"CI ✗ 2 failed (test, ?) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"lint\"},{\"bucket\":1,\"name\":\"e2e\"},{\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"name\":\"build\"}]","line":"CI … 5 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"pending\"}]","line":"CI ✗ 1 failed (test) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"pending\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"build\"}]","line":"CI ✗ 2 failed (lint, build) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"test\"}]","line":"CI ✓ 3 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 3 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (lint) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"test\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"name\":\"test\"}]","line":"CI ✗ 1 failed (a b) · 3 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (lint) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 2 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (a b) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"skipping\"},{\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"fail\"}]","line":"CI ✗ 3 failed (e2e, a b, ?) · 1 running · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\"},{\"bucket\":\"fail\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"name\":\"e2e\"},{\"name\":\"a b\"},{\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"test\"}]","line":"CI ✗ 1 failed (lint) · 5 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"build\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"\"},{\"name\":\"e2e\"}]","line":"CI … 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"pass\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"a b\"}]","line":"CI ✗ 1 failed (test) · 1 running · 2 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"build\"}]","line":"CI ✗ 1 failed (e2e) · 3 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (lint) · 2 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"build\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (lint, a b) · 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI … 1 running · 4 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"name\":\"test\"}]","line":"CI ✗ 2 failed (build, a b) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"test\"}]","line":"CI ✓ 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"lint\"}]","line":"CI ✗ 3 failed (test, e2e, lint) · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"a b\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"pending\"},{\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (e2e) · 2 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"lint\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"name\":\"test\"}]","line":"CI … 3 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (test) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (lint) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (test) · 1 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":1},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (build, e2e) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"\"}]","line":"CI … 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"skipping\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (build) · 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"pass\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (build, e2e) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (test, e2e) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"cancel\"}]","line":"CI ✗ 1 failed (?) · 4 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":1},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"a b\"}]","line":"CI ✗ 2 failed (build, a b) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"PASS\"},{\"bucket\":\"pending\",\"name\":\"test\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\"}]","line":"CI ✗ 1 failed (?) · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (lint, e2e) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (a b) · 1 running · 3 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (lint) · 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI ✗ 2 failed (build) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"pending\"}]","line":"CI … 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"build\"},{\"name\":\"test\"},{\"bucket\":1,\"name\":\"build\"},{\"name\":\"e2e\"},{\"name\":\"e2e\"},{\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"lint\"}]","line":"CI … 7 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"fail\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 3 failed (e2e, ?, e2e) · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (build) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"\"}]","line":"CI ✗ 1 failed (build) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"e2e\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"fail\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"skipping\"}]","line":"CI ✗ 3 failed (?, build, a b) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (build) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"cancel\"},{\"name\":\"lint\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (?) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"lint\"}]","line":"CI … 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":1},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (build) · 3 running · 2 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":1}]","line":"CI ✗ 1 failed (test) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"test\"},{\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 2 running · 2 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"test\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (test, lint) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (e2e) · 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"lint\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (a b) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"build\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"test\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"test\"}]","line":"CI ✗ 2 failed (build, a b) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (lint) · 2 running · 2 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"}]","line":"CI ✗ 3 failed (e2e, test) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI ✓ 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"build\"}]","line":"CI ✗ 3 failed (build, lint, build) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (test) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (a b) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"fail\"},{\"bucket\":\"pass\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (e2e, ?) · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":1}]","line":"CI ✗ 1 failed (e2e) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"pass\"},{\"bucket\":\"pending\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (e2e) · 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"build\"},{\"name\":\"test\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"\"},{\"bucket\":\"pending\",\"name\":\"build\"}]","line":"CI … 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"test\"}]","line":"CI ✗ 2 failed (build, test) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"name\":\"e2e\"}]","line":"CI … 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"build\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"test\"}]","line":"CI ✗ 2 failed (test, build) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (build) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"skipping\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (test) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"cancel\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 4 failed (build, ?, lint, …) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"build\"}]","line":"CI ✗ 3 failed (lint, test, build) · 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"pass\"}]","line":"CI ✗ 1 failed (build) · 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (test, lint) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"name\":\"test\"},{\"bucket\":\"pass\"},{\"bucket\":\"\"}]","line":"CI … 1 running · 2 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":1,\"name\":\"e2e\"},{\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"e2e\"}]","line":"CI … 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"build\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (?) · 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (lint) · 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"skipping\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"test\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"\"},{\"bucket\":\"fail\",\"name\":\"build\"}]","line":"CI ✗ 2 failed (lint, build) · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"a b\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (e2e) · 3 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"e2e\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"build\"}]","line":"CI ✗ 2 failed (test, build) · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"a b\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI … 2 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (a b, e2e) · 1 passed"}
-{"kind":"checks","in":"[{\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (e2e, a b) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"lint\"}]","line":"CI … 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"cancel\"},{\"bucket\":\"pass\"}]","line":"CI ✗ 2 failed (e2e, ?) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (test, a b) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"test\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"build\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (lint) · 1 passed"}
-{"kind":"checks","in":"[{\"name\":\"a b\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"\"},{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (test) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"build\"}]","line":"CI ✓ 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":1},{\"bucket\":1},{\"bucket\":\"skipping\"}]","line":"CI … 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"a b\"}]","line":"CI ✗ 3 failed (e2e, a b, lint) · 3 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"build\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"name\":\"a b\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"pass\"},{\"bucket\":\"skipping\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"e2e\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"test\"}]","line":"CI ✓ 3 passed"}
-{"kind":"checks","in":"[{\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI … 4 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"pending\"}]","line":"CI … 2 running · 2 passed"}
-{"kind":"checks","in":"[{\"name\":\"build\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"test\"},{\"bucket\":\"skipping\"},{\"bucket\":\"\",\"name\":\"a b\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\"},{\"bucket\":\"skipping\",\"name\":\"build\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (e2e) · 2 running · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (test) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"a b\"}]","line":"CI … 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"build\"}]","line":"CI ✗ 3 failed (e2e, build) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"pass\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"build\"},{},{\"bucket\":\"\",\"name\":\"e2e\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 2 running · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"test\"}]","line":"CI … 2 running · 3 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"pending\"},{\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"a b\"}]","line":"CI ✗ 3 failed (e2e, a b) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":1},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"pass\"}]","line":"CI ✗ 1 failed (build) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (?) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"\"},{\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"name\":\"a b\"},{\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (lint, test) · 3 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (test, lint) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (?, test) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"pass\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"PASS\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (test) · 1 running · 4 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"name\":\"lint\"}]","line":"CI … 2 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"lint\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"PASS\"}]","line":"CI … 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"build\"},{\"name\":\"a b\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"name\":\"e2e\"}]","line":"CI … 4 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 3 failed (lint) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"build\"}]","line":"CI ✗ 2 failed (lint) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"lint\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (e2e) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":1,\"name\":\"a b\"}]","line":"CI ✗ 2 failed (test) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"a b\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (lint, a b) · 3 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (test) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (e2e) · 1 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"fail\"}]","line":"CI ✗ 1 failed (?) · 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (test) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"pending\"},{\"bucket\":\"pass\",\"name\":\"test\"}]","line":"CI ✗ 2 failed (lint) · 2 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"a b\"}]","line":"CI ✓ 2 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (lint, test) · 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"lint\"}]","line":"CI … 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"fail\"},{\"bucket\":\"cancel\",\"name\":\"test\"}]","line":"CI ✗ 3 failed (lint, ?, test) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"build\"}]","line":"CI ✗ 2 failed (lint, build) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (test, e2e) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\"}]","line":"CI ✗ 1 failed (?) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"lint\"},{\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"pass\"}]","line":"CI … 1 running · 2 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"pass\"},{\"bucket\":\"\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI ✓ 3 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"cancel\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"test\"}]","line":"CI ✗ 2 failed (?, test) · 2 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (e2e, a b) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"cancel\"}]","line":"CI ✗ 2 failed (lint, ?) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"test\"},{\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 3 running · 1 passed"}
-{"kind":"checks","in":"[{\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"e2e\"}]","line":"CI … 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (a b) · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":1,\"name\":\"test\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"fail\"},{\"bucket\":\"pending\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (?) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (test, e2e) · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (e2e, build) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"}]","line":"CI … 4 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"a b\"}]","line":"CI … 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (a b) · 2 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"fail\"},{\"bucket\":\"skipping\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (?) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (a b) · 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\"},{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"pass\"},{\"bucket\":\"cancel\",\"name\":\"build\"}]","line":"CI ✗ 2 failed (?, build) · 1 running · 2 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":1},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (test, e2e) · 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"build\"}]","line":"CI ✗ 2 failed (test, build) · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"build\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (test, build) · 4 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"fail\"},{\"bucket\":\"skipping\"},{\"name\":\"a b\"},{\"bucket\":\"cancel\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"cancel\"}]","line":"CI ✗ 4 failed (?, e2e, ?) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"build\"}]","line":"CI ✗ 2 failed (a b, build) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"fail\"}]","line":"CI ✗ 2 failed (e2e, ?) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":1}]","line":"CI ✗ 3 failed (e2e, lint, test) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"test\"}]","line":"CI … 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"cancel\"},{\"name\":\"test\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":1}]","line":"CI ✗ 2 failed (?, lint) · 3 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"lint\"},{\"name\":\"a b\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"test\"}]","line":"CI ✗ 2 failed (a b, test) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"lint\"}]","line":"CI ✗ 2 failed (a b, build) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pending\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"build\"}]","line":"CI … 3 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (test) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"cancel\"}]","line":"CI ✗ 3 failed (a b, ?) · 1 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"pending\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (test) · 4 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"lint\"},{\"name\":\"build\"},{\"bucket\":\"fail\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 3 failed (?, lint, e2e) · 2 running · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (a b) · 3 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"build\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{},{\"bucket\":\"fail\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"cancel\"},{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 3 failed (?, lint) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"build\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"e2e\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI … 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\"},{\"bucket\":\"PASS\"},{\"bucket\":\"pending\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"lint\"}]","line":"CI … 3 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\"},{\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"build\"}]","line":"CI ✗ 2 failed (e2e, a b) · 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":1,\"name\":\"build\"},{\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 3 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (e2e) · 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"a b\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"PASS\"},{\"bucket\":\"pending\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (build, lint) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (build) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\"}]","line":"CI ✗ 1 failed (?) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (a b) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"lint\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"cancel\"},{\"bucket\":\"\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (?) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"test\"},{\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"pending\"}]","line":"CI … 5 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"PASS\"},{\"bucket\":\"\",\"name\":\"build\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (build) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"pending\"}]","line":"CI ✗ 1 failed (build) · 3 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"build\"},{\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 3 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"test\"}]","line":"CI … 3 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (a b, test) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"skipping\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"build\"}]","line":"CI ✗ 1 failed (lint) · 2 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"e2e\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (build) · 3 running · 2 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"e2e\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"cancel\"},{\"bucket\":\"fail\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"lint\"}]","line":"CI ✗ 3 failed (?, e2e) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"skipping\"},{\"bucket\":1,\"name\":\"e2e\"}]","line":"CI … 3 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"a b\"}]","line":"CI … 2 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"test\"}]","line":"CI … 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"a b\"}]","line":"CI ✗ 3 failed (e2e, lint, a b) · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI … 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":1},{\"bucket\":\"\",\"name\":\"a b\"}]","line":"CI … 3 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"e2e\"}]","line":"CI … 2 running · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (test) · 2 running · 2 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (test, e2e) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"build\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"test\"}]","line":"CI … 1 running · 2 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI … 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"a b\"}]","line":"CI ✗ 3 failed (build, lint, a b) · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"PASS\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (build) · 2 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"build\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"a b\"}]","line":"CI ✓ 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (a b) · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"lint\"}]","line":"CI ✓ 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"e2e\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"\"}]","line":"CI ✗ 1 failed (?) · 2 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"}]","line":"CI … 4 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"}]","line":"CI ✗ 3 failed (e2e, lint) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"a b\"}]","line":"CI … 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"\"}]","line":"CI … 4 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (e2e) · 1 running · 1 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"},{\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"pass\"},{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 1 running · 2 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"test\"}]","line":"CI ✗ 2 failed (e2e, test) · 2 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"name\":\"build\"},{\"bucket\":\"PASS\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"lint\"}]","line":"CI … 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"pending\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"test\"}]","line":"CI … 2 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (lint) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"lint\"},{\"name\":\"e2e\"}]","line":"CI … 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"test\"}]","line":"CI … 4 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\"},{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI ✓ 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"build\"}]","line":"CI ✓ 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"lint\"}]","line":"CI … 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"lint\"}]","line":"CI … 1 running · 2 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"lint\"}]","line":"CI ✗ 3 failed (test, lint) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"test\"},{}]","line":"CI … 3 running · 2 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"\"},{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (a b) · 2 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"e2e\"}]","line":"CI … 5 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (lint) · 3 running · 1 passed"}
-{"kind":"checks","in":"[{\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"skipping\"},{\"bucket\":\"PASS\",\"name\":\"build\"}]","line":"CI … 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"test\"}]","line":"CI ✗ 2 failed (build) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"build\"},{\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"fail\"}]","line":"CI ✗ 1 failed (?) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (test) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"test\"},{}]","line":"CI ✗ 2 failed (a b, test) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (lint) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"name\":\"a b\"}]","line":"CI ✗ 1 failed (a b) · 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"lint\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":1},{\"bucket\":\"fail\",\"name\":\"build\"},{\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (build) · 4 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"e2e\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
@@ -744,66 +361,29 @@
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (build) · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"name\":\"lint\"}]","line":"CI ✗ 1 failed (e2e) · 1 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"build\"}]","line":"CI ✗ 3 failed (?, e2e, build) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"test\"},{\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"cancel\",\"name\":\"lint\"}]","line":"CI ✗ 2 failed (test, lint) · 3 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (build) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"PASS\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (a b, e2e) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (test) · 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":1,\"name\":\"build\"}]","line":"CI ✗ 1 failed (e2e) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"build\"},{\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"pass\"}]","line":"CI ✗ 1 failed (test) · 1 running · 2 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\"}]","line":"CI ✗ 1 failed (?) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (build) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"e2e\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"test\"}]","line":"CI ✗ 1 failed (e2e) · 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"name\":\"a b\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"a b\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"build\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (e2e) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"lint\"}]","line":"CI … 2 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"pass\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"build\"},{},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"build\"}]","line":"CI ✗ 3 failed (e2e, test, lint) · 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (e2e) · 3 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (a b) · 2 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"a b\"}]","line":"CI ✗ 1 failed (test) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"cancel\"},{\"name\":\"lint\"}]","line":"CI ✗ 4 failed (e2e, a b, ?) · 2 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"a b\"}]","line":"CI … 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"pending\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"build\"},{\"bucket\":1,\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (build) · 1 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"pass\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"a b\"}]","line":"CI ✗ 3 failed (a b, test, e2e) · 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\"}]","line":"CI ✗ 1 failed (?) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"name\":\"lint\"}]","line":"CI … 3 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\"},{\"bucket\":\"\"},{\"bucket\":\"skipping\"},{\"bucket\":\"fail\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (test, a b) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"e2e\"}]","line":"CI ✗ 2 failed (e2e) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"}]","line":"CI … 1 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"lint\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"build\"},{\"name\":\"test\"},{\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":1,\"name\":\"build\"}]","line":"CI ✗ 1 failed (lint) · 3 running · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"fail\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"e2e\"}]","line":"CI ✗ 1 failed (e2e) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\"}]","line":"CI ✗ 1 failed (?) · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"lint\"},{\"bucket\":\"pass\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"pending\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 2 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"a b\"},{\"bucket\":\"pass\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"fail\",\"name\":\"test\"}]","line":"CI ✗ 3 failed (lint, test) · 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\"},{\"bucket\":\"PASS\",\"name\":\"build\"}]","line":"CI ✓ 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"PASS\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"a b\"},{\"bucket\":\"PASS\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (a b) · 0 passed"}
-{"kind":"checks","in":"[{\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":1,\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"a b\"},{\"bucket\":\"fail\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"lint\"}]","line":"CI ✗ 1 failed (lint) · 3 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"test\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"a b\"}]","line":"CI ✗ 2 failed (test, lint) · 1 running · 2 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\",\"name\":\"test\"},{\"bucket\":\"skipping\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"name\":\"build\"},{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"e2e\"},{\"bucket\":\"cancel\",\"name\":\"test\"}]","line":"CI ✗ 3 failed (lint, test) · 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"test\"},{\"bucket\":\"PASS\",\"name\":\"lint\"},{\"bucket\":\"cancel\",\"name\":\"e2e\"},{\"name\":\"lint\"}]","line":"CI ✗ 2 failed (test, e2e) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":1,\"name\":\"build\"},{\"bucket\":\"pass\",\"name\":\"build\"}]","line":"CI … 1 running · 1 passed"}
-{"kind":"checks","in":"[{\"name\":\"build\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"pass\",\"name\":\"a b\"}]","line":"CI … 2 running · 1 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"build\"},{\"bucket\":\"\",\"name\":\"a b\"}]","line":"CI ✓ 0 passed"}
 {"kind":"checks","in":"[{\"bucket\":\"\",\"name\":\"build\"},{\"bucket\":\"fail\",\"name\":\"e2e\"},{\"bucket\":\"pending\",\"name\":\"a b\"},{\"bucket\":\"\",\"name\":\"e2e\"},{\"bucket\":\"\",\"name\":\"a b\"},{\"bucket\":\"skipping\",\"name\":\"a b\"}]","line":"CI ✗ 1 failed (e2e) · 1 running · 0 passed"}
 {"kind":"checks","in":"[]","line":"CI: no checks"}
 {"kind":"checks","in":"[{\"bucket\":\"pending\",\"name\":\"build\"},{\"bucket\":\"skipping\",\"name\":\"e2e\"}]","line":"CI … 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"cancel\",\"name\":\"lint\"},{\"bucket\":\"skipping\"},{\"bucket\":1,\"name\":\"a b\"}]","line":"CI ✗ 1 failed (lint) · 1 running · 0 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"pass\"},{\"bucket\":\"skipping\",\"name\":\"build\"}]","line":"CI ✓ 1 passed"}
-{"kind":"checks","in":"[{\"bucket\":\"skipping\",\"name\":\"test\"},{\"name\":\"a b\"},{\"name\":\"e2e\"},{\"bucket\":\"skipping\",\"name\":\"test\"},{\"bucket\":\"pending\",\"name\":\"lint\"},{\"bucket\":\"PASS\",\"name\":\"a b\"}]","line":"CI … 3 running · 0 passed"}
 {"kind":"review","lines":{"a.rs":[[10,12,18],[2,3,8,17,20]]},"notes":[{"id":null,"path":"b.rs","old_side":false,"range":[17,19],"anchor":null,"summary":"fix this","rationale":"because\nreasons","author":null,"status":null,"reply":null,"kind":null,"editable":true},{"id":null,"path":"a.rs","old_side":false,"range":[17,17],"anchor":null,"summary":"s","rationale":null,"author":null,"status":null,"reply":null,"kind":null,"editable":true},{"id":null,"path":"a.rs","old_side":false,"range":[10,10],"anchor":null,"summary":"fix this","rationale":"because\nreasons","author":null,"status":null,"reply":null,"kind":null,"editable":true}],"comments":["{\"path\":\"a.rs\",\"line\":17,\"side\":\"RIGHT\",\"body\":\"s\"}"],"elsewhere":["**b.rs:19** fix this\n\nbecause\nreasons","**a.rs:10** fix this\n\nbecause\nreasons"]}
 {"kind":"review","lines":{"a.rs":[[5,12,13,19,20],[8,10,14,16]],"b.rs":[[1,2,4,7,12,17],[2,3,11]]},"notes":[],"comments":[],"elsewhere":[]}
 {"kind":"review","lines":{"a.rs":[[3,7,14,16],[5,6,13]],"b.rs":[[16,17,20],[5,7,16,17,18]]},"notes":[{"id":null,"path":"b.rs","old_side":true,"range":[2,4],"anchor":null,"summary":"fix this","rationale":null,"author":null,"status":null,"reply":null,"kind":null,"editable":true}],"comments":[],"elsewhere":["**b.rs:4** fix this"]}

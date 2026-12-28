@@ -123,20 +123,20 @@ fn problem(text: str) -> str {
     } catch { ribbon.config.Bad { message } => message }
 }
 
-test "names the first setting it does not know" {
-    assert problem("wrap = true\nzeta = 1\nalpha = 2") == "in P: unknown setting \"alpha\""
+test "names a setting it does not know" {
+    assert problem("wrap = true\nzeta = 1\nalpha = 2") == "in P: unknown setting \"zeta\""
     assert problem("[foo]\nbar = 1") == "in P: unknown setting \"foo\""
-    assert problem("\"a b\" = 1") == "in P: unknown setting \"\\\"a b\\\"\""
+    assert problem("\"a b\" = 1") == "in P: unknown setting \"a b\""
 }
 
 test "refuses values of the wrong kind" {
-    assert problem("wrap = 1\nzeta = 1") == "cannot read P: wrap must be true or false"
+    assert problem("wrap = 1") == "cannot read P: wrap must be true or false"
     assert problem("context = 5.0") == "cannot read P: context must be a whole number"
     assert problem("watch = 5") == "cannot read P: watch must be true or false or a text"
     assert problem("exclude = [1]") == "cannot read P: exclude must be a list of texts"
     assert problem("[keys]\na = 1") == "cannot read P: keys must be a table of texts"
     assert problem("x = ").starts_with("cannot read P: line 1: ")
-    assert problem("Wrap = true\ncontext = 5\nwatch = \"1s\"\nexclude = [\"a\"]\n[keys]\n\"ctrl-d\" = \"pagedown\"") == "none"
+    assert problem("wrap = true\ncontext = 5\nwatch = \"1s\"\nexclude = [\"a\"]\n[keys]\n\"ctrl-d\" = \"pagedown\"") == "none"
 }
 
 /// Loads from a config file under `home`.

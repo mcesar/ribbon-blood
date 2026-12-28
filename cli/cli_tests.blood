@@ -1,9 +1,23 @@
-/// The cases of flag_cases.jsonl come from the flag parser this one must agree with: a config file,
-/// arguments, and the settings or the error they give.
+/// The cases of flag_cases.jsonl: a config file, arguments, and the settings or the error they give.
 namespace ribbon.cli.tests
 
 @derive(std.Json)
 struct FlagCase { config: str, args: Vec<str>, out: str = "", err: str = "", printed: bool = false }
+
+test "reads intervals" {
+    let cases: Vec<(str, u64)> = [
+        ("500ms", 500), ("2s", 2000), ("1.5", 1500), ("1m", 60_000), ("1ms", 50), ("1e300", 86_400_000),
+    ]
+    for (text, ms) in cases {
+        assert ribbon.cli.parse_interval(text)? == ms
+    }
+    for text in ["", "0", "-1s", "ms", "nan", "2x"] { assert (try ribbon.cli.parse_interval(text)).is_err() }
+}
+
+test "--no-exclude drops the patterns before it" {
+    let start = ribbon.cli.Flags { exclude: ["config"] }
+    assert ribbon.cli.parse_flags(["--exclude", "a", "--no-exclude", "--exclude=b"], start)?.0.exclude == ["b"]
+}
 
 fn show_text(text: Option<str>) -> str { if text is .Some(t) { "[$t]" } else { "-" } }
 
@@ -20,7 +34,7 @@ fn result_of(home: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { std.
         try {
             let (flags, left) = ribbon.cli.read_flags(args)?
             if flags.help || flags.version { return "printed" }
-            show_flags(flags, flags.parsed(true)?, left)
+            show_flags(flags, flags.parsed()?, left)
         } catch { ribbon.cli.Error { message } => "error ${message.replace("$home/ribbon/config.toml", "CONFIG")}" }
     }
 }

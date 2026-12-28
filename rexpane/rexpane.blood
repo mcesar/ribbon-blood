@@ -62,7 +62,7 @@ priv fn call(method: str, arguments: str) -> str needs { std.sys.Env, std.sys.Pr
         e => fail .Failed("cannot run rex: $e")
     }
     if run.status is .Code(0) { return run.stdout }
-    let said = ribbon.text.trim(run.stderr)
+    let said = run.stderr.trim()
     fail .Failed(if said.is_empty() { "rex: ${run.status}" } else { "rex: $said" })
 }
 

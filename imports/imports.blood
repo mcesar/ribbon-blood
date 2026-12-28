@@ -4,7 +4,7 @@ namespace ribbon.imports
 /// True for a line that starts an import: JavaScript and TypeScript `import` and `export … from`,
 /// Python `import` and `from … import`, Rust `use`, Go `import`.
 priv fn starts_import(line: str) -> bool {
-    let text = ribbon.text.trim_start(line)
+    let text = line.trim_start_view()
     for prefix in ["pub ", "pub(crate) "] {
         if text.starts_with(prefix) {
             text = text[prefix.len()..]

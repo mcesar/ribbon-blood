@@ -137,7 +137,7 @@ pub fn line_key(line: str, comments: [ribbon.edits.Range], ignore_whitespace: bo
         last = std.num.min(r.end, line.len())
     }
     key.push(line[last..])
-    if ignore_whitespace { ribbon.text.squash(key).replace(" ", "") } else { ribbon.text.trim_end(key).to_owned() }
+    if ignore_whitespace { ribbon.text.squash(key).replace(" ", "") } else { key.trim_end() }
 }
 
 /// How similar (0 to 1) lines must be to be treated as edits of each other.
@@ -151,8 +151,8 @@ const MAX_PAIRING: u64 = 80
 const MAX_LINE_EDITS: u64 = 512
 
 priv fn similarity(old: str, new: str) -> f32 {
-    let a = scalars(ribbon.text.trim(old))
-    let b = scalars(ribbon.text.trim(new))
+    let a = scalars(old.trim_view())
+    let b = scalars(new.trim_view())
     ribbon.edits.ratio(ribbon.edits.diff(a, b, MAX_LINE_EDITS), a.len(), b.len())
 }
 
@@ -272,7 +272,7 @@ priv fn pass_tokens(
 priv fn mostly_changed(ranges: [ribbon.edits.Range], line: str) -> bool {
     let total: u64 = 0
     for r in ranges { total += r.len() }
-    total * 2 > ribbon.text.trim(line).len()
+    total * 2 > line.trim_view().len()
 }
 
 priv fn push_range(mut ranges: Vec<ribbon.edits.Range>, start: u64, end: u64, text: str) {

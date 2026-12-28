@@ -60,7 +60,7 @@ pub fn run(args: [str]) -> u8 needs {
         print("ribbon $VERSION\n")?
         return 0
     }
-    let parsed = flags.parsed(true)?
+    let parsed = flags.parsed()?
     if first(positional) == "skill" {
         print(SKILL)?
         return 0
@@ -111,7 +111,7 @@ priv fn read_patch(positional: [str]) -> Option<str> needs { std.sys.Fs, std.sys
         let data = ribbon.source.read_file(file) catch {
             ribbon.source.Error { message } => fail Error { message }
         }
-        return .Some(ribbon.source.to_text(data))
+        return .Some(std.text.from_utf8_lossy(data))
     }
     if positional.is_empty() {
         // Only a pipe or a file: a terminal, /dev/null, or a closed stdin is not a patch.
@@ -121,7 +121,7 @@ priv fn read_patch(positional: [str]) -> Option<str> needs { std.sys.Fs, std.sys
     let data = std.sys.Stdio.read_all_bytes(std.u64.MAX) catch {
         std.sys.IoError { kind, .. } => fail Error { message: "read /dev/stdin: $kind" }
     }
-    .Some(ribbon.source.to_text(data))
+    .Some(std.text.from_utf8_lossy(data))
 }
 
 /// `ribbon show [COMMIT]` and `ribbon stash [STASH]`: the commit against its parent.
@@ -305,7 +305,7 @@ priv fn nothing_to_show(options: ribbon.source.Options) -> str needs { std.sys.F
 priv fn plain_diffs(pairs: [ribbon.source.Pair]) needs { std.sys.Stdio } fails { Error } {
     let out = ""
     for pair in pairs {
-        let (old, new) = (ribbon.source.to_text(pair.old), ribbon.source.to_text(pair.new))
+        let (old, new) = (std.text.from_utf8_lossy(pair.old), std.text.from_utf8_lossy(pair.new))
         out.push(ribbon.edits.unified(old, new, "a/${pair.old_name}", "b/${pair.new_name}", 3))
     }
     print(out)?

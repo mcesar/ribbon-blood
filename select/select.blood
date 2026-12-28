@@ -75,24 +75,12 @@ pub fn slice_columns(line: str, from: u64, to: u64) -> view str {
     line[0..0]
 }
 
-/// Runs a program with `text` as its input.
-priv fn feed(program: str, text: str) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
-    let child = std.sys.spawn_stdin(std.sys.command(program))?
-    try { child.write_all(text)? } catch {
-        e => {
-            std.sys.PipeChild.abort(move child)
-            fail e
-        }
-    }
-    std.sys.PipeChild.close(move child)?
-}
-
 /// Copies text to the system clipboard. OSC 52 asks the terminal to do it, which also works over
 /// ssh; on a local Mac, pbcopy does it too, for terminals that do not allow OSC 52.
 pub fn copy(text: str) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     if std.os.target() is .MacOs && std.sys.Env.var_bytes("SSH_TTY").is_none() {
         // The terminal may still take the text when pbcopy fails.
-        let _ = try feed("pbcopy", text)
+        let _ = try ribbon.git.run_with_input(std.sys.command("pbcopy"), text)
     }
     std.sys.Stdio.write_out("\u{1b}]52;c;${std.enc.base64_str(text, .Standard)}\u{7}")?
 }

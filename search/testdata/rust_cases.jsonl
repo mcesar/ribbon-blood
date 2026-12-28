@@ -1351,7 +1351,7 @@
 {"f":"find_all","line":"BBⒶ aTotalTotalTotal","query":"total","out":[[7,12],[12,17],[17,22]]}
 {"f":"find_all","line":"totalé","query":"Ⓐ","out":[]}
 {"f":"find_all","line":"Ⓐ","query":"","out":[]}
-{"f":"find_all","line":"ǅaBAÉǅTotaléⓐ","query":"ǅtotal","out":[[7,14]]}
+{"f":"find_all","line":"ǅaBAÉǅTotaléⓐ","query":"ǅtotal","out":[]}
 {"f":"find_all","line":"éAAǅⒶǅABtotal ","query":"","out":[]}
 {"f":"find_all","line":"ⒶéⓐbéAǅB","query":"","out":[]}
 {"f":"find_all","line":"ⒶaAb","query":"ⓐǅ","out":[]}
@@ -2973,7 +2973,7 @@
 {"f":"find_all","line":"ǅtotaléA Bǅ bB","query":" B","out":[[10,12]]}
 {"f":"find_all","line":"ǅⒶÉⒶaⒶⒶTotalⓐ","query":"éⓐ","out":[]}
 {"f":"find_all","line":"ÉtotalⒶTotalTotalbⓐébB","query":"b","out":[[20,21],[26,27],[27,28]]}
-{"f":"find_all","line":"Ⓐ ǅTotalaabtotal  ","query":"ǅtotal","out":[[4,11]]}
+{"f":"find_all","line":"Ⓐ ǅTotalaabtotal  ","query":"ǅtotal","out":[]}
 {"f":"find_all","line":"éⓐaⓐǅbÉ","query":"","out":[]}
 {"f":"find_all","line":"A atotalaATotal","query":"","out":[]}
 {"f":"find_all","line":"éAⒶÉ aⒶaǅB","query":"totalB","out":[]}

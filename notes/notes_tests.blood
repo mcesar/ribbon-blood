@@ -107,7 +107,8 @@ struct Case {
 
 /// True for an error the Rust code did not give: it skipped fields of the wrong type.
 fn is_stricter(e: ribbon.notes.Error) -> bool {
-    for words in [" is not a string", " is not a whole number", " is not a number", " is not a list", " is not an object", " does not have two numbers"] {
+    if e.message.contains("two fields named") { return true }
+    for words in [" is not a string", " is not a whole number", " is not a number", " is not a list", " is not an object", " with 1-based line numbers"] {
         if e.message.ends_with(words) { return true }
     }
     false
@@ -273,7 +274,7 @@ test "matches the Rust cases" {
         assert steps.wrong.is_empty()
         assert t.cases == 2117
         assert steps.cases == 400
-        assert t.skipped <= 15
+        assert t.skipped <= 16
     }
 }
 

@@ -84,13 +84,17 @@ test "the note editor sits below or above the line" {
 test "typing a note, with every key of the editor" {
     provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Empty } {
         let a = two_files()
-        a.start_note()
+        a.start_draft(false)
         assert a.note_draft is .Some(d) && d.path == "a.ts" && !d.old_side && d.first == 20 && d.last == 20 && d.anchor == "twenty"
         // The change is on screen, so the editor knows its row.
         assert a.note_draft is .Some(d) && d.line_y is .Some(_)
         // Nothing typed: Enter does nothing.
         a.apply_draft_key(key(terminal.KEY_ENTER))
         assert draft_text(a) == ""
+        // A letter is a letter, also as the first one.
+        type_text(mut a, "p")
+        assert draft_text(a) == "p"
+        a.apply_draft_key(key(terminal.KEY_BACKSPACE))
         type_text(mut a, "one two")
         a.apply_draft_key(ctrl('w'))
         assert draft_text(a) == "one "
@@ -137,12 +141,12 @@ test "typing a note, with every key of the editor" {
         assert n.summary == "One!     \npé" && n.author == "you" && n.status == "open" && n.kind.is_empty() && n.anchor == .Some("twenty")
         assert a.note_row(0) is .Some(at) && !at.old_side
         // The next note goes on the lines of the picked one.
-        a.start_note()
+        a.start_draft(false)
         assert a.note_draft is .Some(d) && d.first == 20
         type_text(mut a, "no")
         a.apply_draft_key(key(terminal.KEY_ESCAPE))
         assert a.note_draft is .None && a.notes.len() == 1
-        a.start_note()
+        a.start_draft(false)
         a.apply_draft_key(ctrl('c'))
         assert a.note_draft is .None
     }
@@ -152,7 +156,7 @@ test "a note goes on the selected lines, and is kept when it cannot be saved" {
     provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Empty } {
         let a = two_files()
         a.select_lines(1, true, 4, 6)?
-        a.start_note()
+        a.start_draft(false)
         assert a.note_draft is .Some(d) && d.path == "b.ts" && d.old_side && d.first == 4 && d.last == 6 && d.anchor == "6"
         std.sys.Fs.make_dir_all("/repo/.ribbon")?
         std.sys.Fs.write_atomic(a.notes_file, "{ broken")?
@@ -275,7 +279,7 @@ test "steps through a tour" {
         assert a.tour_stop is .None
         assert a.notes.is_empty()
         a.step_tour(false)
-        assert a.tour_stop == .Some(3)
+        assert a.tour_stop == .Some(0)
         std.sys.Fs.write_atomic(a.tour_file, "{")?
         a.load_notes()
         assert failed(a) && said(a).starts_with("cannot read the tour in /repo/.ribbon/tour.json: not valid JSON")
@@ -358,7 +362,7 @@ fn ask_in_rex() -> ribbon.ui.App needs { std.sys.Fs, std.sys.Env, std.sys.Proces
 }
 
 /// Answers the search for panes of the app's only task.
-fn find_panes(mut a: ribbon.ui.App, found: Result<Vec<ribbon.rexpane.Pane>, str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.NotFound } {
+fn find_panes(mut a: ribbon.ui.App, found: Vec<ribbon.rexpane.Pane>) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.NotFound } {
     let task = only_task(mut a)?
     assert task is .FindPanes { .. }
     if task is .FindPanes { job, ids, no_pane } {
@@ -386,7 +390,7 @@ test "a question goes to Claude's pane" {
         a.send_requests()
         a.send_notes()
         assert a.tasks.len() == 1 && said(a) == "no open notes to send"
-        find_panes(mut a, .Ok([pane("claude")]))?
+        find_panes(mut a, [pane("claude")])?
         assert a.agent_pane == .Some(pane("claude")) && a.to_send.is_empty()
         // While Claude shows a dialog the request waits, and goes again on the next check.
         let _ = paste(mut a, .Blocked)?
@@ -405,11 +409,11 @@ test "a question goes to Claude's pane" {
 test "a request that cannot go stays open" {
     provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Fixed(environment([("PATH", "/bin"), ("REX_BLOCK", "b1")])?) } {
         let a = ask_in_rex()?
-        find_panes(mut a, .Ok([]))?
+        find_panes(mut a, [])?
         assert said(a) == "question saved: no Claude pane in this Rex session, so ask Claude to answer it" && !failed(a)
         assert ribbon.notes.taken(a.notes_file).is_empty() && a.to_send.is_empty()
         a.send_notes()
-        find_panes(mut a, .Err("no rex"))?
+        find_panes(mut a, [])?
         assert said(a) == "no Claude pane in this Rex session: ask Claude to handle the open notes"
         // The pane went away.
         a.agent_pane = .Some(pane("claude"))
@@ -421,7 +425,7 @@ test "a request that cannot go stays open" {
         a.notice = .None
         a.send_notes()
         a.job = .None
-        find_panes(mut a, .Ok([pane("claude")]))?
+        find_panes(mut a, [pane("claude")])?
         assert a.tasks.is_empty() && a.agent_pane is .None && ribbon.notes.taken(a.notes_file).is_empty()
     }
 }
@@ -429,7 +433,7 @@ test "a request that cannot go stays open" {
 test "the person picks one of Claude's panes" {
     provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Fixed(environment([("PATH", "/bin"), ("REX_BLOCK", "b1")])?) } {
         let a = ask_in_rex()?
-        find_panes(mut a, .Ok([pane("one"), pane("two")]))?
+        find_panes(mut a, [pane("one"), pane("two")])?
         assert a.pane_choice is .Some(c) && c.panes.len() == 2 && c.selected == 0
         // The requests wait for the pick.
         a.send_requests()
@@ -438,7 +442,7 @@ test "the person picks one of Claude's panes" {
         assert a.pane_choice is .None && failed(a) && said(a) == "not sent: the request stays open, so ask Claude to answer it"
         assert ribbon.notes.taken(a.notes_file).is_empty()
         a.send_notes()
-        find_panes(mut a, .Ok([pane("one"), pane("two")]))?
+        find_panes(mut a, [pane("one"), pane("two")])?
         a.apply_pane_choice(key(terminal.KEY_DOWN))
         a.apply_pane_choice(key('z'))
         a.apply_pane_choice(key(terminal.KEY_ENTER))
@@ -472,7 +476,7 @@ test "asks for an explanation and opens it" {
         let empty = notes_app([])
         empty.explain()
         assert said(empty) == "select lines, or scroll to a change, to explain them" && !empty.explain_menu
-        empty.start_note()
+        empty.start_draft(false)
         assert said(empty) == "select lines, or scroll to a change, to add a note"
     }
 }
@@ -494,7 +498,7 @@ test "a Claude without a screen writes pseudo code, or its pane does" {
         assert ribbon.notes.taken(a.notes_file).is_empty()
         std.sys.Fs.write_atomic("/bin/rex", "")?
         a.take(.ExplainFailed { id: id.clone() })
-        find_panes(mut a, .Ok([]))?
+        find_panes(mut a, [])?
         assert failed(a) && said(a).starts_with("the headless Claude could not write")
         // In Rex, the file opens in a popup, after the work that runs.
         std.sys.Fs.make_dir_all("/repo/.ribbon/explain")?
@@ -531,7 +535,7 @@ test "posts a review" {
         a.pull_request = .Some(pull_request())
         write_notes(mut a, "${note_json("n1", 19, "")},${note_json("n2", 21, ",\"status\":\"done\"")}")?
         a.ask_to_post()
-        assert a.review is .Some(r) && r.notes == [0]
+        assert a.review.is_some() && a.open_notes().len() == 1
         a.apply_review_key(key('x'))
         assert a.review is .None && said(a) == "review canceled"
         a.ask_to_post()
@@ -551,20 +555,20 @@ test "posts a review" {
         let task = only_task(mut a)?
         assert task is .PostReview { summary, verdict, notes, .. } && summary == "Fix q" && verdict is .RequestChanges && notes.len() == 1
         let posted = ribbon.ui.Posted { url: "U", text: ribbon.ui.review_text(.RequestChanges, 1, 2, "U") }
-        a.take(.PostReview { job: a.next_job, posted: .Ok(move posted), note_ids: ["n1"] })
+        a.take(.Posted { job: a.next_job, posted: .Ok(move posted), note_ids: ["n1"] })
         assert said(a) == "posted the review (request changes) with 1 comment, 2 in the review text (lines not in the diff): U"
         assert note_status(a, "n1") == "posted" && !a.notes[0].is_open()
         // Refused, and a late answer.
         let job = a.start_job("x") ?? 0
-        a.take(.PostReview { job, posted: .Err("GitHub refused"), note_ids: [] })
+        a.take(.Posted { job, posted: .Err("GitHub refused"), note_ids: [] })
         assert failed(a) && said(a) == "GitHub refused"
         a.notice = .None
-        a.take(.PostReview { job, posted: .Err("late"), note_ids: [] })
+        a.take(.Posted { job, posted: .Err("late"), note_ids: [] })
         assert a.notice is .None
         std.sys.Fs.write_atomic(a.notes_file, "{")?
         let again = a.start_job("x") ?? 0
-        a.take(.PostReview { job: again, posted: .Ok(ribbon.ui.Posted { url: "U", text: "t" }), note_ids: ["n1"] })
-        assert failed(a) && said(a).starts_with("posted (U), but could not mark the notes: /repo/.ribbon/notes.json is not a notes file")
+        a.take(.Posted { job: again, posted: .Ok(ribbon.ui.Posted { url: "U", text: "t" }), note_ids: ["n1"] })
+        assert failed(a) && said(a).starts_with("posted (U), but could not mark it in the notes: /repo/.ribbon/notes.json is not a notes file")
     }
     assert ribbon.ui.review_text(.Approve, 0, 0, "U") == "posted the review (approve) with 0 comments: U"
 }
@@ -573,14 +577,14 @@ test "posts a note at once" {
     provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Empty } {
         let a = two_files()
         a.pull_request = .Some(pull_request())
-        a.start_note()
+        a.start_draft(false)
         a.apply_draft_key(ctrl('p'))
         assert draft_text(a) == ""
         type_text(mut a, "now")
         a.apply_draft_key(ctrl('p'))
         assert a.job is .Some(job) && job.label == "posting the note to PR #7"
         assert only_task(mut a)? is .PostComment { note, .. } && note.summary == "now"
-        a.take(.PostComment { job: a.next_job, posted: .Ok("U"), note_ids: [a.notes[0].id.clone()] })
+        a.take(.Posted { job: a.next_job, posted: .Ok(ribbon.ui.Posted { url: "U", text: "posted: U" }), note_ids: [a.notes[0].id.clone()] })
         assert said(a) == "posted: U" && a.notes[0].status == "posted"
     }
 }
@@ -685,11 +689,11 @@ test "a worker answers every task, also when the command cannot run" {
         let ages = answers(.Ages { top: "/repo", wanted: [ribbon.ui.AgeWanted { key: age.clone(), first: 1, last: 3 }] })
         assert ages.len() == 1 && ages[0] is .Age { key: about, commit } && about == age && commit is .None
         let review = answers(.PostReview { job: 6, pull_request: pull_request(), verdict: .Approve, summary: "", notes: [ribbon.notes.Note { id: "n1", path: "a.ts", first: 1, last: 1, summary: "s" }] })
-        assert review.len() == 1 && review[0] is .PostReview { job, posted, note_ids } && job == 6 && posted.is_err() && note_ids == ["n1"]
+        assert review.len() == 1 && review[0] is .Posted { job, posted, note_ids } && job == 6 && posted.is_err() && note_ids == ["n1"]
         let comment = answers(.PostComment { job: 7, pull_request: pull_request(), note: ribbon.notes.Note { path: "a.ts", first: 1, last: 1, summary: "s" } })
-        assert comment.len() == 1 && comment[0] is .PostComment { job, posted, note_ids } && job == 7 && posted.is_err() && note_ids.is_empty()
-        let panes = answers(.FindPanes { job: 8, ids: ["n1"], no_pane: ribbon.ui.Notice { text: "none", failed: false } })
-        assert panes.len() == 1 && panes[0] is .FindPanes { job, ids, panes: result, no_pane } && job == 8 && ids == ["n1"] && result.is_err() && no_pane.text == "none"
+        assert comment.len() == 1 && comment[0] is .Posted { job, posted, note_ids } && job == 7 && posted.is_err() && note_ids.is_empty()
+        let found_panes = answers(.FindPanes { job: 8, ids: ["n1"], no_pane: ribbon.ui.Notice { text: "none", failed: false } })
+        assert found_panes.len() == 1 && found_panes[0] is .FindPanes { job, ids, panes, no_pane } && job == 8 && ids == ["n1"] && panes.is_empty() && no_pane.text == "none"
         let sent = answers(.Send { job: 9, pane: pane("claude"), text: "hi", ids: ["n1"] })
         assert sent.len() == 1 && sent[0] is .Send { job, sent: result, .. } && job == 9 && result is .Failed(_)
         let explained = answers(.Explain { id: "n1", notes_file: "/repo/.ribbon/notes.json" })

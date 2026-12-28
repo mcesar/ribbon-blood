@@ -64,22 +64,22 @@ pub fn without(value: std.json.Value, drop: (str, std.json.Value) -> bool) -> st
 }
 
 test "takes known fields and keeps the others" {
-    let value = ribbon.fields.parse("{\"a\":\"x\",\"n\":null,\"i\":-3,\"r\":[1,null],\"big\":12345678901234567890.10,\"o\":{\"k\":[]}}")?
+    let value = ribbon.fields.parse("{\"a\":\"x\",\"n\":null,\"i\":-3,\"r\":[1,2],\"big\":12345678901234567890.10,\"o\":{\"k\":[]}}")?
     let f = ribbon.fields.Fields.of(value, "it")?
     assert f.take_text("a")? == .Some("x")
     assert f.take_text("a")? == .None
     assert f.take_text("n")? == .None
     assert f.take_int("i")? == .Some(-3)
-    assert f.take_ints("r")? == .Some([1, 0])
+    assert f.take_range("r")? == .Some((1, 2))
     assert std.json.encode(f.finish(std.json.object())) == "{\"big\":12345678901234567890.10,\"o\":{\"k\":[]}}"
 }
 
-test "refuses wrong types, fields given twice and lone surrogates" {
-    let f = ribbon.fields.Fields.of(ribbon.fields.parse("{\"a\":1,\"b\":1.5,\"c\":\"\"}")?, "it")?
+test "refuses wrong types, wrong ranges and fields given twice" {
+    let f = ribbon.fields.Fields.of(ribbon.fields.parse("{\"a\":1,\"b\":1.5,\"c\":\"\",\"d\":[1],\"e\":[3,2],\"f\":[0,1]}")?, "it")?
     assert (try f.take_text("a")).is_err()
     assert (try f.take_int("b")).is_err()
     assert (try f.take_list("c")).is_err()
-    assert (try ribbon.fields.refuse_duplicates(ribbon.fields.parse("[{\"x\":{\"a\":1,\"a\":2}}]")?)).is_err()
-    assert (try ribbon.fields.parse("\"\\ud800\"")).is_err()
+    for name in ["d", "e", "f"] { assert (try f.take_range(name)).is_err() }
+    assert (try ribbon.fields.parse("[{\"x\":{\"a\":1,\"a\":2}}]")).is_err()
     assert (try ribbon.fields.parse("{} x")).is_err()
 }

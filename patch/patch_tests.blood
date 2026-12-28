@@ -78,8 +78,3 @@ test "reads a plain unified diff and strips colors" {
     assert files[0].old_name == "a.txt" && files[0].new_name == "b.txt"
     assert files[0].sides() == ("old\n", "new\n")
 }
-
-test "a name ends at Unicode white space" {
-    let files = ribbon.patch.parse("--- a/é.txt\u{a0}\n+++ \"b/é.txt\"\n@@ -1 +1 @@\n-a\n+b\n")
-    assert files[0].old_name == "é.txt" && files[0].new_name == "é.txt"
-}

@@ -1,14 +1,13 @@
 /// The app at the start.
 namespace ribbon.ui
 
-pub fn App.new(move diffs: Vec<FileDiff>, settings: Settings, move highlighter: ribbon.highlight.Highlighter, reported: ribbon.termcolors.TermColors, now: i64) -> App {
+pub fn App.new(move diffs: Vec<FileDiff>, settings: Settings, reported: ribbon.termcolors.TermColors, now: i64) -> App {
     let panes: Panes = if settings.browse { .New } else { .Both }
-    let no_area = Rect { x: 0, y: 0, width: 0, height: 0 }
-    let theme = Theme.new(highlighter.colors(), reported)
+    let theme = Theme.new(settings.highlighter.colors(), reported)
     let a = App {
         stream: Stream.new([], StreamOptions { context: .None, wrap: .None, unified: false }, Set.new(), []),
         theme,
-        highlighter,
+        highlighter: settings.highlighter.clone(),
         panes,
         split_panes: panes,
         layout_mode: settings.layout,
@@ -18,10 +17,7 @@ pub fn App.new(move diffs: Vec<FileDiff>, settings: Settings, move highlighter: 
         wrap: settings.wrap,
         scroll_off: settings.scroll_off,
         keys: settings.keys.clone(),
-        screen: no_area,
-        left_area: no_area,
-        right_area: no_area,
-        visual_anchor: SideRow { old_side: false, row: 0 },
+        screen: Rect { x: 0, y: 0, width: 0, height: 0 },
         notes_file: settings.notes_file.clone(),
         agent_file: settings.agent_context.clone(),
         tour_file: ribbon.tour.tour_file(settings.notes_file),
@@ -58,15 +54,11 @@ pub fn App.open(mut a: App) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     a.mark_coverage()
     if a.coverage_error is .Some(text) { a.fail(text.clone()) }
     a.stream = a.build_stream(.None)
-    let starts = a.stream.change_starts(a.scroll_off)
-    if !starts.is_empty() {
-        a.position = starts[0]
-        a.picked_change = .Some(0)
-    }
+    if !a.stream.blocks.is_empty() { a.go_to_change(0) }
 }
 
-/// Lays out the app for a screen, before it is drawn. Gives the last scroll position.
-pub fn App.fit(mut a: App, area: Rect) -> (Layout, u64) {
+/// Lays out the app for a screen, before it is drawn.
+pub fn App.fit(mut a: App, area: Rect) -> Layout {
     let narrow = area.width < AUTO_UNIFIED_BELOW
     a.set_unified(a.layout_mode is .Unified || (a.layout_mode is .Auto && narrow))
     let parts = layout(area, a.panes)
@@ -75,21 +67,16 @@ pub fn App.fit(mut a: App, area: Rect) -> (Layout, u64) {
     let shown = if a.panes is .New { parts.right } else { parts.left }
     a.code_width = shown.width.saturating_sub(a.number_width + 1)
     a.body_rows = parts.left.height
-    a.left_area = parts.left
-    a.right_area = parts.right
     a.screen = area
     let wrap: Option<u64> = if a.wrap && a.code_width > 0 { .Some(a.code_width) } else { .None }
     // Notes wrap at the width of the code, after their two-column bar.
-    let note_width = a.code_width.saturating_sub(2)
+    let note_width = std.num.max(a.code_width.saturating_sub(2), 20)
     let changed = wrap != a.stream.wrap || (note_width != a.note_width && !a.notes.is_empty())
     a.note_width = note_width
     if changed { a.rebuild(wrap) }
     a.place_restored_top()
-    a.editor_columns = note_editor_columns(area)
-    a.help_height = std.num.max(area.height.saturating_sub(6), 1)
-    let last = a.stream.scroll.max_position(a.body_rows)
-    a.position = std.num.min(a.position, last)
-    (parts, last)
+    a.position = std.num.min(a.position, a.last_position())
+    parts
 }
 
 /// The auto layout is unified below this many columns.

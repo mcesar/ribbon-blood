@@ -62,12 +62,3 @@ test "asks the terminal to copy over ssh" {
         assert std.sys.Stdio.Capture.stdout_text()? == "\u{1b}]52;c;w6kgdGV4dA==\u{7}"
     }
 }
-
-// The parent namespace, for the private function.
-namespace ribbon.select
-
-test "gives a program its input" {
-    provide { std.sys.Host } {
-        assert feed("cat", "é\ntext")?.stdout == "é\ntext"
-    }
-}

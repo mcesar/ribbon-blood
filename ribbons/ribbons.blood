@@ -25,7 +25,7 @@ pub enum Emphasis {
     Risky
 }
 
-priv const RISKY: Color = Color { r: 255, g: 165, b: 0, a: 255 }
+priv const RISKY: Pixel = Pixel { r: 255, g: 165, b: 0, a: 255 }
 
 /// Where the ribbon column is and what it shows. Two frames with equal views draw the same pixels.
 @derive(Copy, Eq)
@@ -40,68 +40,85 @@ pub struct View {
 
 priv fn half(a: u8, b: u8) -> u8 { ((a.to_u32() + b.to_u32()) / 2).to_u8() }
 
-priv fn ribbon_color(c: ribbon.highlight.Rgb, colors: RibbonColors, alpha: u8, quiet: bool) -> Color {
-    if !quiet { return Color { r: c.r, g: c.g, b: c.b, a: alpha } }
+priv fn ribbon_color(c: ribbon.highlight.Rgb, colors: RibbonColors, alpha: u8, quiet: bool) -> Pixel {
+    if !quiet { return Pixel { r: c.r, g: c.g, b: c.b, a: alpha } }
     // Faint ribbons mix halfway into the background; with no known background, they only get more
     // transparent.
-    let .Some(bg) = colors.background else { return Color { r: c.r, g: c.g, b: c.b, a: alpha / 2 } }
-    Color { r: half(c.r, bg.r), g: half(c.g, bg.g), b: half(c.b, bg.b), a: alpha }
+    let .Some(bg) = colors.background else { return Pixel { r: c.r, g: c.g, b: c.b, a: alpha / 2 } }
+    Pixel { r: half(c.r, bg.r), g: half(c.g, bg.g), b: half(c.b, bg.b), a: alpha }
 }
 
-/// The paint for one block: red for a deletion, green for an insertion, and a red-to-green fade for
-/// an edit, like the old side flowing into the new.
-priv fn ribbon_paint(kind: ribbon.model.BlockKind, colors: RibbonColors, width: f32, alpha: u8, quiet: bool) -> Gradient {
+/// The color of each pixel column for one block: red for a deletion, green for an insertion, and a
+/// red-to-green fade for an edit, like the old side flowing into the new.
+priv fn column_colors(
+    kind: ribbon.model.BlockKind, colors: RibbonColors, width: u64, alpha: u8, quiet: bool,
+) -> Vec<Pixel> {
     let insert = ribbon_color(colors.insert, colors, alpha, quiet)
     let delete = ribbon_color(colors.delete, colors, alpha, quiet)
     match kind {
-        .Insert => solid(insert),
-        .Delete => solid(delete),
-        .Modify => Gradient { from: delete, to: insert, start: 0.15 * width, end: 0.85 * width },
+        .Insert => Vec.filled<Pixel>(width, insert),
+        .Delete => Vec.filled<Pixel>(width, delete),
+        .Modify => [fade(delete, insert, (x.to_f32() + 0.5) / width.to_f32()) for x in 0..width],
     }
+}
+
+/// The color at `x`, from 0 to 1. The outer parts keep the colors of the ends.
+priv fn fade(from: Pixel, to: Pixel, x: f32) -> Pixel {
+    let part = std.f32.clamp((x - 0.15) / 0.7, 0.0, 1.0)
+    Pixel { r: mix(from.r, to.r, part), g: mix(from.g, to.g, part), b: mix(from.b, to.b, part), a: from.a }
+}
+
+priv fn mix(a: u8, b: u8, part: f32) -> u8 {
+    (a.to_f32() * (1.0 - part) + b.to_f32() * part + 0.5).to_u8()
 }
 
 /// Where a line's top edge is when line `top` is at the top of the view.
 priv fn line_y(line: u64, top: u64, cell: f32) -> f32 { (line.to_f32() - top.to_f32()) * cell }
 
+/// A line of the given thickness from height `left` to height `right`.
+priv fn edge_spans(steps: [Step], left: f32, right: f32, thickness: f32) -> Vec<Span> {
+    [
+        {
+            let y = left + (right - left) * s.part
+            // A steep line covers more of a column.
+            let half = thickness / 2.0 * std.f32.hypot(1.0, (right - left) * s.slope)
+            Span { top: y - half, bottom: y + half }
+        }
+        for s in steps
+    ]
+}
+
 /// Draws every ribbon that crosses the view. With a known background the image is opaque: terminals
 /// show transparent image pixels over their own default background, not ours. None for an empty view.
 pub fn rasterize(blocks: [ribbon.model.Block], emphasis: [Emphasis], v: View, colors: RibbonColors) -> Option<Canvas> {
-    let .Some(canvas) = new_canvas(v.columns * v.cell_width, v.rows * v.cell_height) else { return .None }
-    if colors.background is .Some(bg) { fill(mut canvas, bg) }
-    let width = canvas.width.to_f32()
-    let height = canvas.height.to_f32()
+    let width = v.columns * v.cell_width
+    let height = v.rows * v.cell_height
+    if width == 0 || height == 0 { return .None }
+    let empty: [u8; 4] = if colors.background is .Some(bg) { [bg.r, bg.g, bg.b, 255] } else { [0, 0, 0, 0] }
+    let canvas = Canvas { width, height, pixels: [empty[i % 4] for i in 0..width * height * 4] }
+    let steps = curve(width)
     let cell = v.cell_height.to_f32()
-    let edge_width = std.f32.max(cell / 16.0, 1.0)
+    let thin = std.f32.max(cell / 16.0, 1.0)
     for i in 0..blocks.len() {
         let block = blocks[i]
         let e: Emphasis = if i < emphasis.len() { emphasis[i] } else { .Normal }
-        let quiet = e is .Quiet
-        let risky = e is .Risky
         let l0 = line_y(block.a0, v.left_top, cell)
         let l1 = line_y(block.a1, v.left_top, cell)
         let r0 = line_y(block.b0, v.right_top, cell)
         let r1 = line_y(block.b1, v.right_top, cell)
-        let top = std.f32.min(l0, r0)
-        let bottom = std.f32.max(l1, r1)
-        if bottom < 0.0 - cell || top > height + cell { continue }
-        let mid = width / 2.0
-        if new_shape(canvas, top, bottom) is .Some(band) {
-            move_to(mut band, 0.0, l0)
-            cube_to(mut band, mid, l0, mid, r0, width, r0)
-            line_to(mut band, width, r1)
-            cube_to(mut band, mid, r1, mid, l1, 0.0, l1)
-            close_path(mut band)
-            fill_shape(mut canvas, band, ribbon_paint(block.kind(), colors, width, 95, quiet))
-        }
+        if std.f32.max(l1, r1) < 0.0 - cell || std.f32.min(l0, r0) > height.to_f32() + cell { continue }
+        let quiet = e is .Quiet
+        let band = [Span { top: l0 + (r0 - l0) * s.part, bottom: l1 + (r1 - l1) * s.part } for s in steps]
+        canvas.fill_area(band, column_colors(block.kind(), colors, width, 95, quiet))
         // Thin edges keep a side with no height (where lines were only added or removed) visible.
-        let edge = if risky { solid(RISKY) } else { ribbon_paint(block.kind(), colors, width, 200, quiet) }
-        let w = if risky { std.f32.max(edge_width * 3.0, 2.0) } else { edge_width }
-        let inset = edge_width / 2.0
-        if new_shape(canvas, top - w, bottom + w) is .Some(edges) {
-            stroke(mut edges, Curve { x0: 0.0, y0: l0 + inset, x1: width, y1: r0 + inset, mid }, w)
-            stroke(mut edges, Curve { x0: 0.0, y0: l1 - inset, x1: width, y1: r1 - inset, mid }, w)
-            fill_shape(mut canvas, edges, edge)
+        let (edge, thickness) = if e is .Risky {
+            (Vec.filled<Pixel>(width, RISKY), std.f32.max(thin * 3.0, 2.0))
+        } else {
+            (column_colors(block.kind(), colors, width, 200, quiet), thin)
         }
+        let inset = thin / 2.0
+        canvas.fill_area(edge_spans(steps, l0 + inset, r0 + inset, thickness), edge)
+        canvas.fill_area(edge_spans(steps, l1 - inset, r1 - inset, thickness), edge)
     }
     .Some(canvas)
 }
@@ -145,7 +162,7 @@ pub struct HalfCell {
 }
 
 priv fn half_color(canvas: Canvas, x: u64, y: u64, colors: RibbonColors) -> Option<ribbon.highlight.Rgb> {
-    let c = canvas.pixel(x, y)?.demultiply()
+    let c = canvas.pixel(x, y)?
     let rgb = ribbon.highlight.Rgb { r: c.r, g: c.g, b: c.b }
     // Without a known background the see-through fill can't be blended, so keep only edges.
     if colors.background == .Some(rgb) || c.a < 200 { .None } else { .Some(rgb) }

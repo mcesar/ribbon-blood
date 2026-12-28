@@ -81,39 +81,12 @@ priv fn file_at(path: str) -> Option<str> needs { std.sys.Fs } {
 }
 
 /// What went wrong with a file, in the words of the system.
-pub fn file_problem(path: str, kind: std.sys.IoKind) -> str {
-    match kind {
-        .NotFound => "open $path: no such file or directory",
-        .Denied => "open $path: permission denied",
-        .NotDir => "open $path: not a directory",
-        .IsDir => "read $path: is a directory",
-        _ => "open $path: $kind",
-    }
-}
+pub fn file_problem(path: str, kind: std.sys.IoKind) -> str { "$path: $kind" }
 
 pub fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Error } {
     std.sys.Fs.read(path) catch {
-        std.sys.IoError { kind, .. } => fail Error { message: "cannot read $path: ${file_problem(path, kind)}" }
+        e => fail Error { message: "cannot read $e" }
     }
-}
-
-/// The bytes as text. Each run of bytes that are not UTF-8 becomes one U+FFFD.
-pub fn to_text(bytes: [u8]) -> str {
-    if (try std.text.from_utf8_slice(bytes)) is .Ok(text) { return text }
-    let out = std.bytes.Bytes.with_capacity(bytes.len())
-    let bad = false
-    let i: u64 = 0
-    while i < bytes.len() {
-        let width = (try std.bytes.utf8_step(bytes, i)).ok()
-        if width is .Some(w) {
-            out.push_bytes(bytes[i..i + w])
-        } else if !bad {
-            out.push_str("\u{FFFD}")
-        }
-        bad = width.is_none()
-        i += width ?? 1
-    }
-    std.text.from_utf8_lossy(out)
 }
 
 priv fn is_binary(data: [u8]) -> bool {
@@ -123,16 +96,12 @@ priv fn is_binary(data: [u8]) -> bool {
 /// Every file under a folder, relative to it, sorted. Links to files count as files:
 /// `git difftool --dir-diff` links working-tree files into its temporary folder.
 priv fn walk(root: str) -> Vec<str> needs { std.sys.Fs } fails { Error } {
-    let top = std.sys.Fs.lstat(root) catch {
-        std.sys.IoError { .. } => fail Error { message: "lstat $root: no such file or directory" }
-    }
-    if !(top.kind is .Dir) { return if ribbon.git.is_file(root) { ["."] } else { [] } }
     let names: Vec<str> = []
     let folders: Vec<str> = [""]
     while folders.try_pop() is .Some(folder) {
         let path = std.path.join(root, folder)
         let entries = std.sys.Fs.list(path) catch {
-            std.sys.IoError { kind, .. } => fail Error { message: file_problem(path, kind) }
+            e => fail Error { message: "cannot read $e" }
         }
         for entry in entries {
             let name = std.path.join(folder, entry.name)
@@ -147,9 +116,6 @@ priv fn walk(root: str) -> Vec<str> needs { std.sys.Fs } fails { Error } {
     names
 }
 
-/// The path of a name that `walk` gave for `root`.
-priv fn under(root: str, name: str) -> str { std.path.normalize(std.path.join(root, name)) }
-
 priv fn read_dirs(old_root: str, new_root: str) -> Vec<Pair> needs { std.sys.Fs } fails { Error } {
     let names = walk(old_root)?
     names.append_move(walk(new_root)?)
@@ -159,9 +125,9 @@ priv fn read_dirs(old_root: str, new_root: str) -> Vec<Pair> needs { std.sys.Fs 
         Pair {
             old_name: name.clone(),
             new_name: name.clone(),
-            old: std.sys.Fs.read(under(old_root, name)) ?? [],
-            new: std.sys.Fs.read(under(new_root, name)) ?? [],
-            path: file_at(under(new_root, name)),
+            old: std.sys.Fs.read(std.path.join(old_root, name)) ?? [],
+            new: std.sys.Fs.read(std.path.join(new_root, name)) ?? [],
+            path: file_at(std.path.join(new_root, name)),
         }
         for name in names
     ]
@@ -250,13 +216,13 @@ priv fn hashes_to(file: str, id: str) -> bool needs { std.sys.Process } {
 pub fn git_output(args: [str]) -> Option<str> needs { std.sys.Process } {
     let .Ok(run) = try std.sys.run_bytes(ribbon.git.command("", args), std.u64.MAX) else { return .None }
     if !(run.status is .Code(0)) { return .None }
-    .Some(ribbon.text.trim(to_text(run.stdout)).to_owned())
+    .Some(std.text.from_utf8_lossy(run.stdout).trim())
 }
 
 /// Diffs one file, comparing by keys when whitespace or comments are ignored.
 priv fn model_for(pair: Pair, options: Options, highlighter: ribbon.highlight.Highlighter) -> ribbon.model.Model {
-    let old = ribbon.model.split_lines(to_text(pair.old))
-    let new = ribbon.model.split_lines(to_text(pair.new))
+    let old = ribbon.model.split_lines(std.text.from_utf8_lossy(pair.old))
+    let new = ribbon.model.split_lines(std.text.from_utf8_lossy(pair.new))
     // Browsed files have no changes to ignore.
     if options.kind is .Browse || !(options.ignore_whitespace || options.ignore_comments || options.ignore_imports) {
         return ribbon.model.from_lines(move old, move new, .None)
@@ -334,13 +300,13 @@ pub fn load(options: Options, highlighter: ribbon.highlight.Highlighter, report:
 pub fn signature(options: Options) -> str needs { std.sys.Process, std.sys.Fs } {
     match options.kind {
         .Patch | .External => "",
-        .Git => to_text(ribbon.git.signature("", options.args, options.untracked) ?? []),
-        .Browse => to_text(ribbon.git.tracked_signature("", options.args) ?? []),
+        .Git => std.text.from_utf8_lossy(ribbon.git.signature("", options.args, options.untracked) ?? []),
+        .Browse => std.text.from_utf8_lossy(ribbon.git.tracked_signature("", options.args) ?? []),
         .Paths => {
             let out = ""
             for root in options.args {
                 if is_dir(root) {
-                    for name in walk(root) ?? [] { push_stamp(mut out, under(root, name)) }
+                    for name in walk(root) ?? [] { push_stamp(mut out, std.path.join(root, name)) }
                 } else {
                     push_stamp(mut out, root)
                 }

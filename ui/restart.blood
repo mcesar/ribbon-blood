@@ -45,27 +45,15 @@ priv struct SavedState {
     agent_pane: Option<ribbon.rexpane.Pane> = .None
 }
 
-@derive(Eq, Ord, std.Json)
+@derive(std.Json)
 priv struct SavedFold { name: str, start: u64 }
 
 // The numbers stay the same in every build, so a new one can read them.
 const LAYOUTS: [LayoutMode; 3] = [.Auto, .Split, .Unified]
 const PANES: [Panes; 3] = [.Both, .Old, .New]
 
-priv fn layout_number(mode: LayoutMode) -> u64 {
-    match mode {
-        .Auto => 0,
-        .Split => 1,
-        .Unified => 2,
-    }
-}
-
-priv fn panes_number(panes: Panes) -> u64 {
-    match panes {
-        .Both => 0,
-        .Old => 1,
-        .New => 2,
-    }
+priv fn number_of<T: std.Eq>(values: [T], value: T) -> u64 {
+    values.find_index({ v => v == value }) ?? 0
 }
 
 /// `Ctrl-R`: saves the state and quits, for the caller to run ribbon again. A diff from stdin or from
@@ -89,9 +77,9 @@ pub fn App.restart(mut a: App) -> Option<Outcome> needs { std.sys.Fs } {
 priv fn App.saved_state(a: App) -> SavedState {
     let state = SavedState {
         hscroll: a.hscroll,
-        layout: layout_number(a.layout_mode),
-        panes: panes_number(a.panes),
-        split_panes: panes_number(a.split_panes),
+        layout: number_of(LAYOUTS, a.layout_mode),
+        panes: number_of(PANES, a.panes),
+        split_panes: number_of(PANES, a.split_panes),
         wrap: a.wrap,
         whole_file: a.whole_file,
         context: a.context,
@@ -101,7 +89,7 @@ priv fn App.saved_state(a: App) -> SavedState {
     // The first line at the top of the screen, on the side that shows.
     let old_side = a.panes is .Old
     let top = a.side_top(old_side)
-    for row in top..std.num.max(a.stream.side(old_side).len(), top) {
+    for row in top..a.stream.side(old_side).len() {
         if a.line_of(old_side, row) is .Some(l) {
             state.path = a.files[l.file].diff.name(l.is_old).to_owned()
             state.old_side = l.is_old
@@ -111,11 +99,9 @@ priv fn App.saved_state(a: App) -> SavedState {
     }
     let folds = a.opened.items_view()
     state.opened = [SavedFold { name: f.name.clone(), start: f.start } for f in folds]
-    state.opened.sort()
     if a.picked_note is .Some(n) && n < a.label_start { state.picked_note = a.notes[n].id.clone() }
     if a.search is .Some(s) && !s.editing { state.search = s.query.clone() }
     state.asked = a.asked.items()
-    state.asked.sort()
     state
 }
 
@@ -144,7 +130,7 @@ pub fn App.restore_state(mut a: App, path: str) needs { std.sys.Fs } {
     if !state.picked_note.is_empty() { a.pick_note_id(state.picked_note) }
     if !state.search.is_empty() {
         a.search = .Some(ribbon.search.Search { query: state.search.clone() })
-        a.update_matches()
+        a.update_matches(0)
     }
     if !state.path.is_empty() {
         a.restore_top = .Some(RestoredTop {
@@ -164,7 +150,7 @@ pub fn App.place_restored_top(mut a: App) {
     let old_side = top.old_side && !a.browse
     let last = a.files[file].diff.lines(old_side).len().saturating_sub(1)
     let line = std.num.min(top.line, last)
-    a.reveal(file, old_side, line)
+    a.reveal(file, old_side, line, line)
     if a.line_row(file, old_side, line) is .Some(at) {
         a.position = a.stream.scroll.position_of_row(at.row, at.old_side)
     }

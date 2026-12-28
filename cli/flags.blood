@@ -22,17 +22,13 @@ pub struct Flags {
     pub scroll_off: i64 = 3
     /// Shows moved code in its own color.
     pub moved: bool = true
-    pub no_moved: bool = false
     /// Removed code younger than this many days gets a label.
     pub recent_days: i64 = 30
     /// An lcov file, to mark added lines that no test runs; "" to look for one.
     pub coverage: str = ""
-    /// Patterns of paths to leave out, from the config file, which `--no-exclude` drops.
+    /// Patterns of paths to leave out.
     pub exclude: Vec<str> = []
-    /// The command line's patterns.
-    pub more_exclude: Vec<str> = []
-    pub no_exclude: bool = false
-    /// Reloads on changes, at this interval; "" for the default one.
+    /// Reloads on changes, at this interval.
     pub watch: Option<str> = .None
     /// The `[keys]` table: a key name, and the name of the key it acts as.
     pub keys: Vec<(str, str)> = []
@@ -68,6 +64,8 @@ priv fn known_settings() -> Vec<ribbon.config.Setting> {
     ]
 }
 
+const DEFAULT_INTERVAL: str = "1s"
+
 /// Turns a setting on or off, by its long name.
 priv fn Flags.set_bool(mut f: Flags, name: str, on: bool) {
     match name {
@@ -77,9 +75,9 @@ priv fn Flags.set_bool(mut f: Flags, name: str, on: bool) {
         "untracked" => { f.untracked = on }
         "wrap" => { f.wrap = on }
         "moved" => { f.moved = on }
-        "no-moved" => { f.no_moved = on }
-        "no-exclude" => { f.no_exclude = on }
-        "watch" => { f.watch = if on { .Some("") } else { .None } }
+        "no-moved" => { f.moved = false }
+        "no-exclude" => f.exclude.clear(),
+        "watch" => { f.watch = if on { .Some(DEFAULT_INTERVAL) } else { .None } }
         "help" => { f.help = on }
         "version" => { f.version = on }
         _ => {}
@@ -101,7 +99,7 @@ priv fn Flags.set_text(mut f: Flags, name: str, move text: str) {
         "graphics" => { f.graphics = text }
         "layout" => { f.layout = text }
         "coverage" => { f.coverage = text }
-        "exclude" => f.more_exclude.push(text),
+        "exclude" => f.exclude.push(text),
         "watch" => { f.watch = .Some(text) }
         "name" => { f.name = .Some(text) }
         "agent-context" => { f.agent_context = .Some(text) }
@@ -143,8 +141,6 @@ struct Spec {
     short: str = ""
     long: str
     takes: Takes = .Nothing
-    /// The type of its value, for the error about a wrong one.
-    type_name: str = ""
 }
 
 /// The flags of ribbon. Any other goes to git.
@@ -154,19 +150,19 @@ const SPECS: [Spec; 20] = [
     Spec { long: "ignore-imports" },
     Spec { long: "untracked" },
     Spec { long: "wrap" },
-    Spec { long: "theme", takes: .Text, type_name: "string" },
-    Spec { long: "graphics", takes: .Text, type_name: "string" },
-    Spec { long: "layout", takes: .Text, type_name: "string" },
-    Spec { short: "U", long: "context", takes: .Int, type_name: "int" },
-    Spec { long: "scroll-off", takes: .Int, type_name: "int" },
+    Spec { long: "theme", takes: .Text },
+    Spec { long: "graphics", takes: .Text },
+    Spec { long: "layout", takes: .Text },
+    Spec { short: "U", long: "context", takes: .Int },
+    Spec { long: "scroll-off", takes: .Int },
     Spec { long: "no-moved" },
-    Spec { long: "recent-days", takes: .Int, type_name: "int" },
-    Spec { long: "coverage", takes: .Text, type_name: "string" },
-    Spec { long: "exclude", takes: .Text, type_name: "[]string" },
+    Spec { long: "recent-days", takes: .Int },
+    Spec { long: "coverage", takes: .Text },
+    Spec { long: "exclude", takes: .Text },
     Spec { long: "no-exclude" },
-    Spec { long: "watch", takes: .OptionalText, type_name: "main.onOrValue" },
-    Spec { long: "name", takes: .Text, type_name: "*string" },
-    Spec { long: "agent-context", takes: .Text, type_name: "*string" },
+    Spec { long: "watch", takes: .OptionalText },
+    Spec { long: "name", takes: .Text },
+    Spec { long: "agent-context", takes: .Text },
     Spec { short: "h", long: "help" },
     Spec { short: "V", long: "version" },
 ]
@@ -177,11 +173,8 @@ priv fn Spec.shown(s: Spec) -> str { if s.short.is_empty() { "--${s.long}" } els
 /// True for the flag with this letter.
 priv fn Spec.has_letter(s: Spec, letter: u8) -> bool { !s.short.is_empty() && s.short.byte(0) == letter }
 
-/// True for an argument that starts like a flag: `-x` or `--x`, but not `-`, `--` or `---`.
-priv fn is_option(arg: str) -> bool {
-    if arg.len() < 2 || arg.byte(0) != '-' { return false }
-    arg.byte(1) != '-' || (arg.len() > 2 && arg.byte(2) != '-')
-}
+/// True for an argument that starts like a flag. A lone `-` is stdin.
+priv fn is_option(arg: str) -> bool { arg.len() > 1 && arg.starts_with("-") }
 
 /// The arguments not read yet, and what was read from them.
 struct Reading {
@@ -217,71 +210,53 @@ priv fn Reading.read_long(mut r: Reading, option: str) -> bool fails { Error } {
     let name = option[..end]
     let .Some(i) = SPECS.find_index({ s => s.long == name }) else { return false }
     let value: Option<str> = if end < option.len() { .Some(option[end + 1..].clone()) } else { .None }
-    r.set(SPECS[i], value, true)?
+    r.set(SPECS[i], move value)?
     true
 }
 
-/// Reads letters such as `w`, `wh`, `U3` or `U=3`. False when one is not a flag of ribbon; the
-/// letters before it count all the same.
-priv fn Reading.read_short(mut r: Reading, option: str) -> bool fails { Error } {
-    let count = option.len()
-    let value: Option<str> = .None
-    if option.len() > 1 && option.byte(1) == '=' {
-        count = 1
-        value = .Some(option[2..].clone())
-    } else if option.len() > 1 && SPECS.any({ s => s.takes != .Nothing && s.has_letter(option.byte(0)) }) {
-        count = 1
-        value = .Some(option[1..].clone())
-    }
-    for at in 0..count {
-        let letter = option.byte(at)
+/// Reads letters such as `w`, `wh` or `U3`. False when one is not a flag of ribbon; the letters
+/// before it count all the same.
+priv fn Reading.read_short(mut r: Reading, letters: str) -> bool fails { Error } {
+    for at in 0..letters.len() {
+        let letter = letters.byte(at)
         let .Some(i) = SPECS.find_index({ s => s.has_letter(letter) }) else { return false }
-        // Only the last letter can take the next argument.
-        r.set(SPECS[i], std.mem.take(mut value), at + 1 == count)?
+        let rest = letters[at + 1..]
+        if SPECS[i].takes != .Nothing && !rest.is_empty() {
+            r.set(SPECS[i], .Some(rest.clone()))?
+            return true
+        }
+        r.set(SPECS[i], .None)?
     }
     true
 }
 
-/// Sets a flag to the value written with it or, when `can_take_next`, to the next argument.
-priv fn Reading.set(
-    mut r: Reading, spec: Spec, given: Option<str>, can_take_next: bool
-) fails { Error } {
-    if spec.takes is .Nothing {
-        if given.is_some() { fail Error { message: "bool flag `${spec.shown()}' cannot have an argument" } }
-        r.flags.set_bool(spec.long, true)
-        return
-    }
-    if spec.takes is .OptionalText && given.is_none() {
-        r.flags.watch = .Some("1s")
-        return
-    }
-    let raw = if given is .Some(value) { value.clone() } else { r.next_value(spec, can_take_next)? }
-    let .Some(text) = unquote(raw) else { fail wrong_value(spec, "invalid syntax") }
-    if spec.takes is .Int {
-        let n = parse_int(text) catch {
-            e => fail wrong_value(spec, "strconv.ParseInt: parsing ${std.text.fmt_quoted(text)}: ${e.words()}")
+/// Sets a flag to the value written with it or, when it needs one, to the next argument.
+priv fn Reading.set(mut r: Reading, spec: Spec, move given: Option<str>) fails { Error } {
+    match spec.takes {
+        .Nothing => {
+            if given.is_some() { fail Error { message: "${spec.shown()} takes no value" } }
+            r.flags.set_bool(spec.long, true)
         }
-        r.flags.set_int(spec.long, n)
-    } else {
-        r.flags.set_text(spec.long, text)
+        .OptionalText => r.flags.set_text(spec.long, given.unwrap_or(DEFAULT_INTERVAL.clone())),
+        .Text => r.flags.set_text(spec.long, given ?? r.next_value(spec)?),
+        .Int => {
+            let text = given ?? r.next_value(spec)?
+            let n = std.num.parse_i64(text) catch {
+                _ => {
+                    let quoted = std.text.fmt_quoted(text)
+                    fail Error { message: "${spec.shown()} needs a whole number, not $quoted" }
+                }
+            }
+            r.flags.set_int(spec.long, n)
+        }
     }
 }
 
-/// The next argument, as the value of a flag. One that looks like a flag is a mistake, but a
-/// negative number is not.
-priv fn Reading.next_value(mut r: Reading, spec: Spec, can_take_next: bool) -> str fails { Error } {
-    if !can_take_next || r.at >= r.args.len() { fail Error { message: "expected argument for flag `${spec.shown()}'" } }
-    let raw = r.args[r.at].clone()
+/// The next argument, as the value of a flag. One that looks like a flag is a mistake.
+priv fn Reading.next_value(mut r: Reading, spec: Spec) -> str fails { Error } {
+    let next = r.args.get_cloned(r.at).filter({ arg => !is_option(arg) })
     r.at += 1
-    let negative = spec.takes is .Int && raw.len() > 1 && std.text.is_ascii_digit(raw.byte(1))
-    if is_option(raw) && !negative {
-        fail Error { message: "expected argument for flag `${spec.shown()}', but got option `$raw'" }
-    }
-    raw
-}
-
-priv fn wrong_value(spec: Spec, why: str) -> Error {
-    Error { message: "invalid argument for flag `${spec.shown()}' (expected ${spec.type_name}): $why" }
+    next ?? { fail Error { message: "${spec.shown()} needs a value" } }
 }
 
 /// The settings that need parsing, parsed.
@@ -317,26 +292,39 @@ priv fn parse_alias(from: str, to: str) -> ribbon.ui.KeyAlias fails { Error } {
     }
 }
 
-/// Parses the settings that need it. With `from_flags`, errors name the flag.
-pub fn Flags.parsed(f: Flags, from_flags: bool) -> Parsed fails { Error } {
+/// Parses the settings that need it.
+pub fn Flags.parsed(f: Flags) -> Parsed fails { Error } {
     let counts = [("context", f.context), ("scroll-off", f.scroll_off), ("recent-days", f.recent_days)]
     for (name, count) in counts {
-        if count < 0 { fail Error { message: "$name must be a number" }.of_flag(name, from_flags) }
+        if count < 0 { fail Error { message: "$name must not be negative" } }
     }
-    let graphics = parse_graphics(f.graphics) catch { e => fail e.of_flag("graphics", from_flags) }
-    let layout = parse_layout(f.layout) catch { e => fail e.of_flag("layout", from_flags) }
-    let watch_ms: Option<u64> = match f.watch {
-        .Some("") => .Some(parse_interval("1s")?),
-        .Some(interval) => .Some(parse_interval(interval)?),
-        .None => .None,
+    Parsed {
+        watch_ms: if f.watch is .Some(interval) { .Some(parse_interval(interval)?) } else { .None },
+        graphics: parse_graphics(f.graphics)?,
+        layout: parse_layout(f.layout)?,
+        keys: [parse_alias(from, to)? for (from, to) in f.keys],
     }
-    let names = f.keys.clone()
-    names.sort_by { a, b => std.text.cmp(a.0, b.0) }
-    Parsed { watch_ms, graphics, layout, keys: [parse_alias(from, to)? for (from, to) in names] }
 }
 
-priv fn Error.of_flag(e: Error, name: str, from_flags: bool) -> Error {
-    if from_flags { Error { message: "--$name: ${e.message}" } } else { e.clone() }
+/// Reads the interval of `--watch`, in milliseconds: a time such as `500ms`, `2s` or `1m`, or a
+/// number of seconds. It is at least 50 ms and at most a day.
+pub fn parse_interval(text: str) -> u64 fails { Error } {
+    let (number, unit_ms): (str, f64) = if text.ends_with("ms") {
+        (text[..text.len() - 2].clone(), 1.0)
+    } else if text.ends_with("m") {
+        (text[..text.len() - 1].clone(), 60_000.0)
+    } else if text.ends_with("s") {
+        (text[..text.len() - 1].clone(), 1000.0)
+    } else {
+        (text.clone(), 1000.0)
+    }
+    let interval = (std.num.parse_f64(number) ?? 0.0) * unit_ms
+    // Not a number is not above 0 either.
+    if !(interval > 0.0) {
+        let quoted = std.text.fmt_quoted(text)
+        fail Error { message: "watch needs an interval like 500ms or 2s, not $quoted" }
+    }
+    std.num.clamp(interval, 50.0, 86_400_000.0).to_u64()
 }
 
 /// The settings and the arguments that are not ribbon's own, from the config file and the command
@@ -346,15 +334,12 @@ pub fn read_flags(args: [str]) -> (Flags, Vec<str>) needs { std.sys.Env, std.sys
         ribbon.config.Bad { message } => fail Error { message }
     }
     let start = from_config(loaded.values)
-    let _ = start.parsed(false) catch {
+    let _ = start.parsed() catch {
         e => fail Error { message: "in ${loaded.path ?? ""}: ${e.message}" }
     }
     // Arguments after `--` go to git as they are.
     let own = ribbon.source.before_dashes(args)
     let (flags, left) = parse_flags(own, move start)?
     for arg in args[own.len()..] { left.push(arg.clone()) }
-    if flags.no_exclude { flags.exclude.clear() }
-    flags.exclude.append_cloned(flags.more_exclude)
-    flags.moved = flags.moved && !flags.no_moved
     (flags, left)
 }

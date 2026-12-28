@@ -11,7 +11,7 @@ fn test_settings() -> ribbon.ui.Settings {
 /// Draws an app on a screen of this size, and gives the rows as text.
 fn screen_of(mut a: ribbon.ui.App, width: u64, height: u64) -> Vec<str> {
     let buf = ribbon.ui.Buffer.new(width, height)
-    let (parts, _) = a.fit(buf.area())
+    let parts = a.fit(buf.area())
     a.draw(mut buf, parts)
     ribbon.ui.draw_boxes(mut buf, a, a.screen)
     let rows: Vec<str> = []
@@ -22,7 +22,7 @@ fn screen_of(mut a: ribbon.ui.App, width: u64, height: u64) -> Vec<str> {
 test "a small change shows on both sides, with the status line" {
     let old = numbers(12)
     let files: Vec<ribbon.ui.FileDiff> = [test_file("src/a.ts", old, old.replace("\n9\n", "\nnine\nmore\n"))]
-    let a = ribbon.ui.App.new(move files, test_settings(), ribbon.highlight.Highlighter.terminal(), ribbon.termcolors.TermColors {}, 0)
+    let a = ribbon.ui.App.new(move files, test_settings(), ribbon.termcolors.TermColors {}, 0)
     let rows = screen_of(mut a, 130, 12)
     assert rows[0].contains("src/a.ts") && rows[0].contains("-1") && rows[0].contains("+2")
     assert rows[1].contains("⋯ 5 unchanged lines (z or click to show)")

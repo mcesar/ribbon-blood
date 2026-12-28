@@ -91,22 +91,14 @@ pub fn read_settings(bytes: [u8], file: str, settings: [Setting]) -> Map<str, to
         toml.Error { line, msg, .. } => fail Bad { message: "cannot read $file: line $line: $msg" }
     }
     let values: Map<str, toml.Value> = Map.new()
-    let unknown: Vec<str> = []
     if document is .Table { entries } {
         for entry in entries {
-            if settings.find_index({ s => std.text.eq_fold(s.name, entry.key) }) is .Some(i) {
-                check_kind(settings[i], entry.value, file)?
-                values.insert(settings[i].name.clone(), entry.value.clone())
-                continue
+            let .Some(i) = settings.find_index({ s => s.name == entry.key }) else {
+                fail Bad { message: "in $file: unknown setting ${std.text.fmt_quoted(entry.key)}" }
             }
-            let name = std.bytes.Bytes.new()
-            toml.write_toml_key_seg(mut name, entry.key)
-            unknown.push(std.text.from_utf8_lossy(name))
+            check_kind(settings[i], entry.value, file)?
+            values.insert(entry.key.clone(), entry.value.clone())
         }
-    }
-    unknown.sort()
-    if !unknown.is_empty() {
-        fail Bad { message: "in $file: unknown setting ${std.text.fmt_quoted(unknown[0])}" }
     }
     values
 }

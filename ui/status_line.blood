@@ -19,12 +19,6 @@ priv fn App.status_message(a: App, panel: Style) -> Option<(Style, str)> {
     let asking = a.theme.asking()
     if a.review is .Some(review) { return .Some((asking, a.review_question(review))) }
     if a.explain_menu { return .Some((asking, " explain with:  p pseudo code  d diagram   Esc cancel")) }
-    if a.visual && a.notice is .None {
-        let lines = a.selected_lines()
-        let tour_keys = if a.tour_stop is .Some(_) { "t/T tour  " } else { "" }
-        let change_keys = if a.browse { "" } else { "R reviewed  Y change  " }
-        return .Some((panel, " VISUAL $lines ${plural(lines, "line")}   ${tour_keys}j/k extend  o other end  J/K move  y copy  a note  ? ask  E explain  ${change_keys}e edit  Esc cancel"))
-    }
     if a.copy_menu {
         return .Some((asking, " copy:  p path  a absolute path  f file name  l path:line  c change   Esc cancel"))
     }
@@ -35,6 +29,12 @@ priv fn App.status_message(a: App, panel: Style) -> Option<(Style, str)> {
     if a.job is .Some(job) { return .Some((panel, " ${a.spinner()} ${job.label}…   Esc stop waiting")) }
     if a.notice is .Some(n) {
         return .Some(if n.failed { (a.theme.failed(), " ✗ ${n.text}") } else { (panel, " ${n.text}") })
+    }
+    if a.is_visual() && !a.is_typing_search() {
+        let lines = a.selected_lines().len()
+        let tour_keys = if a.tour_stop is .Some(_) { "t/T tour  " } else { "" }
+        let change_keys = if a.browse { "" } else { "R reviewed  Y change  " }
+        return .Some((panel, " VISUAL $lines ${plural(lines, "line")}   ${tour_keys}j/k extend  o other end  J/K move  y copy  a note  ? ask  E explain  ${change_keys}e edit  Esc cancel"))
     }
     let .Some(found) = a.search else { return .None }
     .Some((panel, if found.editing {
@@ -47,7 +47,7 @@ priv fn App.status_message(a: App, panel: Style) -> Option<(Style, str)> {
 priv fn App.review_question(a: App, review: ReviewDraft) -> str {
     let .Some(pr) = a.pull_request else { return "" }
     if review.verdict is .Some(v) { return " ${v.name()} · summary (optional): ${review.summary}█   Enter post  Esc cancel" }
-    let count = review.notes.len()
+    let count = a.open_notes().len()
     let notes = if count == 0 { "no notes" } else if count == 1 { "1 note as a comment" } else { "$count notes as comments" }
     " review PR #${pr.number} (${pr.repo}) with $notes:   c comment  a approve  r request changes   Esc cancel"
 }
@@ -90,11 +90,11 @@ priv fn App.status_pieces(a: App, file: u64, style: Style) -> Vec<ribbon.status.
         out.push(text_piece(4, style, "line ${line + 1}"))
     }
     if a.compared is .Some(text) { out.push(text_piece(5, style, text.clone())) }
-    let selected = a.selected_lines()
+    let selected = a.selected_lines().len()
     if selected > 0 { out.push(text_piece(8, style, "$selected ${plural(selected, "line")} selected")) }
     if a.word is .Some(w) {
-        let text = if a.unified || w.old == w.new || w.old == 0 || w.new == 0 {
-            "${w.word}: ${uses(std.num.max(w.old, w.new))}"
+        let text = if w.old == w.new {
+            "${w.word}: ${uses(w.new)}"
         } else {
             "${w.word}: ${uses(w.old)} old, ${uses(w.new)} new"
         }
@@ -179,7 +179,7 @@ priv fn App.here_keys(a: App) -> Vec<(str, str)> {
     let on_tour = a.tour_stop is .Some(_)
     let keys: Vec<(str, str)> = []
     if on_tour { keys = [("t", "next stop"), ("T", "back"), ("a ? E", "on this stop")] }
-    let picked = a.picked_note.filter { i => i < a.notes.len() && a.note_on_screen(i) }
+    let picked = a.picked_on_screen()
     if picked is .Some(i) {
         keys.append_move(if a.notes[i].is_undecided() {
             [("F", "fix"), ("D", "dismiss"), ("}", "next note")]
@@ -196,7 +196,7 @@ priv fn App.here_keys(a: App) -> Vec<(str, str)> {
         if a.files[file].block_moved(b) { keys.push(("m", "other end")) }
         if a.files[file].block_repeat[block] is .Some(_) { keys.push(("r", "every place")) }
         if a.files[file].block_uncovered(b) { keys.push(("U", "untested")) }
-        if b.a0 < b.a1 && a.old_revision is .Some(_) && (a.files[file].block_recent[block] || keys.len() < 3) { keys.push(("B", "who wrote it")) }
+        if b.a0 < b.a1 && a.old_revision is .Some(_) { keys.push(("B", "who wrote it")) }
         keys.push(("R", if a.files[file].block_reviewed[block] { "unmark" } else { "reviewed" }))
     }
     if picked.is_none() { keys.push(("a", "note")) }

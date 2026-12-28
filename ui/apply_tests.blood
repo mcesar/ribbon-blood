@@ -166,8 +166,8 @@ test "q, Q, Ctrl-c and Escape leave" {
         assert a.search.is_some() && a.selection.is_some()
         assert press(mut a, terminal.KEY_ESCAPE).is_none() && a.search.is_none()
         assert press(mut a, terminal.KEY_ESCAPE).is_none() && a.word.is_none()
-        assert a.visual
-        assert press(mut a, terminal.KEY_ESCAPE).is_none() && a.selection.is_none() && !a.visual
+        assert a.is_visual()
+        assert press(mut a, terminal.KEY_ESCAPE).is_none() && a.selection.is_none() && !a.is_visual()
         assert press(mut a, terminal.KEY_ESCAPE) is .Some(.Quit)
     }
 }
@@ -221,7 +221,8 @@ test "browsing has no changes" {
 test "the key list filters and scrolls" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
         let a = test_app([code_file()])
-        let last = ribbon.status.help_rows("").len() - a.help_height
+        let height = SCREEN.height - 6
+        let last = ribbon.status.help_rows("").len() - height
         keys(mut a, "K")
         press(mut a, terminal.KEY_DOWN)
         press_with(mut a, 'n', terminal.MOD_CTRL)
@@ -233,7 +234,7 @@ test "the key list filters and scrolls" {
         press(mut a, terminal.KEY_UP)
         assert a.help == .Some(0)
         press(mut a, terminal.KEY_PAGE_DOWN)
-        assert a.help == .Some(std.num.min(a.help_height - 1, last))
+        assert a.help == .Some(std.num.min(height, last))
         press(mut a, terminal.KEY_PAGE_UP)
         assert a.help == .Some(0)
         for _ in 0..200 { press(mut a, terminal.KEY_DOWN) }
@@ -341,7 +342,9 @@ test "the keys for notes, questions, reviews and the tour reach them" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
         let a = test_app([code_file()])
         keys(mut a, "va")
-        assert a.note_draft is .Some(note) && !note.question && note.first == 1 && !a.visual
+        assert a.note_draft is .Some(note) && !note.question && note.first == 1
+        // The lines stay selected under the note.
+        assert a.is_visual()
         // The keys go to the note now.
         keys(mut a, "q")
         assert a.note_draft is .Some(typed) && typed.text.text() == "q"

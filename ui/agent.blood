@@ -4,7 +4,7 @@
 namespace ribbon.ui
 
 const STAYS_OPEN: str = ": the request stays open, so ask Claude to answer it"
-const NO_PANE: str = "no Claude pane in this Rex session"
+pub const NO_PANE: str = "no Claude pane in this Rex session"
 
 /// Whether a new request can go to Claude's pane: one was picked before, or ribbon runs in Rex. Rex
 /// may still have no Claude: the search for one says so later.
@@ -24,15 +24,15 @@ priv fn App.untake_all(a: App, ids: [str]) needs { std.sys.Fs } {
 
 /// Pastes a saved request into Claude's pane, after the person picks the pane if there are more than
 /// one. `no_pane` is what to say when there is none.
-pub fn App.hand_off(mut a: App, id: str, move no_pane: Notice) needs { std.sys.Fs } {
+pub fn App.hand_off(mut a: App, id: str, move no_pane: Notice)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if !a.via_pane() {
+        a.notice = .Some(move no_pane)
+        return
+    }
+    a.take_for_pane(id)
     a.to_send.push(id.clone())
     a.send_waiting(move no_pane)
-}
-
-/// Hands a saved request to Claude's pane, or says `no_pane` when there is none to try.
-pub fn App.hand_off_or_say(mut a: App, to_pane: bool, id: str, move no_pane: str)
-    needs { std.sys.Fs } {
-    if to_pane { a.hand_off(id, Notice { text: no_pane, failed: false }) } else { a.say(no_pane) }
 }
 
 /// Whether a note is open, and neither with Claude nor on its way there.
@@ -147,17 +147,13 @@ pub fn App.apply_pane_choice(mut a: App, key: Key) needs { std.sys.Fs } {
         a.pane_choice = .Some(PaneChoice { selected: row, ..choice })
         return
     }
-    match key.code {
-        code if code == terminal.KEY_ESCAPE || code == 'q' => {
-            a.pane_choice = .None
-            a.drop_requests("not sent")
-        }
-        code if code == terminal.KEY_ENTER => {
-            a.agent_pane = .Some(choice.panes[choice.selected].clone())
-            a.pane_choice = .None
-            a.send_requests()
-        }
-        _ => {}
+    if key.code == ui.tokens.KEY_ENTER {
+        a.agent_pane = .Some(choice.panes[choice.selected].clone())
+        a.pane_choice = .None
+        a.send_requests()
+    } else if key.closes_list('q') {
+        a.pane_choice = .None
+        a.drop_requests("not sent")
     }
 }
 

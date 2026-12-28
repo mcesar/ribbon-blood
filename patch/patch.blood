@@ -43,22 +43,15 @@ priv fn side(lines: [Line]) -> str {
     out
 }
 
-/// Removes color and other escape sequences, which git adds when it writes to a pager.
+/// Removes colors, which git adds when it writes to a pager.
 pub fn strip_escapes(text: str) -> str {
     let out = ""
     let start: u64 = 0
-    while (try text.find_from("\u{1b}", start)).ok() is .Some(escape) {
+    while (try text.find_from("\u{1b}[", start)).ok() is .Some(escape) {
         out.push(text[start..escape])
-        let at = escape + 1
-        if at < text.len() && text.byte(at) == '[' {
-            at += 1
-            // Parameters and intermediates, then one final byte.
-            while at < text.len() && (text.byte(at) < '@' || text.byte(at) > '~') { at += 1 }
-            if at < text.len() { at += 1 }
-        } else if at < text.len() {
-            at += std.text.scalar_len(text.byte(at))
-        }
-        start = at
+        // Parameters, then one final byte.
+        let last = text.skip_bytes(escape + 2, { b => b < '@' || b > '~' })
+        start = std.num.min(last + 1, text.len())
     }
     out.push(text[start..])
     out
@@ -69,7 +62,7 @@ priv fn after(s: str, prefix: str) -> Option<str> { (try s.strip_prefix(prefix))
 
 priv fn strip_prefix(raw: str) -> str {
     let tab = raw.find("\t") ?? raw.len()
-    let name = ribbon.text.trim_end(raw[..tab]).to_owned()
+    let name = raw[..tab].clone()
     if name.len() >= 2 && name.starts_with("\"") && name.ends_with("\"") {
         name = name[1..name.len() - 1].clone()
     }
@@ -91,18 +84,13 @@ priv fn HunkSide.add(mut s: HunkSide, mut lines: Vec<Line>, move text: str) {
     s.count = s.count.saturating_sub(1)
 }
 
-priv fn number(text: str) -> Option<u64> {
-    if text.starts_with("+") { return .None }
-    (try std.num.parse_u64(text)).ok()
-}
-
 /// Reads `-a,b` or `+c,d`. A side with a count of 0 is empty and starts at 0.
 priv fn hunk_side(part: str, sign: str) -> Option<HunkSide> {
     let range = after(part, sign)?
     let numbers = range.split_once(",") ?? std.text.Pair { before: range, after: "1" }
-    let start = number(numbers.before)?
-    let count = number(numbers.after)?
-    .Some(HunkSide { start: if count == 0 { 0 } else { start.saturating_sub(1) }, count })
+    let start: Option<u64> = try std.num.parse_u64(numbers.before)
+    let count: Option<u64> = try std.num.parse_u64(numbers.after)
+    .Some(HunkSide { start: if count? == 0 { 0 } else { start?.saturating_sub(1) }, count: count? })
 }
 
 /// Reads `@@ -a,b +c,d @@`.
@@ -171,15 +159,9 @@ pub fn parse(text: str) -> Vec<FilePatch> {
         }
         if after(line, "diff --git ") is .Some(rest) {
             // Names come from ---/+++ or rename lines; this is a fallback for files without hunks.
-            let file = FilePatch {}
-            if (try rest.find(" b/")).ok() is .Some(at) {
-                file.old_name = strip_prefix(rest[..at])
-                file.new_name = strip_prefix(rest[at + 3..])
-            } else {
-                file.old_name = strip_prefix(rest)
-                file.new_name = strip_prefix(rest)
-            }
-            files.push(move file)
+            let names = rest.split_once(" b/") ?? std.text.Pair { before: rest.clone(), after: rest }
+            let old_name = strip_prefix(names.before)
+            files.push(FilePatch { old_name, new_name: strip_prefix(names.after) })
         } else if line.starts_with("--- ") && i < lines.len() && lines[i].starts_with("+++ ") {
             // A plain unified diff has no `diff --git` line before.
             if files.is_empty() || !files[last].old_lines.is_empty() || !files[last].new_lines.is_empty() || files[last].binary {

@@ -1,36 +1,13 @@
-/// Trims and splits text at Unicode white space. The functions of the same name in `std.text` only
-/// know the ASCII spaces, and a no-break space is common in pasted code.
+/// Small text helpers. `is_blank` and `squash` know every Unicode white space, because a no-break
+/// space is common in pasted code; the functions of `std.text` only know the ASCII ones.
 namespace ribbon.text
 
-/// `std.text.is_whitespace`, but settled without a call for a space and for the visible ASCII
-/// characters: the context rows ask it for every line above the screen.
-pub fn is_space(c: std.text.Char) -> bool {
-    c == ' ' || ((c < '!' || c > '~') && std.text.is_whitespace(c))
-}
-
-/// The length of the white space at the start.
-priv fn leading(s: str) -> u64 {
-    for (at, c) in s.char_indices() {
-        if !is_space(c) { return at }
+pub fn is_blank(s: str) -> bool {
+    for c in s.chars() {
+        if !std.text.is_whitespace(c) { return false }
     }
-    s.len()
+    true
 }
-
-pub fn trim_start(s: str) -> view str { s[leading(s)..] }
-
-pub fn trim_end(s: str) -> view str {
-    let end = s.len()
-    while end > 0 {
-        let at = s.char_start_before(end)
-        if !std.text.is_whitespace(s.decode_char(at).c) { break }
-        end = at
-    }
-    s[..end]
-}
-
-pub fn trim(s: str) -> view str { trim_end(trim_start(s)) }
-
-pub fn is_blank(s: str) -> bool { leading(s) == s.len() }
 
 /// The words of the text with one space between them, and none around them.
 pub fn squash(s: str) -> str {
@@ -46,14 +23,6 @@ pub fn squash(s: str) -> str {
         out.push_char(c)
     }
     out
-}
-
-/// `s` without the `cut` characters at its start.
-pub fn trim_start_of(s: str, cut: str) -> view str {
-    for (at, c) in s.char_indices() {
-        if !cut.contains(std.text.from_scalar(c)) { return s[at..] }
-    }
-    s[s.len()..]
 }
 
 pub fn starts_with_any(s: str, prefixes: [str]) -> bool {

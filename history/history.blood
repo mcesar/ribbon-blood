@@ -30,34 +30,26 @@ priv fn is_commit_id(word: str) -> bool {
 /// Reads `git blame --porcelain` output.
 pub fn parse_porcelain(output: str) -> Blame {
     let blame = Blame { lines: Map.new(), commits: Map.new() }
-    // The commit and final line (1-based) of the line being read, and the details of a commit
-    // seen for the first time.
-    let current: Option<(str, u64)> = .None
-    let details: Option<Commit> = .None
+    // The commit and the final line (1-based) of the line being read. Git gives the details of a
+    // commit only the first time.
+    let commit = Commit { id: "" }
+    let line: u64 = 0
     for text in ribbon.model.split_lines(output) {
         if text.starts_with("\t") {
-            if std.mem.take(mut details) is .Some(commit) { blame.commits.insert(commit.id.clone(), commit) }
-            if std.mem.take(mut current) is .Some((id, line)) {
-                blame.lines.insert(line.saturating_sub(1), id)
-            }
+            blame.lines.insert(line.saturating_sub(1), commit.id.clone())
+            blame.commits.insert(commit.id.clone(), commit.clone())
             continue
         }
-        let words = text.split(" ")
-        if is_commit_id(words[0]) {
-            let line = std.num.parse_u64(words.get(2) ?? "1") ?? 1
-            current = .Some((words[0].clone(), line))
-            if !blame.commits.contains(words[0]) { details = .Some(Commit { id: words[0].clone() }) }
-            continue
-        }
-        if std.mem.take(mut details) is .Some(commit) {
-            let value = if text.len() > words[0].len() { text[words[0].len() + 1..].clone() } else { "" }
-            match words[0] {
-                "author" => { commit.author = value }
-                "author-time" => { commit.time = std.num.parse_i64(value) ?? 0 }
-                "summary" => { commit.summary = value }
-                _ => {}
+        let words = text.split_once(" ") ?? std.text.Pair { before: text.clone(), after: "" }
+        match words.before {
+            "author" => { commit.author = words.after }
+            "author-time" => { commit.time = std.num.parse_i64(words.after) ?? 0 }
+            "summary" => { commit.summary = words.after }
+            id if is_commit_id(id) => {
+                commit = blame.commits.lookup(id) ?? Commit { id: id.clone() }
+                line = std.num.parse_u64(words.after.split(" ").get(1) ?? "") ?? 0
             }
-            details = .Some(move commit)
+            _ => {}
         }
     }
     blame

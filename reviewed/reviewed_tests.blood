@@ -69,7 +69,7 @@ fn run_step(path: str, op: Op) -> Option<str> needs { std.sys.Fs, std.sys.Clock 
 
 /// True when the Rust code can read the file only because it skips fields of the wrong type.
 fn has_wrong_types(path: str) -> bool needs { std.sys.Fs } {
-    let text = std.sys.Fs.read_text(path) ?? "null"
+    let text = std.sys.Fs.read_text(path) ?? "{}"
     let .Ok(value) = try ribbon.fields.parse(text) else { return false }
     let .Ok(f) = try ribbon.fields.Fields.of(value, "it") else { return true }
     let .Ok(marks) = try f.take_list("reviewed") else { return true }

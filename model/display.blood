@@ -302,8 +302,3 @@ pub fn ScrollMap.position_of_row(s: ScrollMap, row: u64, old_side: bool) -> u64 
     }
     s.total
 }
-
-/// The scroll position where the scroll block starting at old row `a0` and new row `b0` begins.
-pub fn ScrollMap.block_start(s: ScrollMap, a0: u64, b0: u64) -> Option<u64> {
-    s.segments.find({ seg => seg.a0 == a0 && seg.b0 == b0 }).map({ move seg => seg.start })
-}

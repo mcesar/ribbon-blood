@@ -47,8 +47,7 @@ priv fn page(text: str) needs { std.sys.Env, std.sys.Process } fails { Error } {
     // In ribbon's own process group: less reads its keys from the terminal.
     let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
     let less = std.sys.spawn_io(cmd, options) catch {
-        std.sys.IoError { kind: .NotFound, .. } => fail Error { message: "exec: \"less\": executable file not found in $$PATH" }
-        e => fail Error { message: "$e" }
+        e => fail Error { message: "cannot run less: $e" }
     }
     // less can end before it reads everything.
     let _ = try less.write_all(text)
@@ -61,9 +60,9 @@ priv fn page(text: str) needs { std.sys.Env, std.sys.Process } fails { Error } {
 
 /// The width and height in the header of a PNG.
 priv fn png_size(data: [u8]) -> (u64, u64) fails { Error } {
-    if data.len() < 8 { fail Error { message: "unexpected EOF" } }
-    if !data[..8].eq(b"\x89PNG\r\n\x1a\n") { fail Error { message: "png: invalid format: not a PNG file" } }
-    if data.len() < 24 { fail Error { message: "unexpected EOF" } }
+    if data.len() < 24 || !data[..8].eq(b"\x89PNG\r\n\x1a\n") {
+        fail Error { message: "not a PNG file" }
+    }
     (std.bytes.load_u32_be(data, 16).to_u64(), std.bytes.load_u32_be(data, 20).to_u64())
 }
 
@@ -112,20 +111,8 @@ priv fn view_image(data: [u8]) needs { std.sys.Fs, std.sys.Stdio, std.sys.Tty, s
         std.sys.Tty.restore(input, before)?
         if shown is .Err(e) { fail e }
     } catch {
-        std.sys.IoError { kind, .. } => fail Error { message: terminal_problem(kind) }
+        std.sys.IoError { kind, .. } => fail Error { message: "cannot use the terminal: $kind" }
     }
-}
-
-/// What the system says of /dev/null as a terminal.
-const NO_SUCH_DEVICE: i32 = 19
-
-/// Why the input can't be used as a terminal, in the words of the system.
-priv fn terminal_problem(kind: std.sys.IoKind) -> str {
-    if kind is .Other(code) {
-        if code == std.os.ENOTTY { return "inappropriate ioctl for device" }
-        if code == NO_SUCH_DEVICE { return "operation not supported by device" }
-    }
-    "$kind"
 }
 
 /// Draws the image, at each new size of the terminal, until a key closes it.

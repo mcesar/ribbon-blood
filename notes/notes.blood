@@ -145,7 +145,7 @@ pub fn taken(notes_file: str) -> Set<str> needs { std.sys.Fs, std.sys.Process } 
     let dir = taken_dir(notes_file)
     for entry in std.sys.Fs.list(dir) ?? [] {
         let text = std.sys.Fs.read_text(std.path.join(dir, entry.name)) ?? ""
-        let pid = std.num.parse_u64(ribbon.text.trim(text)) ?? 0
+        let pid = std.num.parse_u64(text.trim_view()) ?? 0
         if pid > 0 && (try std.sys.Process.kill(pid, 0)).is_ok() { ids.insert(entry.name.clone()) }
     }
     ids
@@ -155,8 +155,6 @@ pub fn taken(notes_file: str) -> Set<str> needs { std.sys.Fs, std.sys.Process } 
 priv struct Document {
     version: i64 = 1
     files: Vec<FileNotes> = []
-    /// False when the file has no list, so a rewrite adds none.
-    has_files: bool = true
     other: ribbon.fields.Fields = ribbon.fields.Fields.new()
 }
 
@@ -168,8 +166,8 @@ priv struct FileNotes {
 
 priv struct Annotation {
     id: str
-    new_range: Option<(i64, i64)>
-    old_range: Option<(i64, i64)>
+    new_range: Option<(u64, u64)>
+    old_range: Option<(u64, u64)>
     anchor: Option<str>
     summary: str
     rationale: str
@@ -178,36 +176,30 @@ priv struct Annotation {
     kind: str
     reply: str = ""
     artifact: str
-    /// `.None` when the note has no list, so a rewrite adds none.
-    thread: Option<Vec<Message>> = .None
+    /// As the file has it, so a rewrite keeps the fields ribbon does not know.
+    thread: Vec<std.json.Value> = []
     other: ribbon.fields.Fields = ribbon.fields.Fields.new()
-}
-
-priv fn take_range(mut f: ribbon.fields.Fields, name: str) -> Option<(i64, i64)> fails { ribbon.fields.Error } {
-    let .Some(ints) = f.take_ints(name)? else { return .None }
-    if ints.len() != 2 { fail .WrongType("$name does not have two numbers") }
-    .Some((ints[0], ints[1]))
 }
 
 priv fn read_annotation(value: std.json.Value) -> Annotation fails { ribbon.fields.Error } {
     let f = ribbon.fields.Fields.of(value, "an annotation")?
+    let summary = f.text("summary")?
+    if ribbon.text.is_blank(summary) {
+        fail ribbon.fields.Error { message: "each annotation needs a summary" }
+    }
     Annotation {
         id: f.text("id")?,
-        new_range: take_range(mut f, "newRange")?,
-        old_range: take_range(mut f, "oldRange")?,
+        new_range: f.take_range("newRange")?,
+        old_range: f.take_range("oldRange")?,
         anchor: f.take_text("anchor")?,
-        summary: f.text("summary")?,
+        summary,
         rationale: f.text("rationale")?,
         author: f.text("author")?,
         status: f.text("status")?,
         kind: f.text("kind")?,
         reply: f.text("reply")?,
         artifact: f.text("artifact")?,
-        thread: if f.take_list("thread")? is .Some(items) {
-            .Some([read_message(m)? for m in items])
-        } else {
-            .None
-        },
+        thread: f.take_list("thread")? ?? [],
         other: f,
     }
 }
@@ -220,23 +212,20 @@ priv fn read_message(value: std.json.Value) -> Message fails { ribbon.fields.Err
 priv fn read_file(value: std.json.Value) -> FileNotes fails { ribbon.fields.Error } {
     let f = ribbon.fields.Fields.of(value, "a file")?
     let path = f.text("path")?
+    if ribbon.text.is_blank(path) { fail ribbon.fields.Error { message: "each file needs a path" } }
     let annotations = [read_annotation(a)? for a in f.take_list("annotations")? ?? []]
     FileNotes { path, annotations, other: f }
 }
 
 priv fn read_document(text: str) -> Document fails { ribbon.fields.Error } {
-    let value = ribbon.fields.parse(text)?
-    ribbon.fields.refuse_duplicates(value)?
-    let f = ribbon.fields.Fields.of(value, "the text")?
-    let version = f.take_int("version")? ?? 0
-    let items = f.take_list("files")?
-    let has_files = items.is_some()
-    let files = [read_file(item)? for item in items ?? []]
-    Document { version, files, has_files, other: f }
+    let f = ribbon.fields.Fields.of(ribbon.fields.parse(text)?, "the text")?
+    let version = f.take_int("version")? ?? 1
+    let files = [read_file(item)? for item in f.take_list("files")? ?? []]
+    Document { version, files, other: f }
 }
 
-priv fn range_value(range: (i64, i64)) -> std.json.Value {
-    ribbon.fields.list_value([ribbon.fields.int_value(range.0), ribbon.fields.int_value(range.1)])
+priv fn range_value(range: (u64, u64)) -> std.json.Value {
+    ribbon.fields.list_value([std.json.Value.from_u64(range.0), std.json.Value.from_u64(range.1)])
 }
 
 priv fn annotation_value(a: Annotation) -> std.json.Value {
@@ -252,9 +241,7 @@ priv fn annotation_value(a: Annotation) -> std.json.Value {
     ribbon.fields.push_text(mut o, "kind", a.kind)
     ribbon.fields.push_text(mut o, "reply", a.reply)
     ribbon.fields.push_text(mut o, "artifact", a.artifact)
-    if a.thread is .Some(messages) {
-        o.push("thread", ribbon.fields.list_value([message_value(m) for m in messages]))
-    }
+    if !a.thread.is_empty() { o.push("thread", ribbon.fields.list_value(a.thread)) }
     a.other.finish(move o)
 }
 
@@ -274,59 +261,48 @@ priv fn file_value(file: FileNotes) -> std.json.Value {
 
 priv fn document_value(doc: Document) -> std.json.Value {
     let o = std.json.object()
-    if doc.version != 0 { o.push("version", ribbon.fields.int_value(doc.version)) }
-    if doc.has_files || !doc.files.is_empty() {
-        o.push("files", ribbon.fields.list_value([file_value(file) for file in doc.files]))
-    }
+    o.push("version", ribbon.fields.int_value(doc.version))
+    o.push("files", ribbon.fields.list_value([file_value(file) for file in doc.files]))
     doc.other.finish(move o)
-}
-
-priv fn check_range(range: Option<(i64, i64)>, name: str) fails { Error } {
-    if range is .Some((first, last)) && (first < 1 || first > last) {
-        fail Error { message: "$name must be [start, end] with 1-based line numbers" }
-    }
-}
-
-priv fn unless_blank(text: str) -> str {
-    if ribbon.text.is_blank(text) { "" } else { text.clone() }
 }
 
 /// Reads the notes in a file's text.
 pub fn parse(text: str, editable: bool) -> Vec<Note> fails { Error } {
-    let doc = try { read_document(text)? } catch { e => { fail Error { message: e.message() } } }
-    let notes: Vec<Note> = []
-    for file in doc.files {
-        if ribbon.text.is_blank(file.path) { fail Error { message: "each file needs a path" } }
-        for a in file.annotations {
-            if ribbon.text.is_blank(a.summary) { fail Error { message: "each annotation needs a summary" } }
-            check_range(a.new_range, "newRange")?
-            check_range(a.old_range, "oldRange")?
-            // A note with both ranges sits on the new side.
-            let (first, last) = a.new_range ?? (a.old_range ?? (1, 1))
-            notes.push(Note {
-                id: unless_blank(a.id),
-                path: file.path.clone(),
-                old_side: a.new_range.is_none() && a.old_range.is_some(),
-                first: first.to_u64(),
-                last: last.to_u64(),
-                anchor: a.anchor.clone(),
-                summary: a.summary.clone(),
-                rationale: unless_blank(a.rationale),
-                author: unless_blank(a.author),
-                status: unless_blank(a.status),
-                reply: unless_blank(a.reply),
-                kind: unless_blank(a.kind),
-                artifact: artifact_path(a.artifact),
-                thread: [m.clone() for m in a.thread ?? [] if !ribbon.text.is_blank(m.text)],
-                editable,
-            })
+    try {
+        let doc = read_document(text)?
+        let notes: Vec<Note> = []
+        for file in doc.files {
+            for a in file.annotations { notes.push(to_note(a, file.path, editable)?) }
         }
+        notes
+    } catch { ribbon.fields.Error { message } => { fail Error { message } } }
+}
+
+priv fn to_note(a: Annotation, path: str, editable: bool) -> Note fails { ribbon.fields.Error } {
+    // A note with both ranges sits on the new side.
+    let (first, last) = a.new_range ?? (a.old_range ?? (1, 1))
+    let thread = [read_message(m)? for m in a.thread]
+    Note {
+        id: a.id.clone(),
+        path: path.clone(),
+        old_side: a.new_range.is_none() && a.old_range.is_some(),
+        first,
+        last,
+        anchor: a.anchor.clone(),
+        summary: a.summary.clone(),
+        rationale: a.rationale.clone(),
+        author: a.author.clone(),
+        status: a.status.clone(),
+        reply: a.reply.clone(),
+        kind: a.kind.clone(),
+        artifact: artifact_path(a.artifact),
+        thread: [m.clone() for m in thread if !ribbon.text.is_blank(m.text)],
+        editable,
     }
-    notes
 }
 
 /// The text of a file, or `.None` when there is no file.
-priv fn read_if_there(path: str) -> Option<str> needs { std.sys.Fs } fails { Error } {
+pub fn read_if_there(path: str) -> Option<str> needs { std.sys.Fs } fails { Error } {
     try { .Some(std.sys.Fs.read_text(path)?) } catch {
         std.sys.IoError { kind, .. } if kind is .NotFound => .None,
         std.sys.IoError { kind, .. } => { fail Error { message: "cannot read $path: $kind" } }
@@ -346,11 +322,8 @@ pub fn load(path: str, editable: bool) -> Vec<Note> needs { std.sys.Fs } fails {
 /// program (Claude) made since are kept, and a file that is not a notes file is not touched.
 priv fn open_document(path: str) -> Document needs { std.sys.Fs } fails { Error } {
     let .Some(text) = read_if_there(path)? else { return Document {} }
-    if ribbon.text.trim(text) == "null" {
-        fail Error { message: "$path is not a notes file; fix it or move it away: it holds only null" }
-    }
     try { read_document(text)? } catch {
-        e => { fail Error { message: "$path is not a notes file; fix it or move it away: ${e.message()}" } }
+        e => { fail Error { message: "$path is not a notes file; fix it or move it away: ${e.message}" } }
     }
 }
 
@@ -374,7 +347,7 @@ pub fn write_json<T: std.Json>(path: str, value: T) needs { std.sys.Fs } fails {
 /// Writes a note to the notes file.
 pub fn add(path: str, note: Note) needs { std.sys.Fs } fails { Error, std.sys.IoError } {
     let doc = open_document(path)?
-    let range = (note.first.to_i64(), note.last.to_i64())
+    let range = (note.first, note.last)
     let a = Annotation {
         id: note.id.clone(),
         new_range: if note.old_side { .None } else { .Some(range) },
@@ -395,8 +368,8 @@ pub fn add(path: str, note: Note) needs { std.sys.Fs } fails { Error, std.sys.Io
     write_json(path, document_value(doc))?
 }
 
-/// Changes the notes with this id. Without one it still writes the file, and gives false.
-priv fn edit(path: str, id: str, change: (mut Annotation) -> ()) -> bool
+/// Changes the notes with this id.
+priv fn edit(path: str, id: str, change: (mut Annotation) -> ())
     needs { std.sys.Fs } fails { Error, std.sys.IoError }
 {
     let doc = open_document(path)?
@@ -409,34 +382,30 @@ priv fn edit(path: str, id: str, change: (mut Annotation) -> ()) -> bool
             }
         }
     }
+    if !found { fail Error { message: "no note $id in $path" } }
     write_json(path, document_value(doc))?
-    found
 }
 
 /// Sets a note's status, such as "open" or "dismissed" for a finding.
 pub fn set_status(path: str, id: str, status: str) needs { std.sys.Fs } fails { Error, std.sys.IoError } {
-    let _ = edit(path, id) { mut a => a.status = status.clone() }?
+    edit(path, id) { mut a => a.status = status.clone() }?
 }
 
 /// Sets a note's reply and marks it done.
 pub fn answer(path: str, id: str, reply: str) needs { std.sys.Fs } fails { Error, std.sys.IoError } {
-    let found = edit(path, id) { mut a =>
+    edit(path, id) { mut a =>
         a.reply = reply.clone()
         a.status = "done"
     }?
-    if !found { fail Error { message: "no note $id in $path" } }
 }
 
 /// Adds the person's message to a note's thread and opens the note again, so the Claude session
 /// that answered it answers again.
 pub fn follow_up(path: str, id: str, text: str) needs { std.sys.Fs } fails { Error, std.sys.IoError } {
-    let found = edit(path, id) { mut a =>
-        let thread = std.mem.take(mut a.thread) ?? []
-        thread.push(Message { author: "you", text: text.clone() })
-        a.thread = .Some(move thread)
+    edit(path, id) { mut a =>
+        a.thread.push(message_value(Message { author: "you", text: text.clone() }))
         a.status = "open"
     }?
-    if !found { fail Error { message: "no note $id in $path" } }
 }
 
 /// Deletes a note, and a file entry left with no notes.
@@ -449,7 +418,7 @@ pub fn remove(path: str, id: str) needs { std.sys.Fs } fails { Error, std.sys.Io
 
 /// A new note id: the time in milliseconds, which is unique enough for one person's notes.
 pub fn new_id() -> str needs { std.sys.Clock } {
-    "n${std.num.max(std.sys.Clock.wall().ns / 1_000_000, 0)}"
+    "n${std.sys.Clock.wall().ns / 1_000_000}"
 }
 
 /// The zero-based line a note sits under: the last line of its range, or, when that line's text is

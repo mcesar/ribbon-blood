@@ -12,24 +12,22 @@ priv struct Goto {
 }
 
 priv fn line_number(text: str) -> Option<u64> {
-    let digits = ribbon.text.trim(text)
-    if digits.starts_with("+") { digits = digits[1..] }
-    (try std.num.parse_u64(digits)).ok().filter { n => n > 0 && n <= std.i64.MAX.to_u64() }
+    (try std.num.parse_u64(text.trim_view())).ok().filter { n => n > 0 }
 }
 
 /// Reads what follows `:`: an optional path and colon, an optional `o` for the old side, then a line
 /// or a range of lines.
 priv fn parse_goto(typed: str) -> Goto fails { Refused } {
-    let text = ribbon.text.trim(typed).to_owned()
+    let text = typed.trim_view().to_owned()
     let lines: view str = text
     let path: Option<str> = .None
     if (try text.rfind(":")).ok() is .Some(at) {
-        let name = ribbon.text.trim(text[..at])
+        let name = text[..at].trim_view()
         if !name.is_empty() { path = .Some(name.to_owned()) }
-        lines = ribbon.text.trim(text[at + 1..])
+        lines = text[at + 1..].trim_view()
     }
     let old_side = lines.starts_with("o")
-    if old_side { lines = ribbon.text.trim_start(lines[1..]) }
+    if old_side { lines = lines[1..] }
     let ends = if lines.find_byte_from(0, { b => b == '-' || b == ',' }) is .Some(at) {
         (line_number(lines[..at]), line_number(lines[at + 1..]))
     } else {
@@ -56,72 +54,29 @@ pub fn App.copy_change(mut a: App) needs { std.sys.Env, std.sys.Process, std.sys
     a.copy_text(text, what)
 }
 
-/// The lines of one side in some rows. In the unified column, the old or the new ones.
-priv fn App.lines_in(a: App, old_side: bool, rows: ribbon.edits.Range) -> Vec<LineRef> {
-    let out: Vec<LineRef> = []
-    for row in rows.start..rows.end {
-        if a.line_of(old_side, row) is .Some(l) && l.part == 0 && l.is_old == old_side { out.push(l) }
-    }
-    out
-}
-
-/// The number a patch gives for a side: its first line, or with no lines the last line above.
-priv fn App.patch_start(a: App, old_side: bool, lines: [LineRef], first_row: u64, file: u64) -> u64 {
-    if !lines.is_empty() { return lines[0].line + 1 }
-    let row = first_row
-    while row > 0 {
-        row -= 1
-        if a.line_of(old_side, row) is .Some(l) && l.part == 0 && l.is_old == old_side && l.file == file { return l.line + 1 }
-        if a.stream.side(old_side)[row] is .Header { .. } { return 0 }
-    }
-    0
-}
-
-/// The block that holds a line (or a stream row, for the blocks of the stream) of one side.
-priv fn selection_block_at(blocks: [ribbon.model.Block], old_side: bool, at: u64) -> Option<u64> {
-    blocks.find_index { b =>
-        let span = block_span(b, old_side)
-        span.start <= at && at < span.end
-    }
-}
-
 /// The change that holds the selection, or else the current one, as a patch. With one side alone,
 /// that side's lines. Gives the text, and what it is.
 priv fn App.change_text(a: App) -> Option<(str, str)> {
-    let current = a.current_change()
-    if current == 0 { return .None }
-    let index = current - 1
-    if a.selection is .Some(s) {
-        index = selection_block_at(a.stream.blocks, s.old_side, s.bounds().0.row) ?? index
-    }
-    let block = a.stream.blocks[index]
-    let old_lines = a.lines_in(true, block_span(block, true))
-    let new_lines = a.lines_in(false, block_span(block, false))
-    if old_lines.is_empty() && new_lines.is_empty() { return .None }
-    let file = if old_lines.is_empty() { new_lines[0].file } else { old_lines[0].file }
+    let (file, block) = a.blocks_in_selection().get_cloned(0) ?? a.current_change_at()?
     let diff: view FileDiff = a.files[file].diff
-    let old_text = [diff.model.old[l.line].clone() for l in old_lines]
-    let new_text = [diff.model.new[l.line].clone() for l in new_lines]
-    if !a.unified && a.panes is .Old { return .Some((std.text.join(old_text, "\n"), "old lines")) }
-    if !a.unified && a.panes is .New { return .Some((std.text.join(new_text, "\n"), "new lines")) }
-    let old_start = a.patch_start(true, old_lines, block.a0, file)
-    let new_start = a.patch_start(false, new_lines, block.b0, file)
+    let b = diff.model.blocks[block]
+    let old_lines = diff.model.old.view_of()[b.a0..b.a1]
+    let new_lines = diff.model.new.view_of()[b.b0..b.b1]
+    if !a.unified && a.panes is .Old { return .Some((std.text.join(old_lines.to_vec(), "\n"), "old lines")) }
+    if !a.unified && a.panes is .New { return .Some((std.text.join(new_lines.to_vec(), "\n"), "new lines")) }
+    // With no lines on a side, a patch gives the line above.
+    let old_start = if old_lines.is_empty() { b.a0 } else { b.a0 + 1 }
+    let new_start = if new_lines.is_empty() { b.b0 } else { b.b0 + 1 }
     let patch = "--- a/${diff.old_name}\n+++ b/${diff.new_name}\n"
     patch.push("@@ -$old_start,${old_lines.len()} +$new_start,${new_lines.len()} @@\n")
-    for line in old_text { patch.push("-$line\n") }
-    for line in new_text { patch.push("+$line\n") }
+    for line in old_lines { patch.push("-$line\n") }
+    for line in new_lines { patch.push("+$line\n") }
     .Some((move patch, "change"))
 }
 
-/// The whole path of a file. The shell's name for the current folder is used when it is right, so a
-/// folder reached through a link keeps its name.
-priv fn absolute(path: str) -> str needs { std.sys.Env, std.sys.Fs } {
-    if std.path.is_abs(path) { return std.path.normalize(path) }
-    let here = (try std.sys.Fs.resolve(".")).ok()
-    if std.sys.Env.var("PWD") is .Some(named) && std.path.is_abs(named) && (try std.sys.Fs.resolve(named)).ok() == here {
-        here = .Some(named.clone())
-    }
-    if here is .Some(folder) { std.path.normalize(std.path.join(folder, path)) } else { path.clone() }
+/// The whole path of a file.
+priv fn absolute(path: str) -> str needs { std.sys.Fs } {
+    std.path.normalize(std.path.join(std.sys.Fs.resolve(".") ?? "", path))
 }
 
 /// The key after `y` without a selection.
@@ -144,15 +99,10 @@ pub fn App.apply_copy_menu(mut a: App, key: Key) needs { std.sys.Env, std.sys.Fs
     }
 }
 
-/// What is at a path, after links.
-priv fn stat_of(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
-    (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))).ok()
-}
-
 /// `e`: opens the focus line in the editor, after this event.
 pub fn App.request_edit(mut a: App) needs { std.sys.Fs } {
     let .Some((file, line)) = a.focus() else { return a.say("no line to open") }
-    if a.files[file].diff.path is .Some(path) && stat_of(path).is_some() {
+    if a.files[file].diff.path is .Some(path) && (std.sys.Fs.exists(path) ?? false) {
         a.pending_edit = .Some(PendingEdit { path: path.clone(), line })
         return
     }
@@ -166,16 +116,12 @@ pub fn App.request_edit(mut a: App) needs { std.sys.Fs } {
 /// Typing after `:`.
 pub fn App.apply_goto_key(mut a: App, key: Key) {
     let .Some(text) = std.mem.take(mut a.goto_text) else { return }
-    if key.code == terminal.KEY_ESCAPE || key.is_ctrl('c') || (key.code == terminal.KEY_BACKSPACE && text.is_empty()) { return }
-    if key.code == terminal.KEY_ENTER {
+    if key.cancels() || (key.code == ui.tokens.KEY_BACKSPACE && text.is_empty()) { return }
+    if key.code == ui.tokens.KEY_ENTER {
         a.go_to_lines(text) catch { Refused { message } => a.fail(message) }
         return
     }
-    if key.code == terminal.KEY_BACKSPACE {
-        text = drop_last(text)
-    } else if key.text() is .Some(typed) {
-        text.push(typed)
-    }
+    type_at_end(mut text, key)
     a.goto_text = .Some(move text)
 }
 
@@ -197,12 +143,7 @@ priv fn App.go_to_lines(mut a: App, text: str) fails { Refused } {
 priv fn App.file_like(a: App, path: str, old_side: bool) -> u64 fails { Refused } {
     try { a.file_named(path, old_side)? } catch {
         exact => {
-            let words = std.text.lower(path).replace("/", " ").split(" ")
-            let files = a.files.view_of()
-            let found = [
-                i for i in 0..files.len()
-                if ribbon.search.has_all_words(std.text.lower(files[i].diff.name(old_side)), words)
-            ]
+            let found = a.files_with_words(path.replace("/", " "), old_side)
             match found.len() {
                 0 => fail exact,
                 1 => found[0],
@@ -212,52 +153,52 @@ priv fn App.file_like(a: App, path: str, old_side: bool) -> u64 fails { Refused 
     }
 }
 
+/// The files whose path holds every word of a text, in any order and case.
+pub fn App.files_with_words(a: App, text: str, old_side: bool) -> Vec<u64> {
+    let words = std.text.split_whitespace(text.lower())
+    [
+        i for i in 0..a.files.len()
+        if ribbon.search.has_all_words(a.files[i].diff.name(old_side).lower(), words)
+    ]
+}
+
 /// `v`: selects whole lines with the keyboard, from the first changed line on screen (or the current
 /// selection), on the side alone or the new side.
 pub fn App.start_visual(mut a: App) {
-    let old_side = a.panes is .Old
-    let from: Option<u64> = .None
     if a.selection is .Some(s) {
-        old_side = s.old_side
-        from = .Some(s.bounds().0.row)
-    } else {
-        from = a.first_shown_line(old_side)
+        let row = s.bounds().0.row
+        return a.select_rows(s.old_side, row, row)
     }
-    let .Some(row) = from else { return a.say("no line on screen to select") }
-    a.visual = true
-    a.visual_anchor = SideRow { old_side, row }
-    a.set_visual_head(row)
+    let old_side = a.panes is .Old
+    let .Some(row) = a.first_shown_line(old_side) else { return a.say("no line on screen to select") }
+    a.select_rows(old_side, row, row)
 }
 
 /// A key of a keyboard selection: j/k (and arrows) move its end by one line, o swaps its two ends,
 /// J/K move the whole selection by one line. The view follows the end. False for keys that are not
 /// about the selection.
 pub fn App.apply_visual_key(mut a: App, key: Key) -> bool {
-    let SideRow { old_side, row: anchor } = a.visual_anchor
-    let head = if a.selection is .Some(s) { s.head.row } else { anchor }
-    let code = key.code
-    let down = code == 'j' || code == terminal.KEY_DOWN
-    let target = if down || code == 'k' || code == terminal.KEY_UP {
-        let .Some(next) = a.next_line_row(old_side, head, down) else { return true }
-        next
-    } else if code == 'o' {
-        a.visual_anchor = SideRow { old_side, row: head }
-        anchor
-    } else if code == 'J' || code == 'K' {
-        let .Some(new_anchor) = a.next_line_row(old_side, anchor, code == 'J') else { return true }
-        let .Some(new_head) = a.next_line_row(old_side, head, code == 'J') else { return true }
-        a.visual_anchor = SideRow { old_side, row: new_anchor }
-        new_head
-    } else {
-        return false
+    let .Some(s) = a.selection else { return false }
+    let old_side = s.old_side
+    let (from, to) = (s.anchor.row, s.head.row)
+    let (anchor, head) = match key.code {
+        'j' | ui.tokens.KEY_DOWN => (from, a.next_line_row(old_side, to, true)),
+        'k' | ui.tokens.KEY_UP => (from, a.next_line_row(old_side, to, false)),
+        'o' => (to, from),
+        'J' => (a.next_line_row(old_side, from, true), a.next_line_row(old_side, to, true)),
+        'K' => (a.next_line_row(old_side, from, false), a.next_line_row(old_side, to, false)),
+        _ => return false,
     }
-    a.set_visual_head(target)
-    a.follow_row(old_side, target)
+    // At an end of the stream, J and K don't shorten the selection.
+    if key.code is 'J' | 'K' && (anchor == from || head == to) { return true }
+    a.select_rows(old_side, anchor, head)
+    a.follow_row(old_side, head)
     true
 }
 
-/// Finds the query in every shown line of both sides, in scroll order.
-pub fn App.update_matches(mut a: App) {
+/// Finds the query in every shown line of both sides, in scroll order. The first match at or after
+/// the scroll position `from` is the current one.
+pub fn App.update_matches(mut a: App, from: u64) {
     let .Some(search) = std.mem.take(mut a.search) else { return }
     // Each match with its scroll position.
     let ranked: Vec<(u64, ribbon.search.Match)> = []
@@ -276,15 +217,8 @@ pub fn App.update_matches(mut a: App) {
     }
     // The sort keeps the order of equal ones: the old side first, then by row and first byte.
     ranked.sort_by_key { r => r.0 }
+    search.current = ranked.find_index({ r => r.0 >= from }) ?? 0
     search.matches = [m for (_, m) in ranked]
-    search.current = 0
-    a.search = .Some(move search)
-}
-
-/// Makes the first match at or after a scroll position the current one.
-pub fn App.current_from(mut a: App, position: u64) {
-    let .Some(search) = std.mem.take(mut a.search) else { return }
-    search.current = search.matches.find_index({ m => a.stream.scroll.position_of_row(m.row, m.old_side) >= position }) ?? 0
     a.search = .Some(move search)
 }
 
@@ -328,7 +262,7 @@ pub fn App.step_match(mut a: App, forward: bool) {
 /// Typing the query: the view follows the first match after where the search started.
 pub fn App.apply_search_key(mut a: App, key: Key) {
     let .Some(search) = std.mem.take(mut a.search) else { return }
-    if key.code == terminal.KEY_ENTER {
+    if key.code == ui.tokens.KEY_ENTER {
         if search.query.is_empty() { return }
         if search.matches.is_empty() {
             let hint = if a.whole_file { "" } else { " (folded lines are not searched; c shows the whole file)" }
@@ -339,30 +273,25 @@ pub fn App.apply_search_key(mut a: App, key: Key) {
         return
     }
     let origin = search.origin
-    let backspace = key.code == terminal.KEY_BACKSPACE
-    if key.code == terminal.KEY_ESCAPE || key.is_ctrl('c') || (backspace && search.query.is_empty()) {
+    if key.cancels() || (key.code == ui.tokens.KEY_BACKSPACE && search.query.is_empty()) {
         a.position = origin.position
         a.hscroll = origin.hscroll
         return
     }
-    if backspace {
-        search.query = drop_last(search.query)
-    } else if key.text() is .Some(typed) {
-        search.query.push(typed)
-    } else {
-        a.search = .Some(move search)
-        return
-    }
+    let changed = type_at_end(mut search.query, key)
     a.search = .Some(move search)
+    if !changed { return }
     a.position = origin.position
     a.hscroll = origin.hscroll
-    a.update_matches()
-    a.current_from(origin.position)
+    a.update_matches(origin.position)
     a.show_match()
 }
 
 /// The screen area of one side.
-pub fn App.side_area(a: App, old_side: bool) -> Rect { if old_side { a.left_area } else { a.right_area } }
+pub fn App.side_area(a: App, old_side: bool) -> Rect {
+    let parts = layout(a.screen, a.panes)
+    if old_side { parts.left } else { parts.right }
+}
 
 /// The stream row and text column under a screen cell on one side. Cells past an edge count as the
 /// nearest cell inside the side.
@@ -375,9 +304,7 @@ priv fn App.cell_at(a: App, old_side: bool, x: u64, y: u64) -> ribbon.select.Cel
     if row == 0 && a.sticky_file() is .Some(file) {
         return ribbon.select.Cell { row: a.header_row(file, old_side), column: column + a.hscroll }
     }
-    let top = a.side_top(old_side)
-    let shown = a.shown_rows(old_side, top, row + 1)
-    let at = if shown.is_empty() { top } else { shown[std.num.min(row, shown.len() - 1)] }
+    let at = a.rows_on_screen(old_side).get_cloned(row) ?? a.stream.side(old_side).len()
     // On a wrapped line, the column counts from the line start.
     let skip = if a.stream.wrap is .Some(columns) {
         a.line_of(old_side, at).map_or(0) { move l => l.part * columns }
@@ -405,23 +332,20 @@ pub fn App.select_with_mouse(mut a: App, mouse: Mouse) -> bool needs { std.sys.E
 }
 
 priv fn App.press(mut a: App, mouse: Mouse) {
-    let old_side = a.left_area.contains(mouse.x, mouse.y)
-    if !old_side && !a.right_area.contains(mouse.x, mouse.y) {
-        a.gutter = false
+    let old_side = a.side_area(true).contains(mouse.x, mouse.y)
+    if !old_side && !a.side_area(false).contains(mouse.x, mouse.y) {
         a.selection = .None
         a.dragging = false
         return
     }
     let cell = a.cell_at(old_side, mouse.x, mouse.y)
     let line = a.line_of(old_side, cell.row)
-    // A click on a line number picks that whole line; Shift extends the lines picked before, and a
-    // drag on the numbers picks more.
+    // A click on a line number picks that whole line, as `v` does; Shift extends the lines picked
+    // before, and a drag on the numbers picks more.
     if line.is_some() && a.on_line_number(old_side, mouse.x) {
-        let same_side = a.selection is .Some(s) && s.old_side == old_side
-        let extend = (mouse.mods & terminal.MOD_SHIFT) != 0 && a.gutter && same_side
-        if !extend { a.visual_anchor = SideRow { old_side, row: cell.row } }
-        a.set_visual_head(cell.row)
-        a.gutter = true
+        let extend = (mouse.mods & terminal.MOD_SHIFT) != 0 && a.visual
+        let picked = a.selection.filter { s => extend && s.old_side == old_side }
+        a.select_rows(old_side, picked.map_or(cell.row) { move s => s.anchor.row }, cell.row)
         a.dragging = true
         return
     }
@@ -435,7 +359,7 @@ priv fn App.press(mut a: App, mouse: Mouse) {
             return a.show_definition()
         }
     }
-    a.gutter = false
+    a.visual = false
     a.dragging = true
     a.selection = .Some(ribbon.select.Selection { old_side, anchor: cell, head: cell })
 }
@@ -451,26 +375,24 @@ priv fn App.drag(mut a: App, mouse: Mouse) {
         a.position += 1
     }
     let cell = a.cell_at(old_side, mouse.x, mouse.y)
-    if !a.gutter {
+    if !a.visual {
         a.selection = .Some(ribbon.select.Selection { head: cell, ..s })
     } else if a.line_of(old_side, cell.row).is_some() {
-        a.set_visual_head(cell.row)
+        a.select_rows(old_side, s.anchor.row, cell.row)
     }
 }
 
 priv fn App.release(mut a: App) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
     a.dragging = false
-    if a.gutter { return }
+    if a.visual { return }
     let .Some(s) = a.selection else { return }
     if s.anchor != s.head { return a.copy_selection() }
     let row = s.anchor.row
     // A click on a fold opens it. A click without a drag clears the old selection, and highlights
     // the word clicked (again: no longer).
     a.selection = .None
-    let rows = a.stream.side(s.old_side)
-    if row < rows.len() && rows[row] is .Fold { file, start, .. } {
-        if start is .Some(line) { a.open_fold(file, line) }
-        return
+    if a.stream.row(s.old_side, row) is .Some(.Fold { file, start, .. }) {
+        return a.open_fold(file, start)
     }
     a.highlight_clicked_word()
 }
@@ -504,7 +426,7 @@ priv fn App.highlight_clicked_word(mut a: App) {
 }
 
 /// The stream rows a selection covers.
-priv fn selection_rows(a: App, s: ribbon.select.Selection) -> ribbon.edits.Range {
+pub fn selection_rows(a: App, s: ribbon.select.Selection) -> ribbon.edits.Range {
     let (start, end) = s.bounds()
     let count = a.stream.side(s.old_side).len()
     ribbon.edits.Range { start: start.row, end: std.num.min(end.row + 1, count) }
@@ -522,11 +444,10 @@ priv fn App.selected_text(a: App, s: ribbon.select.Selection) -> Vec<str> {
             lines.push(a.files[file].diff.name(s.old_side).to_owned())
             continue
         }
-        let .Some(l) = a.line_of(s.old_side, row) else { continue }
+        let .Some(l) = a.whole_line(s.old_side, row) else { continue }
         // A wrapped line counts once.
-        let line = LineRef { part: 0, ..l }
-        if last == .Some(line) { continue }
-        last = .Some(line)
+        if last == .Some(l) { continue }
+        last = .Some(l)
         if a.selected_columns(s.old_side, row) is .Some(columns) {
             lines.push(ribbon.select.slice_columns(a.files[l.file].diff.lines(l.is_old)[l.line], columns.start, columns.end).to_owned())
         }
@@ -551,22 +472,25 @@ const SIDEWAYS_STEP: u64 = 8
 /// The new sideways scroll for a key that scrolls sideways.
 pub fn App.key_sideways(a: App, key: Key) -> Option<u64> {
     if a.wrap { return .None }
-    let half = std.num.max(a.code_width / 2, 1)
-    let left = a.hscroll.saturating_sub(SIDEWAYS_STEP)
-    let code = key.code
-    if code == 'l' || code == terminal.KEY_RIGHT { return .Some(a.hscroll + SIDEWAYS_STEP) }
-    if code == 'h' || code == terminal.KEY_LEFT { return .Some(left) }
-    if code == 'L' { return .Some(a.hscroll + half) }
-    if code == 'H' { return .Some(a.hscroll.saturating_sub(half)) }
-    if code == '0' { .Some(0) } else { .None }
+    match key.code {
+        'l' | ui.tokens.KEY_RIGHT => .Some(a.hscroll + SIDEWAYS_STEP),
+        'h' | ui.tokens.KEY_LEFT => .Some(a.hscroll.saturating_sub(SIDEWAYS_STEP)),
+        'L' => .Some(a.hscroll + a.code_width / 2),
+        'H' => .Some(a.hscroll.saturating_sub(a.code_width / 2)),
+        '0' => .Some(0),
+        _ => .None,
+    }
 }
 
 /// The new sideways scroll for a wheel that turns sideways, or that turns with Shift.
 pub fn App.wheel_sideways(a: App, mouse: Mouse) -> Option<u64> {
     if a.wrap { return .None }
     let shift = (mouse.mods & terminal.MOD_SHIFT) != 0
-    let left = a.hscroll.saturating_sub(SIDEWAYS_STEP)
-    if mouse.kind is .WheelRight || (shift && mouse.kind is .WheelDown) { return .Some(a.hscroll + SIDEWAYS_STEP) }
-    if mouse.kind is .WheelLeft || (shift && mouse.kind is .WheelUp) { return .Some(left) }
-    .None
+    match mouse.kind {
+        .WheelRight => .Some(a.hscroll + SIDEWAYS_STEP),
+        .WheelLeft => .Some(a.hscroll.saturating_sub(SIDEWAYS_STEP)),
+        .WheelDown if shift => .Some(a.hscroll + SIDEWAYS_STEP),
+        .WheelUp if shift => .Some(a.hscroll.saturating_sub(SIDEWAYS_STEP)),
+        _ => .None,
+    }
 }

@@ -36,7 +36,7 @@ pub fn explain_answer(output: str, artifact: str, written: bool) -> str fails { 
     let answer = std.json.decode<ClaudeAnswer>(output) ?? ClaudeAnswer { is_error: true }
     if answer.is_error { fail Error { message: "claude -p gave no answer:\n$output" } }
     if !written { fail Error { message: "claude -p did not write $artifact:\n${answer.result}" } }
-    ribbon.text.trim(answer.result).to_owned()
+    answer.result.trim_view().to_owned()
 }
 
 /// Runs the headless Claude for a request, and gives its answer. The default model and effort are

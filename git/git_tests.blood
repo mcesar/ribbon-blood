@@ -217,6 +217,16 @@ test "reads more blobs than a pipe holds" {
     }
 }
 
+test "gives a command its input" {
+    provide { std.sys.Host } {
+        let text = Vec.filled<u8>(300_000, 'x').to_str()?
+        assert ribbon.git.run_with_input(std.sys.command("cat"), text)?.stdout == text
+        // A program that does not read its input can still answer.
+        let refused = ribbon.git.run_with_input(std.sys.command("false"), text)?
+        assert !(refused.status is .Code(0))
+    }
+}
+
 test "parses modified and renamed entries" {
     let entries = ribbon.git.parse_raw(std.bytes.of_str(":100644 100644 aaaa bbbb M\0src/a.ts\0:100644 100644 cccc dddd R087\0old/b.ts\0new/b.ts\0"))
     assert entries.len() == 2

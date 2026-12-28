@@ -30,7 +30,7 @@ const VALUE: u8 = 2
 priv fn kind_of(word: str) -> Option<u8> {
     match word {
         "interface" | "type" | "class" | "enum" | "struct" | "trait" | "union" | "protocol" | "record" | "typedef" | "namespace" => .Some(TYPE),
-        "fn" | "func" | "function" | "def" | "macro_rules!" => .Some(FUNCTION),
+        "fn" | "func" | "function" | "def" | "macro_rules" => .Some(FUNCTION),
         "const" | "static" | "let" | "var" => .Some(VALUE),
         _ => .None,
     }
@@ -53,13 +53,12 @@ priv fn name_len(s: str) -> u64 {
     s.len()
 }
 
-/// Where the name characters at the end start. `extra` counts as one too.
-priv fn last_name_start(s: str, extra: str) -> u64 {
+/// Where the name characters at the end start.
+priv fn last_name_start(s: str) -> u64 {
     let start = s.len()
     while start > 0 {
         let at = s.char_start_before(start)
-        let c = s.decode_char(at).c
-        if !ribbon.context.is_name_char(c) && std.text.from_scalar(c) != extra { break }
+        if !ribbon.context.is_name_char(s.decode_char(at).c) { break }
         start = at
     }
     start
@@ -67,7 +66,7 @@ priv fn last_name_start(s: str, extra: str) -> u64 {
 
 /// True when `word` at `at` in `line` is not inside a longer name.
 priv fn is_whole_word(line: str, at: u64, word: str) -> bool {
-    last_name_start(line[..at], "") == at && name_len(line[at + word.len()..]) == 0
+    last_name_start(line[..at]) == at && name_len(line[at + word.len()..]) == 0
 }
 
 /// The byte offsets of the matches of `needle` in `text`, without overlap, from left to right.
@@ -92,7 +91,7 @@ pub fn word_at(line: str, column: u64) -> Option<str> {
     let at = ribbon.select.slice_columns(line, 0, column).len()
     let after = name_len(line[at..])
     if after == 0 { return .None }
-    let word = line[last_name_start(line[..at], "")..at + after].clone()
+    let word = line[last_name_start(line[..at])..at + after].clone()
     if is_name(word) { .Some(word) } else { .None }
 }
 
@@ -108,7 +107,7 @@ pub fn find_word(line: str, word: str) -> Vec<ribbon.edits.Range> {
 /// Tells how likely a line defines `name` (lower first), or nothing when it does not: the search
 /// also matches imports, comments, and prose.
 priv fn rank(text: str, name: str) -> Option<u8> {
-    let trimmed = ribbon.text.trim_start(text)
+    let trimmed = text.trim_start_view()
     if trimmed == "*" || ribbon.text.starts_with_any(trimmed, ["import ", "from ", "use ", "//", "/*", "* ", "#", "--", "\"", "'", "`"]) {
         return .None
     }
@@ -116,10 +115,11 @@ priv fn rank(text: str, name: str) -> Option<u8> {
     for at in match_indices(text, name) {
         if !is_whole_word(text, at, name) { continue }
         // In a list, as in `import {\n  type Name,\n}`, it is a use, not a definition.
-        if ribbon.text.starts_with_any(ribbon.text.trim_start(text[at + name.len()..]), [",", "}", ")"]) { continue }
-        let keyword = ribbon.text.trim_end(text[..at])
+        if ribbon.text.starts_with_any(text[at + name.len()..].trim_start_view(), [",", "}", ")"]) { continue }
+        let keyword: view str = text[..at].trim_end_view()
         if keyword.len() == at { continue }
-        if kind_of(keyword[last_name_start(keyword, "!")..]) is .Some(kind) {
+        if keyword.ends_with("macro_rules!") { keyword = keyword[..keyword.len() - 1] }
+        if kind_of(keyword[last_name_start(keyword)..]) is .Some(kind) {
             best = .Some(std.num.min(best ?? kind, kind))
         }
     }
@@ -155,7 +155,8 @@ priv fn is_method(trimmed: str, name: str) -> bool {
     let rest: view str = trimmed
     let modified = false
     loop {
-        rest = ribbon.text.trim_start(ribbon.text.trim_start_of(rest, "*"))
+        rest = rest.trim_start_view()
+        if rest.starts_with("*") { rest = std.text.trim_start_view(rest[1..]) }
         let end = name_len(rest)
         let word: view str = rest[..end]
         if word == name || !is_modifier(word) || !rest[end..].starts_with(" ") { break }
@@ -165,11 +166,11 @@ priv fn is_method(trimmed: str, name: str) -> bool {
     if !rest.starts_with(name) { return false }
     let after: view str = rest[name.len()..]
     if name_len(after) > 0 { return false }
-    after = ribbon.text.trim_start_of(after, "?!")
+    if ribbon.text.starts_with_any(after, ["?", "!"]) { after = after[1..] }
     // A field that holds a function: `name = async (a) => {`, `name: Fn = (a) => {`.
     if (try after.find(" = ")).ok() is .Some(at) {
-        let declared = ribbon.text.trim(after[..at])
-        let value = ribbon.text.trim_start(after[at + 3..])
+        let declared = after[..at].trim_view()
+        let value = after[at + 3..].trim_start_view()
         if (declared.is_empty() || declared.starts_with(":")) && !declared.contains("(") {
             return value.contains("=>") || value.starts_with("function") || value.starts_with("async ")
         }
@@ -183,7 +184,7 @@ priv fn is_method(trimmed: str, name: str) -> bool {
     let inside: view str = after[1..]
     if close_index(inside, '(', ')', 1) is .Some(close) {
         // After the parameters: a return type or a body, not `;`, `.` or `,` as after a call.
-        return ribbon.text.starts_with_any(ribbon.text.trim_start(inside[close + 1..]), [":", "{"])
+        return ribbon.text.starts_with_any(inside[close + 1..].trim_start_view(), [":", "{"])
     }
     // The parameters go on below: a method when a modifier or a typed parameter says so.
     modified || (inside.contains(":") && !inside.contains("{"))
@@ -202,8 +203,7 @@ priv fn parse_match(line: str, revision: Option<str>) -> Match fails { NotFound,
     let rest = if revision is .Some(r) { line.strip_prefix(r)?.strip_prefix(":")? } else { line.clone() }
     let file = rest.split_once(":")?
     let place = file.after.split_once(":")?
-    let digits = place.before.strip_prefix("+") ?? place.before
-    Match { path: file.before, line: std.num.parse_u64(digits)?, text: place.after }
+    Match { path: file.before, line: std.num.parse_u64(place.before)?, text: place.after }
 }
 
 /// Reads the matches of `git grep -n`, and skips the lines that are not one.
@@ -215,14 +215,14 @@ priv fn parse(output: str, revision: Option<str>) -> Vec<Match> {
     found
 }
 
-priv fn indent(line: str) -> u64 { line.len() - ribbon.text.trim_start(line).len() }
+priv fn indent(line: str) -> u64 { line.len() - line.trim_start_view().len() }
 
 /// True when line `i` and the one after it are one statement.
 priv fn continues(lines: [str], i: u64) -> bool {
-    if ribbon.text.ends_with_any(ribbon.text.trim_end(lines[i]), ["=", "(", ",", "<", "|", "&", "=>", "->", "extends", "implements", "where"]) {
+    if ribbon.text.ends_with_any(lines[i].trim_end_view(), ["=", "(", ",", "<", "|", "&", "=>", "->", "extends", "implements", "where"]) {
         return true
     }
-    i + 1 < lines.len() && ribbon.text.starts_with_any(ribbon.text.trim_start(lines[i + 1]), ["{", "|", "&", "=", ".", ")", "]", ">", "?", "where", "extends", "implements"])
+    i + 1 < lines.len() && ribbon.text.starts_with_any(lines[i + 1].trim_start_view(), ["{", "|", "&", "=", ".", ")", "]", ">", "?", "where", "extends", "implements"])
 }
 
 /// The first and last index of a definition that starts at `index`: the comment above it, and down
@@ -230,14 +230,14 @@ priv fn continues(lines: [str], i: u64) -> bool {
 priv fn extent(lines: [str], index: u64) -> (u64, u64) {
     let first = index
     while first > 0 && index - (first - 1) <= MAX_COMMENT {
-        let above = ribbon.text.trim_start(lines[first - 1])
+        let above = lines[first - 1].trim_start_view()
         if !ribbon.text.starts_with_any(above, ["//", "/*", "*", "#", "@"]) { break }
         first -= 1
     }
     let start = lines[index]
     let last_allowed = std.num.min(index + MAX_LINES, lines.len()) - 1
     // Python: `def name(...):` or `class Name:` and an indented body.
-    if ribbon.text.trim_end(start).ends_with(":") && !start.contains("{") {
+    if start.trim_end_view().ends_with(":") && !start.contains("{") {
         let last = index
         for i in index + 1..=last_allowed {
             if ribbon.text.is_blank(lines[i]) { continue }
@@ -255,7 +255,7 @@ priv fn extent(lines: [str], index: u64) -> (u64, u64) {
             if c == '{' { braces = true }
         }
         if depth > 0 { continue }
-        if braces || ribbon.text.trim_end(lines[i]).ends_with(";") || !continues(lines, i) {
+        if braces || lines[i].trim_end_view().ends_with(";") || !continues(lines, i) {
             return (first, i)
         }
     }
@@ -264,16 +264,14 @@ priv fn extent(lines: [str], index: u64) -> (u64, u64) {
 
 /// Runs git in `top`: its output, which is empty when git grep found no match.
 priv fn git(top: str, args: [str]) -> str needs { std.sys.Process } fails { LookUpError } {
-    let whole: Vec<str> = ["-C", top.clone()]
-    whole.append_move(args.to_vec())
-    let output = std.sys.run_bytes(ribbon.git.command("", whole), 0) catch {
+    let output = std.sys.run_bytes(ribbon.git.command(top, args), 0) catch {
         e => fail LookUpError { message: "cannot run git: $e" }
     }
     if output.truncated { fail LookUpError { message: "git gave too much output" } }
     match output.status {
         .Code { code: 0 } => std.text.from_utf8_lossy(output.stdout),
         .Code { code: 1 } if output.stderr.is_empty() => "",
-        _ => fail LookUpError { message: ribbon.text.trim(std.text.from_utf8_lossy(output.stderr)).to_owned() },
+        _ => fail LookUpError { message: std.text.from_utf8_lossy(output.stderr).trim() },
     }
 }
 

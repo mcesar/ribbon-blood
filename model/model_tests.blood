@@ -147,7 +147,8 @@ fn run_cases(text: str) -> Tally fails { std.Malformed, std.Overflow } {
                 context_lines = decode_lines(rest)?
                 continue
             }
-            "END" => continue,
+            // BSTART lines hold values of a function that ribbon no longer has.
+            "END" | "BSTART" => continue,
             "BLOCKS" => { got = show_blocks(head, m.blocks) }
             "QUIET" => { got = show_blocks(head, m.quiet) }
             "OI" => { got = show_inline(head, m.old_inline) }
@@ -181,10 +182,6 @@ fn run_cases(text: str) -> Tally fails { std.Malformed, std.Overflow } {
                 for r in 0..std.num.max(d.left.len(), d.right.len()) + 2 {
                     got.push(" ${scroll.position_of_row(r, true)},${scroll.position_of_row(r, false)}")
                 }
-            }
-            "BSTART" => {
-                got = "BSTART"
-                for b in d.scroll_blocks { got.push(show_option(scroll.block_start(b.a0, b.b0))) }
             }
             "CTX" => {
                 let i = std.num.parse_u64(rest.split_whitespace()[0])?

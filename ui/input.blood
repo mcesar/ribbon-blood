@@ -2,7 +2,8 @@
 namespace ribbon.ui
 
 /// A key press. A shifted character is the character itself: Shift-k is `K`, without Shift. Other
-/// keys (Space, Tab, Enter, arrows) keep Shift. Codes and modifiers are the terminal package's.
+/// keys (Space, Tab, Enter, arrows) keep Shift. Codes are those of `ui.tokens`,
+/// modifiers those of the terminal package.
 @derive(Copy, Eq)
 pub struct Key {
     pub code: u32
@@ -14,11 +15,18 @@ pub fn Key.alt(k: Key) -> bool { (k.mods & terminal.MOD_ALT) != 0 }
 pub fn Key.shift(k: Key) -> bool { (k.mods & terminal.MOD_SHIFT) != 0 }
 
 /// Tab without Shift.
-pub fn Key.is_tab(k: Key) -> bool { k.code == terminal.KEY_TAB && !k.shift() }
-pub fn Key.is_back_tab(k: Key) -> bool { k.code == terminal.KEY_TAB && k.shift() }
+pub fn Key.is_tab(k: Key) -> bool { k.code == ui.tokens.KEY_TAB && !k.shift() }
 
 /// Whether this is the character with Ctrl.
 pub fn Key.is_ctrl(k: Key, c: u32) -> bool { k.code == c && k.ctrl() }
+
+/// Whether this is Esc or Ctrl-C, which leave what is open.
+pub fn Key.cancels(k: Key) -> bool { k.code == ui.tokens.KEY_ESCAPE || k.is_ctrl('c') }
+
+/// Whether this closes a list that the key `opener` opens: Esc, Ctrl-C, `q`, or the opener again.
+pub fn Key.closes_list(k: Key, opener: u32) -> bool {
+    k.cancels() || k.code == 'q' || k.code == opener
+}
 
 /// The text the key types; `.None` for Ctrl and Alt keys and for keys that type nothing.
 pub fn Key.text(k: Key) -> Option<str> {
@@ -59,7 +67,20 @@ pub fn key_from(code: u32, mods: u8, kind: u8) -> Option<Key> {
     .Some(Key { code, mods: known })
 }
 
+/// A key that types a character at the end of a line of text, or deletes the last one. False for
+/// other keys.
+pub fn type_at_end(mut text: str, key: Key) -> bool {
+    if key.code == ui.tokens.KEY_BACKSPACE {
+        text = drop_last(text)
+    } else if key.text() is .Some(typed) {
+        text.push(typed)
+    } else {
+        return false
+    }
+    true
+}
+
 /// The text without its last character.
-pub fn drop_last(text: str) -> str {
+priv fn drop_last(text: str) -> str {
     if text.is_empty() { "" } else { text[..text.char_start_before(text.len())].clone() }
 }

@@ -29,7 +29,7 @@ pub enum Row {
     Wrap { file: u64, line: u64, part: u64 }
     /// Hidden unchanged lines. `start` is the first new line hidden, which names the fold for
     /// opening it.
-    Fold { file: u64, hidden: u64, start: Option<u64> }
+    Fold { file: u64, hidden: u64, start: u64 }
     /// One row of a note under a line. `note` is its index in the app's notes.
     Note { note: u64, part: u64 }
     /// In the unified layout, a line of the old version. `part` is above 0 when it wraps.
@@ -129,8 +129,8 @@ priv fn file_rows(file: FileDiff, index: u64, options: StreamOptions, opened: Se
     }
     let display = ribbon.model.Display.new(file.model, options.context, keep)
     let rows = FileRows {
-        left: to_rows(display.left, display.folds, index, true),
-        right: to_rows(display.right, display.folds, index, false),
+        left: to_rows(display.left, display.folds, index),
+        right: to_rows(display.right, display.folds, index),
         blocks: display.blocks.clone(),
         scroll_blocks: display.scroll_blocks.clone(),
     }
@@ -158,7 +158,7 @@ priv fn file_rows(file: FileDiff, index: u64, options: StreamOptions, opened: Se
     expand_rows(file, options.wrap, notes, rows)
 }
 
-priv fn to_rows(items: [ribbon.model.Item], folds: [ribbon.model.FoldRow], file: u64, old_side: bool) -> Vec<Row> {
+priv fn to_rows(items: [ribbon.model.Item], folds: [ribbon.model.FoldRow], file: u64) -> Vec<Row> {
     let rows = Vec.with_capacity<Row>(items.len())
     // Folds come in row order, one for each fold item.
     let fold: u64 = 0
@@ -166,13 +166,8 @@ priv fn to_rows(items: [ribbon.model.Item], folds: [ribbon.model.FoldRow], file:
         match item {
             .Line(line) => rows.push(.Line { file, line }),
             .Fold(hidden) => {
-                let start: Option<u64> = .None
-                if fold < folds.len() {
-                    let at = if old_side { folds[fold].left } else { folds[fold].right }
-                    if at == rows.len() { start = .Some(folds[fold].new_line) }
-                }
+                rows.push(.Fold { file, hidden, start: folds[fold].new_line })
                 fold += 1
-                rows.push(.Fold { file, hidden, start })
             }
             .Blank => rows.push(.Gap),
         }
@@ -199,10 +194,9 @@ priv fn unified_rows(two: FileRows) -> FileRows {
     let rows: Vec<Row> = []
     let blocks: Vec<ribbon.model.Block> = []
     let b: u64 = 0
-    let sorted = two.scroll_blocks.clone()
-    sorted.sort_by_key { s => s.b0 }
-    sorted.push(ribbon.model.Block { a0: two.left.len(), a1: two.left.len(), b0: two.right.len(), b1: two.right.len() })
-    for block in sorted {
+    let changes = two.scroll_blocks.clone()
+    changes.push(ribbon.model.Block { a0: two.left.len(), a1: two.left.len(), b0: two.right.len(), b1: two.right.len() })
+    for block in changes {
         push_without_gaps(mut rows, two.right.view_of()[b..block.b0])
         let start = rows.len()
         let shown = two.blocks.any { s => s.a0 == block.a0 && s.b0 == block.b0 }
@@ -285,10 +279,9 @@ priv fn expand_rows(file: FileDiff, wrap: Option<u64>, notes: [NoteRows], rows: 
     let right_at: Vec<u64> = []
     let a: u64 = 0
     let b: u64 = 0
-    let sorted = rows.scroll_blocks.clone()
-    sorted.sort_by_key { s => s.a0 }
-    sorted.push(ribbon.model.Block { a0: rows.left.len(), a1: rows.left.len(), b0: rows.right.len(), b1: rows.right.len() })
-    for block in sorted {
+    let changes = rows.scroll_blocks.clone()
+    changes.push(ribbon.model.Block { a0: rows.left.len(), a1: rows.left.len(), b0: rows.right.len(), b1: rows.right.len() })
+    for block in changes {
         while a < block.a0 && b < block.b0 {
             left_at.push(left.len())
             right_at.push(right.len())
@@ -327,32 +320,35 @@ pub fn Stream.side(s: Stream, old_side: bool) -> [Row] {
     if old_side { s.left.view_of() } else { s.right.view_of() }
 }
 
-/// The file title to pin at the top: the file at the top of the view, unless its own header row is
-/// already there.
-pub fn Stream.sticky_file(s: Stream, top: u64, old_side: bool) -> Option<u64> {
-    let rows = s.side(old_side)
-    if top >= rows.len() || rows[top] is .Header { .. } { return .None }
-    let i = top
-    while i > 0 {
-        i -= 1
-        if rows[i] is .Header { file } { return .Some(file) }
-    }
-    .Some(0)
+/// A row of one side; `.None` past the end.
+pub fn Stream.row(s: Stream, old_side: bool, at: u64) -> Option<Row> {
+    if old_side { s.left.get_cloned(at) } else { s.right.get_cloned(at) }
 }
 
-/// The scroll positions that put each shown change a few rows below the top.
+/// The file title to pin at the top: the file at the top of the view, unless its own title row is
+/// already there.
+pub fn Stream.sticky_file(s: Stream, position: u64) -> Option<u64> {
+    let (top, _) = s.scroll.tops(position)
+    if top >= s.left.len() || s.left[top] is .Header { .. } { return .None }
+    .Some(s.file_at(position))
+}
+
+/// The scroll position that puts a change `scroll_off` rows below the top.
+pub fn Stream.change_start(s: Stream, change: ribbon.model.Block, scroll_off: u64) -> u64 {
+    // A change that only removes lines has rows on the old side alone.
+    let old_side = change.b0 == change.b1
+    let row = if old_side { change.a0 } else { change.b0 }
+    s.scroll.position_of_row(row, old_side).saturating_sub(scroll_off)
+}
+
+/// The scroll position of each change, in order.
 pub fn Stream.change_starts(s: Stream, scroll_off: u64) -> Vec<u64> {
-    let starts: Vec<u64> = []
-    for b in s.blocks {
-        let start: Option<u64> = if s.unified { .Some(s.scroll.position_of_row(b.b0, false)) } else { s.scroll.block_start(b.a0, b.b0) }
-        if start is .Some(p) { starts.push(p.saturating_sub(scroll_off)) }
-    }
-    starts
+    [s.change_start(b, scroll_off) for b in s.blocks]
 }
 
 /// The scroll position that puts a file's header at the top.
 pub fn Stream.header_position(s: Stream, file: u64) -> u64 {
-    if file >= s.headers.len() { return 0 }
+    if s.headers.is_empty() { return 0 }
     s.scroll.position_of_row(s.headers[file], true)
 }
 

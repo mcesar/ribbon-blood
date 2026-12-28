@@ -1,4 +1,4 @@
-/// Runs the cases that a small Rust program made with the original ribbon's `tour.rs`.
+/// Runs the cases of rust_cases.jsonl: the text of a tour file, and the tour or the error it gives.
 namespace ribbon.tour.tests
 
 @derive(std.Json)
@@ -31,11 +31,6 @@ fn stops_value(tour: ribbon.tour.Tour) -> std.json.Value {
 fn check(c: Case, mut t: ribbon.fields.tests.Tally) {
     let tour = try { ribbon.tour.parse(c.text)? } catch {
         e => {
-            // The Rust code skipped fields of the wrong type, and ribbon refuses them.
-            if e.message.starts_with("not a tour") {
-                t.skipped += 1
-                return
-            }
             let got = if e.message.starts_with("not valid JSON") { "not valid JSON" } else { e.message.clone() }
             let want = c.out.err.clone() ?? "no error"
             t.expect(got == want, "${c.text}: $got, want $want")
@@ -47,7 +42,7 @@ fn check(c: Case, mut t: ribbon.fields.tests.Tally) {
     t.expect(ribbon.fields.tests.same(stops_value(tour), c.out.stops.clone() ?? std.json.Value.Null), "${c.text}: stops")
 }
 
-test "matches the Rust cases" {
+test "matches the cases" {
     provide { std.sys.Host } {
         let t = ribbon.fields.tests.Tally.new()
         for line in std.sys.Fs.read_text("tour/testdata/rust_cases.jsonl")?.lines() {
@@ -57,7 +52,6 @@ test "matches the Rust cases" {
         t.print("tour")
         assert t.wrong.is_empty()
         assert t.cases == 3014
-        assert t.skipped <= 243
     }
 }
 

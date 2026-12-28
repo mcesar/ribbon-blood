@@ -3,39 +3,26 @@
 namespace ribbon.fields
 
 /// Why a text is not what a reader wanted.
-pub enum Error {
-    /// The text is not JSON.
-    Syntax(str)
-    /// A field has a value of another type.
-    WrongType(str)
-}
+pub struct Error { pub message: str }
 
-pub fn Error.message(e: Error) -> str {
-    match e {
-        .Syntax(m) => "not valid JSON: $m",
-        .WrongType(m) => m.clone(),
-    }
-}
-
-/// Reads one JSON value.
+/// Reads one JSON value. An object that has two fields with one name is refused: nobody can tell
+/// which one counts.
 pub fn parse(text: str) -> std.json.Value fails { Error } {
-    try {
-        // Only this reader can refuse lone surrogates, and only the other one keeps the exact text of
-        // numbers.
-        let _ = std.json.Doc.parse_with(text, std.json.ParseOptions { surrogates: .Reject })?
-        std.json.decode<std.json.Value>(text)?
-    } catch {
-        e => { fail .Syntax(e.format_in(text)) }
+    let value = std.json.Value.parse(text) catch {
+        e => { fail Error { message: "not valid JSON: ${e.format_in(text)}" } }
     }
+    refuse_duplicates(value)?
+    value
 }
 
-/// Refuses an object that has two fields with one name: a rewrite can keep only one of them.
-pub fn refuse_duplicates(value: std.json.Value) fails { Error } {
+priv fn refuse_duplicates(value: std.json.Value) fails { Error } {
     match value {
         .Object { keys, values } => {
             let seen: Set<str> = Set.new()
             for i in 0..keys.len() {
-                if !seen.insert(keys[i].clone()) { fail .Syntax("two fields named ${keys[i]}") }
+                if !seen.insert(keys[i].clone()) {
+                    fail Error { message: "two fields named ${keys[i]}" }
+                }
                 refuse_duplicates(values[i])?
             }
         }
@@ -53,59 +40,53 @@ pub struct Fields {
 
 pub fn Fields.new() -> Fields { Fields {} }
 
-/// The fields of an object. `null` has none.
+/// The fields of an object.
 pub fn Fields.of(value: std.json.Value, what: str) -> Fields fails { Error } {
     match value {
-        .Null => Fields {},
         .Object { keys, values } => {
             Fields { entries: [(keys[i].clone(), values[i].clone()) for i in 0..keys.len()] }
         }
-        _ => { fail .WrongType("$what is not an object") }
+        _ => { fail Error { message: "$what is not an object" } }
     }
 }
 
-/// Takes a field out. A missing field and `null` are the same. Of two with one name, the last
-/// counts.
+/// Takes a field out. A missing field and `null` are the same.
 pub fn Fields.take(mut f: Fields, name: str) -> Option<std.json.Value> {
-    let found: Option<std.json.Value> = .None
-    while f.entries.find_index({ e => e.0 == name }) is .Some(i) {
-        found = f.entries.try_remove(i).map({ move e => e.1 })
-    }
-    found.filter({ v => !v.is_null() })
+    let i = f.entries.find_index({ e => e.0 == name })?
+    f.entries.try_remove(i).map({ move e => e.1 }).filter({ v => !v.is_null() })
 }
 
 pub fn Fields.take_text(mut f: Fields, name: str) -> Option<str> fails { Error } {
-    .Some(f.take(name)?.as_str() ?? { fail .WrongType("$name is not a string") })
+    .Some(f.take(name)?.as_str() ?? { fail Error { message: "$name is not a string" } })
 }
 
 /// Takes a text out: "" when the field is missing.
 pub fn Fields.text(mut f: Fields, name: str) -> str fails { Error } { f.take_text(name)? ?? "" }
 
 pub fn Fields.take_int(mut f: Fields, name: str) -> Option<i64> fails { Error } {
-    .Some(integer(f.take(name)?, name)?)
+    .Some(f.take(name)?.as_i64() ?? { fail Error { message: "$name is not a whole number" } })
 }
 
 pub fn Fields.take_list(mut f: Fields, name: str) -> Option<Vec<std.json.Value>> fails { Error } {
     .Some(list(f.take(name)?, name)?)
 }
 
-pub fn Fields.take_ints(mut f: Fields, name: str) -> Option<Vec<i64>> fails { Error } {
+/// Takes a range of lines out: `[first, last]`, 1-based and inclusive.
+pub fn Fields.take_range(mut f: Fields, name: str) -> Option<(u64, u64)> fails { Error } {
     let .Some(items) = f.take_list(name)? else { return .None }
-    .Some([if v is .Null { 0 } else { integer(v, name)? } for v in items])
+    let lines = [line.as_i64() ?? 0 for line in items]
+    if lines.len() != 2 || lines[0] < 1 || lines[0] > lines[1] {
+        fail Error { message: "$name must be [first, last] with 1-based line numbers" }
+    }
+    .Some((lines[0].to_u64(), lines[1].to_u64()))
 }
 
-/// The items of a list. `null` has none.
+/// The items of a list.
 pub fn list(value: std.json.Value, what: str) -> Vec<std.json.Value> fails { Error } {
     match value {
-        .Null => [],
         .List(items) => items.view_of().to_vec(),
-        _ => { fail .WrongType("$what is not a list") }
+        _ => { fail Error { message: "$what is not a list" } }
     }
-}
-
-priv fn integer(value: std.json.Value, what: str) -> i64 fails { Error } {
-    let .Number(n) = value else { fail .WrongType("$what is not a number") }
-    std.num.parse_i64(n.text) ?? { fail .WrongType("$what is not a whole number") }
 }
 
 pub fn text_value(text: str) -> std.json.Value { .Str(text.clone()) }

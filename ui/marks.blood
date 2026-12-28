@@ -1,6 +1,11 @@
 /// Coverage, blame and the history list, reviewed changes, repeated edits, and moved code.
 namespace ribbon.ui
 
+/// When a file was last written, in nanoseconds since 1970.
+priv fn written_ns(path: str) -> Option<i64> needs { std.sys.Fs } {
+    (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))).ok().map { move s => s.modified.ns }
+}
+
 /// Reads the coverage file and marks the changed lines no test ran.
 pub fn App.mark_coverage(mut a: App) needs { std.sys.Fs } {
     let .Some(path) = a.coverage_file.clone() else { return }
@@ -10,22 +15,18 @@ pub fn App.mark_coverage(mut a: App) needs { std.sys.Fs } {
             return
         }
     }
-    a.coverage_error = .None
-    a.coverage_stale = false
     for i in 0..a.files.len() {
-        let count = a.files[i].new_uncovered.len()
-        fill(mut a.files[i].new_uncovered, 0, count, false)
-        a.files[i].coverable = 0
         let .Some(lines) = coverage.for_path(a.files[i].diff.new_name, a.top) else { continue }
-        for line in 0..count {
+        for line in 0..a.files[i].new_uncovered.len() {
             // Lines with no entry are not code (blank, comments, declarations).
             if a.files[i].new.changed[line] && lines.lookup(line + 1) is .Some(hits) {
                 a.files[i].coverable += 1
                 a.files[i].new_uncovered[line] = hits == 0
             }
         }
-        if a.files[i].diff.path is .Some(file) && coverage.written is .Some(written) && stat_of(file) is .Some(stat) {
-            if stat.modified.ns > written.ns { a.coverage_stale = true }
+        if a.files[i].diff.path is .Some(file) && coverage.written is .Some(written)
+            && written_ns(file) is .Some(changed) && changed > written.ns {
+            a.coverage_stale = true
         }
     }
 }
@@ -45,11 +46,9 @@ pub fn App.next_uncovered(mut a: App) {
         if a.coverage_error is .Some(text) { return a.fail(text.clone()) }
         return a.say("every changed line ran in the tests")
     }
-    let next: u64 = 0
-    if a.selection is .Some(s) && a.line_of(s.old_side, s.bounds().0.row) is .Some(l) {
-        next = places.find_index({ p => p > (l.file, l.line) }) ?? 0
-    }
-    let (file, first) = places[next]
+    let here = a.selection.and_then { move s => a.new_line_near(s.old_side, s.bounds().1.row) }
+    let next = here.and_then { move at => places.find_index { p => p > at } }
+    let (file, first) = places[next ?? 0]
     // A run of uncovered lines is selected together.
     let last = first
     while last + 1 < a.files[file].new_uncovered.len() && a.files[file].new_uncovered[last + 1] { last += 1 }
@@ -120,10 +119,10 @@ pub fn App.open_history(mut a: App) {
 /// A key in the history list.
 pub fn App.apply_history_list(mut a: App, key: Key) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
     let .Some(list) = std.mem.take(mut a.history_list) else { return }
-    if key.code == terminal.KEY_ENTER {
+    if key.code == ui.tokens.KEY_ENTER {
         return a.copy_text(list.rows[list.selected].commit.id, "commit id")
     }
-    if key.code == terminal.KEY_ESCAPE || key.code == 'B' || key.code == 'q' { return }
+    if key.closes_list('B') { return }
     list.selected = list_move(key, list.selected, list.rows.len(), false) ?? list.selected
     a.history_list = .Some(move list)
 }
@@ -143,13 +142,13 @@ pub fn App.mark_reviewed(mut a: App) {
 }
 
 /// The blocks a selection covers, as (file, block).
-priv fn App.blocks_in_selection(a: App) -> Vec<(u64, u64)> {
+pub fn App.blocks_in_selection(a: App) -> Vec<(u64, u64)> {
     let found: Vec<(u64, u64)> = []
-    let .Some(s) = a.selection else { return found }
-    let rows = selection_rows(a, s)
-    for row in rows.start..rows.end {
-        let .Some(l) = a.line_of(s.old_side, row) else { continue }
-        let block = selection_block_at(a.files[l.file].diff.model.blocks, l.is_old, l.line)
+    for l in a.selected_lines() {
+        let block = a.files[l.file].diff.model.blocks.find_index { b =>
+            let span = block_span(b, l.is_old)
+            span.start <= l.line && l.line < span.end
+        }
         if block is .Some(b) && !found.contains((l.file, b)) { found.push((l.file, b)) }
     }
     found
@@ -194,19 +193,16 @@ pub fn App.toggle_reviewed(mut a: App) needs { std.sys.Fs, std.sys.Clock } {
     a.mark_reviewed()
     a.generation += 1
     a.selection = .None
-    a.visual = false
     let total = a.stream.blocks.len()
     let done = a.reviewed_count()
     if !mark { return a.say("not reviewed any more  ·  $done/$total reviewed") }
     let places = if changes.len() > 1 { "${changes.len()} changes" } else { "change" }
     // On to the next change that is not reviewed (and not a repeat already seen).
     let here = a.change_index(targets[0].0, targets[0].1)
-    let starts = a.stream.change_starts(a.scroll_off)
-    for k in 1..starts.len() {
-        let next = (here + k) % starts.len()
+    for k in 1..total {
+        let next = (here + k) % total
         if a.is_seen_repeat(next) { continue }
-        a.position = starts[next]
-        a.picked_change = .Some(next)
+        a.go_to_change(next)
         let undo = "(R on a reviewed change takes the mark away)"
         return a.say("$places reviewed  ·  $done/$total reviewed  $undo")
     }
@@ -226,21 +222,16 @@ pub fn App.open_repeat_list(mut a: App) {
 
 /// A key in the repeat list.
 pub fn App.apply_repeat_list(mut a: App, key: Key, list: RepeatList) {
-    let count = a.repeats[list.group].places.len()
-    if list_move(key, list.selected, count, false) is .Some(row) {
-        a.repeat_list = .Some(RepeatList { group: list.group, selected: row })
-    } else if key.code == terminal.KEY_ESCAPE || key.code == 'r' || key.code == 'q' {
-        a.repeat_list = .None
-    } else if key.code == terminal.KEY_ENTER {
-        let p = a.repeats[list.group].places[list.selected]
-        let index = a.change_index(p.file, p.block)
-        let starts = a.stream.change_starts(a.scroll_off)
-        if index < starts.len() {
-            a.position = starts[index]
-            a.picked_change = .Some(index)
-        }
-        a.repeat_list = .None
+    let places = a.repeats[list.group].places.view_of()
+    if list_move(key, list.selected, places.len(), false) is .Some(selected) {
+        a.repeat_list = .Some(RepeatList { selected, ..list })
+        return
     }
+    if key.code == ui.tokens.KEY_ENTER {
+        let p = places[list.selected]
+        a.go_to_change(a.change_index(p.file, p.block))
+    }
+    if key.code == ui.tokens.KEY_ENTER || key.closes_list('r') { a.repeat_list = .None }
 }
 
 /// A moved block, by its index in the app's moves, and which end of it was found.
@@ -250,34 +241,25 @@ priv struct MoveEnd {
     old_end: bool
 }
 
-priv fn App.moved_at(a: App, old_side: bool, row: u64) -> Option<MoveEnd> {
-    let l = a.line_of(old_side, row)?
-    let index = a.files[l.file].side(l.is_old).moved[l.line]?
-    .Some(MoveEnd { index, old_end: l.is_old })
+priv fn App.moved_at(a: App, l: LineRef) -> Option<MoveEnd> {
+    .Some(MoveEnd { index: a.files[l.file].side(l.is_old).moved[l.line]?, old_end: l.is_old })
 }
 
 /// The moved block at the selection, or else the topmost one on screen, on either side.
 priv fn App.move_here(a: App) -> Option<MoveEnd> {
-    if a.selection is .Some(s) {
-        let rows = selection_rows(a, s)
-        for row in rows.start..rows.end {
-            if a.moved_at(s.old_side, row) is .Some(m) { return .Some(m) }
-        }
+    for l in a.selected_lines() {
+        if a.moved_at(l) is .Some(end) { return .Some(end) }
     }
-    let sides: Vec<bool> = if a.panes is .Both && !a.unified { [true, false] } else { [a.panes is .Old] }
-    let best: Option<MoveEnd> = .None
-    let best_y = std.num.max(a.body_rows, 1)
-    for old_side in sides {
-        let shown = a.shown_rows(old_side, a.side_top(old_side), best_y)
-        for y in 0..shown.len() {
-            if a.moved_at(old_side, shown[y]) is .Some(m) {
-                best = .Some(m)
-                best_y = y
-                break
+    let sides: Vec<bool> = if a.panes is .Both { [true, false] } else { [a.panes is .Old] }
+    let shown = [(old_side, a.rows_on_screen(old_side)) for old_side in sides]
+    for y in 0..a.body_rows {
+        for (old_side, rows) in shown {
+            if y < rows.len() && a.line_of(old_side, rows[y]) is .Some(l) && a.moved_at(l) is .Some(end) {
+                return .Some(end)
             }
         }
     }
-    best
+    .None
 }
 
 /// `m`: on moved code, selects where it went (or where it came from).

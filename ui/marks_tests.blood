@@ -11,6 +11,8 @@ test "U steps over the lines no test ran" {
         keys(mut a, "U")
         assert failed(a) && notice(a).starts_with("cannot read coverage /lcov.info: ")
         std.sys.write_text("/lcov.info", "SF:a.ts\nDA:10,0\nDA:11,0\nDA:30,0\nDA:31,0\nend_of_record\n")?
+        a = test_app([long_file("a.ts")])
+        a.coverage_file = .Some("/lcov.info")
         a.mark_coverage()
         assert a.coverage_error.is_none() && a.files[0].coverable == 3
         // Line 11 is not changed, so it does not count.
@@ -21,9 +23,18 @@ test "U steps over the lines no test ran" {
         assert selected(a) == "new 30-31"
         a.coverage_stale = true
         keys(mut a, "U")
-        assert selected(a) == "new 31-31"
+        assert selected(a) == "new 10-10"
         assert notice(a).ends_with("not covered  (the coverage file is older than the changes)")
+        // From the old side, where the line numbers differ.
+        a.select_lines(0, true, 20, 20)?
+        keys(mut a, "U")
+        assert selected(a) == "new 30-31"
+        a.select_lines(0, true, 31, 31)?
+        keys(mut a, "U")
+        assert selected(a) == "new 10-10"
         std.sys.write_text("/lcov.info", "SF:a.ts\nDA:10,1\n")?
+        a = test_app([long_file("a.ts")])
+        a.coverage_file = .Some("/lcov.info")
         a.mark_coverage()
         press(mut a, terminal.KEY_ESCAPE)
         keys(mut a, "U")
@@ -89,7 +100,7 @@ test "R marks changes reviewed and goes on" {
         a.select_lines(0, true, 28, 52)?
         keys(mut a, "R")
         assert notice(a) == "2 changes reviewed  ·  all 3 changes reviewed"
-        assert a.selection.is_none() && !a.visual
+        assert a.selection.is_none() && !a.is_visual()
         a.picked_change = .Some(0)
         a.position = 0
         keys(mut a, "R")

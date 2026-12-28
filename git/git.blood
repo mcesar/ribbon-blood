@@ -36,7 +36,7 @@ priv fn git(dir: str, args: [str]) -> Vec<u8> needs { std.sys.Process } fails { 
         e => fail Failed { message: "cannot run git: $e" }
     }
     if !(run.status is .Code(0)) {
-        fail Failed { message: ribbon.text.trim(std.text.from_utf8_lossy(run.stderr)).to_owned() }
+        fail Failed { message: std.text.from_utf8_lossy(run.stderr).trim() }
     }
     run.stdout
 }
@@ -96,7 +96,7 @@ pub fn parse_raw(raw: [u8]) -> Vec<Entry> {
             i += 1
         }
         entries.push(Entry {
-            old_mode: ribbon.text.trim_start_of(parts[0], ":").to_owned(),
+            old_mode: parts[0].trim_matches(":"),
             new_mode: parts[1].clone(),
             old_id: parts[2].clone(),
             new_id: parts[3].clone(),
@@ -169,7 +169,7 @@ priv fn raw_diff(dir: str, args: [str]) -> Vec<u8> needs { std.sys.Process } fai
 
 /// The top folder of the repository.
 pub fn top_level(dir: str) -> str needs { std.sys.Process } fails { Failed } {
-    ribbon.text.trim(std.text.from_utf8_lossy(git(dir, ["rev-parse", "--show-toplevel"])?)).to_owned()
+    std.text.from_utf8_lossy(git(dir, ["rev-parse", "--show-toplevel"])?).trim()
 }
 
 /// What is at a path, after symlinks.
@@ -180,7 +180,7 @@ pub fn stat(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
 /// The modification time and size of a file, or "missing".
 pub fn stamp(path: str) -> str needs { std.sys.Fs } {
     let .Some(info) = stat(path) else { return "missing" }
-    "${std.num.max(info.modified.ns, 0)}:${info.len}"
+    "${info.modified.ns}:${info.len}"
 }
 
 /// Something that changes whenever `changes(args)` (and `untracked(args)`) would: git's list of

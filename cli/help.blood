@@ -38,7 +38,6 @@ OPTIONS:
     --watch[=INTERVAL]          reload when the files change (git and two-path modes); checks
                                 every second, or every INTERVAL such as 500ms or 2s
     --agent-context FILE        show notes from an agent beside the diff (Hunk's format)
-                                (default: .ribbon/ribbon.sock at the top of the repository)
     --layout auto|split|unified two sides, or one column with removed lines above added ones;
                                 auto (the default) is unified in terminals under 120 columns
     --wrap                      wrap long lines (the w key switches it)

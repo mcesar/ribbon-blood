@@ -10,35 +10,49 @@ pub fn definition_box(area: Rect, lines: u64) -> Rect {
 /// How a definition's lines stand in the diff on screen: which of them (0-based, into its lines) the
 /// diff changes, or `.None` when its file is not in the diff.
 pub fn App.definition_in_diff(a: App, old_side: bool, d: ribbon.define.Definition) -> Option<Vec<u64>> {
-    let file = a.files.find_index({ f => f.diff.name(old_side) == d.path })?
+    let file = a.file_index(d.path, old_side)?
     let marks = a.files[file].side(old_side)
     // The diff can be older than the file on disk, and shorter.
     .Some([i for i in 0..d.lines.len() if marks.changed.get_cloned(d.first - 1 + i) ?? false])
 }
 
-/// The selected row after a key that moves it in a list of `count` rows: j/k or ↓/↑, or in a list
-/// with a typed filter ↓/↑, Ctrl-n/Ctrl-j, Ctrl-p/Ctrl-k, Home and End. `.None` for other keys.
+/// The selected row after a key that moves it in a list of `count` rows: j/k, the arrows,
+/// Ctrl-n/Ctrl-p, Home and End. In a list with a typed filter, j and k need Ctrl. `.None` for other
+/// keys.
 pub fn list_move(key: Key, selected: u64, count: u64, filtered: bool) -> Option<u64> {
-    let code = key.code
     let last = count.saturating_sub(1)
     let letters = key.ctrl() || !filtered
-    let down = (letters && code == 'j') || (filtered && key.is_ctrl('n'))
-    let up = (letters && code == 'k') || (filtered && key.is_ctrl('p'))
-    if down || code == terminal.KEY_DOWN { return .Some(std.num.min(selected + 1, last)) }
-    if up || code == terminal.KEY_UP { return .Some(selected.saturating_sub(1)) }
-    if filtered && code == terminal.KEY_HOME { return .Some(0) }
-    if filtered && code == terminal.KEY_END { return .Some(last) }
-    .None
+    match key.code {
+        ui.tokens.KEY_DOWN => .Some(std.num.min(selected + 1, last)),
+        ui.tokens.KEY_UP => .Some(selected.saturating_sub(1)),
+        'j' if letters => .Some(std.num.min(selected + 1, last)),
+        'k' if letters => .Some(selected.saturating_sub(1)),
+        'n' if key.ctrl() => .Some(std.num.min(selected + 1, last)),
+        'p' if key.ctrl() => .Some(selected.saturating_sub(1)),
+        ui.tokens.KEY_HOME => .Some(0),
+        ui.tokens.KEY_END => .Some(last),
+        _ => .None,
+    }
 }
 
-/// The files the file list shows: those whose path holds every word of the filter.
-pub fn App.picker_files(a: App) -> Vec<u64> {
-    let words = ribbon.text.squash(std.text.lower(a.picker_filter)).split(" ")
-    [
-        i for i in 0..a.files.len()
-        if ribbon.search.has_all_words(std.text.lower(a.files[i].diff.new_name), words)
-    ]
+/// A key in a list of `count` rows, `page` on screen, with a typed filter. Gives the selected row,
+/// or `.None` to close the list. Esc first clears the filter.
+pub fn filter_key(mut filter: str, key: Key, selected: u64, count: u64, page: u64) -> Option<u64> {
+    if list_move(key, selected, count, true) is .Some(row) { return .Some(row) }
+    if key.code == ui.tokens.KEY_PAGE_DOWN {
+        return .Some(std.num.min(selected + page, count.saturating_sub(1)))
+    }
+    if key.code == ui.tokens.KEY_PAGE_UP { return .Some(selected.saturating_sub(page)) }
+    if key.code == ui.tokens.KEY_ESCAPE && !filter.is_empty() {
+        filter = ""
+        return .Some(0)
+    }
+    if key.cancels() { return .None }
+    .Some(if type_at_end(mut filter, key) { 0 } else { selected })
 }
+
+/// The files the file list shows.
+pub fn App.picker_files(a: App) -> Vec<u64> { a.files_with_words(a.picker_filter, false) }
 
 /// A name to look up, and where it is.
 priv struct NameAt {
@@ -56,7 +70,7 @@ priv fn App.definition_word(a: App) -> Option<NameAt> {
             let l = a.line_of(s.old_side, start.row)?
             let text = a.text_of(s.old_side, start.row)?
             let columns = a.selected_columns(s.old_side, start.row)?
-            let word = ribbon.text.trim(ribbon.select.slice_columns(text, columns.start, columns.end)).to_owned()
+            let word = ribbon.select.slice_columns(text, columns.start, columns.end).trim_view().to_owned()
             if ribbon.define.is_name(word) {
                 return .Some(NameAt { old_side: l.is_old, file: l.file, word })
             }
@@ -97,10 +111,6 @@ priv fn App.look_up(
     a.tasks.push(.LookUp { job, look_up })
 }
 
-priv fn is_full_hash(revision: str) -> bool {
-    revision.len() == 40 && revision.find_byte_from(0, { b => !std.text.is_ascii_hexdigit(b) }).is_none()
-}
-
 /// Opens the definition box on what a search found. The caller ends the job first.
 pub fn App.take_look_up(mut a: App, move look_up: LookUp, move found: Result<Vec<ribbon.define.Definition>, str>, move tokens: Vec<Vec<ribbon.highlight.Token>>) {
     let LookUp { name, revision, old_side, nested, .. } = look_up
@@ -110,7 +120,8 @@ pub fn App.take_look_up(mut a: App, move look_up: LookUp, move found: Result<Vec
     }
     if results.is_empty() { return a.say("no definition of $name found") }
     let source = match revision {
-        .Some(id) if is_full_hash(id) => id[..10].clone(),
+        // A full commit hash is cut short.
+        .Some(id) if id.len() == 40 => id[..10].clone(),
         .Some(id) => id.clone(),
         .None => "working tree",
     }
@@ -208,31 +219,22 @@ priv fn App.step_definition(mut a: App, forward: bool) {
 /// A key in the definition box.
 pub fn App.apply_definition_key(mut a: App, key: Key) needs { std.sys.Fs } {
     let (rows, last) = a.definition_rows()
-    let code = key.code
-    if code == terminal.KEY_ESCAPE || code == 'q' || code == 'i' || key.is_ctrl('c') {
-        a.close_definition()
-    } else if code == terminal.KEY_BACKSPACE || code == 'b' || key.is_ctrl('o') {
-        a.definition_go_back()
-    } else if code == 'N' || code == terminal.KEY_LEFT || key.is_back_tab() {
-        a.step_definition(false)
-    } else if code == 'n' || code == terminal.KEY_RIGHT || key.is_tab() {
-        a.step_definition(true)
-    } else if code == terminal.KEY_DOWN || code == 'j' {
-        a.scroll_definition(1)
-    } else if code == terminal.KEY_UP || code == 'k' {
-        a.scroll_definition(-1)
-    } else if code == terminal.KEY_PAGE_DOWN || code == ' ' {
-        a.scroll_definition(rows.to_i64())
-    } else if code == terminal.KEY_PAGE_UP {
-        a.scroll_definition(-rows.to_i64())
-    } else if code == 'g' {
-        a.scroll_definition(-last.to_i64())
-    } else if code == 'G' {
-        a.scroll_definition(last.to_i64())
-    } else if code == terminal.KEY_ENTER {
-        a.go_to_definition(true)
-    } else if code == 'e' {
-        a.go_to_definition(false)
+    match key.code {
+        _ if key.closes_list('i') => a.close_definition(),
+        ui.tokens.KEY_BACKSPACE | 'b' => a.definition_go_back(),
+        'o' if key.ctrl() => a.definition_go_back(),
+        'N' | ui.tokens.KEY_LEFT => a.step_definition(false),
+        'n' | ui.tokens.KEY_RIGHT => a.step_definition(true),
+        ui.tokens.KEY_TAB => a.step_definition(!key.shift()),
+        'j' | ui.tokens.KEY_DOWN => a.scroll_definition(1),
+        'k' | ui.tokens.KEY_UP => a.scroll_definition(-1),
+        ' ' | ui.tokens.KEY_PAGE_DOWN => a.scroll_definition(rows.to_i64()),
+        ui.tokens.KEY_PAGE_UP => a.scroll_definition(-rows.to_i64()),
+        'g' => a.scroll_definition(-last.to_i64()),
+        'G' => a.scroll_definition(last.to_i64()),
+        ui.tokens.KEY_ENTER => a.go_to_definition(true),
+        'e' => a.go_to_definition(false),
+        _ => (),
     }
 }
 
@@ -244,66 +246,45 @@ priv fn App.go_to_definition(mut a: App, in_diff: bool) needs { std.sys.Fs } {
     let d: view ribbon.define.Definition = open.results[open.current]
     let last = d.first + d.lines.len() - 1
     // In the diff when the lines are there: the diff can be older than the files on disk.
-    let file = a.files.find_index({ f => f.diff.name(open.old_side) == d.path && last <= f.diff.lines(open.old_side).len() })
+    let file = a.file_index(d.path, open.old_side).filter { i =>
+        last <= a.files[i].diff.lines(open.old_side).len()
+    }
     if in_diff && file is .Some(i) {
         a.select_lines(i, open.old_side, d.line, last) catch { Refused { message } => a.fail(message) }
         return
     }
     let path = std.path.normalize(std.path.join(a.top, d.path))
-    if stat_of(path) is .Some(stat) && stat.kind is .File {
+    if std.sys.Fs.exists(path) ?? false {
         a.pending_edit = .Some(PendingEdit { path, line: d.line - 1 })
     } else {
         a.say("${d.path} is not in the working tree")
     }
 }
 
-/// A key in the key list.
+/// The rows that the key list and the file list can show.
+priv fn App.list_height(a: App) -> u64 { std.num.max(a.screen.height.saturating_sub(6), 1) }
+
+/// A key in the key list. `first` is the first row shown.
 pub fn App.apply_help_key(mut a: App, key: Key, first: u64) {
-    let page = std.num.max(a.help_height.saturating_sub(1), 1)
-    // The last first row: the one that shows the end of the list at the bottom.
-    let last = ribbon.status.help_rows(a.help_filter).len().saturating_sub(a.help_height)
-    let code = key.code
-    if code == terminal.KEY_ESCAPE && !a.help_filter.is_empty() {
-        a.help_filter = ""
-        a.help = .Some(0)
-    } else if code == terminal.KEY_ESCAPE || code == terminal.KEY_ENTER || code == terminal.KEY_F1 || key.is_ctrl('c') {
+    if key.code is ui.tokens.KEY_ENTER | ui.tokens.KEY_F1 {
         a.help = .None
-    } else if code == terminal.KEY_DOWN || key.is_ctrl('n') || key.is_ctrl('j') {
-        a.help = .Some(std.num.min(first + 1, last))
-    } else if code == terminal.KEY_UP || key.is_ctrl('p') || key.is_ctrl('k') {
-        a.help = .Some(first.saturating_sub(1))
-    } else if code == terminal.KEY_PAGE_DOWN {
-        a.help = .Some(std.num.min(first + page, last))
-    } else if code == terminal.KEY_PAGE_UP {
-        a.help = .Some(first.saturating_sub(page))
-    } else if code == terminal.KEY_BACKSPACE {
-        a.help_filter = drop_last(a.help_filter)
-        a.help = .Some(0)
-    } else if key.text() is .Some(typed) {
-        a.help_filter.push(typed)
-        a.help = .Some(0)
+        return
     }
+    let height = a.list_height()
+    // The last first row shows the end of the list at the bottom.
+    let last = ribbon.status.help_rows(a.help_filter).len().saturating_sub(height)
+    a.help = filter_key(mut a.help_filter, key, first, last + 1, height)
 }
 
 /// A key in the file list.
 pub fn App.apply_picker(mut a: App, key: Key, selected: u64) {
     let shown = a.picker_files()
-    let code = key.code
-    if list_move(key, selected, shown.len(), true) is .Some(row) {
-        a.picker = .Some(row)
-    } else if code == terminal.KEY_ESCAPE && !a.picker_filter.is_empty() {
-        a.picker_filter = ""
-        a.picker = .Some(0)
-    } else if code == terminal.KEY_ESCAPE || key.is_tab() || key.is_ctrl('c') {
-        a.picker = .None
-    } else if code == terminal.KEY_ENTER {
-        if selected < shown.len() { a.position = a.stream.header_position(shown[selected]) }
-        a.picker = .None
-    } else if code == terminal.KEY_BACKSPACE {
-        a.picker_filter = drop_last(a.picker_filter)
-        a.picker = .Some(0)
-    } else if key.text() is .Some(typed) {
-        a.picker_filter.push(typed)
-        a.picker = .Some(0)
+    if key.code == ui.tokens.KEY_ENTER && selected < shown.len() {
+        a.position = a.stream.header_position(shown[selected])
+    }
+    a.picker = if key.code == ui.tokens.KEY_ENTER || key.is_tab() {
+        .None
+    } else {
+        filter_key(mut a.picker_filter, key, selected, shown.len(), a.list_height())
     }
 }

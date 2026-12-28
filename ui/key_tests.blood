@@ -7,7 +7,7 @@ bundle Machine = { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.
 const SCREEN: ribbon.ui.Rect = ribbon.ui.Rect { x: 0, y: 0, width: 140, height: 24 }
 
 fn app_with(move files: Vec<ribbon.ui.FileDiff>, settings: ribbon.ui.Settings) -> ribbon.ui.App {
-    let a = ribbon.ui.App.new(move files, settings, ribbon.highlight.Highlighter.terminal(), ribbon.termcolors.TermColors {}, 1000)
+    let a = ribbon.ui.App.new(move files, settings, ribbon.termcolors.TermColors {}, 1000)
     a.tasks.clear()
     a.fit(SCREEN)
     a
@@ -17,9 +17,7 @@ fn test_app(move files: Vec<ribbon.ui.FileDiff>) -> ribbon.ui.App { app_with(mov
 
 /// Applies one event as the event loop does: the screen is laid out again after it.
 fn send(mut a: ribbon.ui.App, move input: ribbon.ui.Input) -> Option<ribbon.ui.Outcome> needs { Machine } {
-    let last = a.stream.scroll.max_position(a.body_rows)
-    let page = a.body_rows
-    let left = a.apply(move input, page, last)
+    let left = a.apply(move input)
     a.fit(SCREEN)
     left
 }

@@ -59,9 +59,8 @@ pub struct Notice {
     pub failed: bool
 }
 
-/// `P`: the notes to post, then the verdict picked, then the summary typed.
+/// `P`: the verdict picked, then the summary typed.
 pub struct ReviewDraft {
-    pub notes: Vec<u64>
     pub verdict: Option<ribbon.github.Verdict>
     pub summary: str
 }
@@ -146,27 +145,18 @@ pub struct App {
 
     // From the last frame:
     pub screen: Rect
-    pub left_area: Rect
-    pub right_area: Rect
     pub code_width: u64 = 0
     pub body_rows: u64 = 0
     /// The columns for the text of a note.
     pub note_width: u64 = 0
-    /// The text columns of the note editor.
-    pub editor_columns: u64 = 0
-    /// The rows the key list can show.
-    pub help_height: u64 = 1
 
     pub notice: Option<Notice> = .None
     pub search: Option<ribbon.search.Search> = .None
     pub selection: Option<ribbon.select.Selection> = .None
     /// The mouse button that started the selection is down.
     pub dragging: bool = false
-    /// The selection was made on the line numbers: whole lines, which the keys of `v` change.
-    pub gutter: bool = false
-    /// A keyboard selection (`v`) is being made: j/k move its end.
+    /// The last selection was of whole lines (`v`, `:`, the line numbers): see `App.is_visual`.
     pub visual: bool = false
-    pub visual_anchor: SideRow
     pub clicked: Option<ClickedPlace> = .None
     pub word: Option<WordUses> = .None
     /// The change n/N moved to last, by index.

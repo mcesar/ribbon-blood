@@ -70,7 +70,7 @@ fn show_loaded(options: ribbon.source.Options, top: str) -> str needs { std.sys.
     for line in loaded.reports { out.push("$line\n") }
     for pair in loaded.pairs {
         out.push("path ${pair.path.clone() ?? ""}\n")
-        out.push(ribbon.edits.unified(ribbon.source.to_text(pair.old), ribbon.source.to_text(pair.new), "a/${pair.old_name}", "b/${pair.new_name}", 3))
+        out.push(ribbon.edits.unified(std.text.from_utf8_lossy(pair.old), std.text.from_utf8_lossy(pair.new), "a/${pair.old_name}", "b/${pair.new_name}", 3))
     }
     out.replace(top, "TOP")
 }

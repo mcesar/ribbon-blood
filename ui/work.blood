@@ -31,16 +31,16 @@ pub fn work(task: Task, highlighter: ribbon.highlight.Highlighter, send: (move A
             }
         }
         .PostReview { job, pull_request, verdict, summary, notes } => {
-            let result = try post_review(pull_request, verdict, summary, notes)
-            let posted = (move result).map_err { move e => e.message }
-            send(.PostReview { job, posted, note_ids: ids_of(notes) })
+            let posted = (try post_review(pull_request, verdict, summary, notes)).map_err { move e => e.message }
+            send(.Posted { job, posted, note_ids: ids_of(notes) })
         }
         .PostComment { job, pull_request, note } => {
             let posted = (try post_comment(pull_request, note)).map_err { move e => e.message }
-            send(.PostComment { job, posted, note_ids: ids_of([note.clone()]) })
+            send(.Posted { job, posted, note_ids: ids_of([note.clone()]) })
         }
         .FindPanes { job, ids, no_pane } => {
-            let panes = (try ribbon.rexpane.claudes()).map_err { move e => "$e" }
+            // A search that fails finds no pane.
+            let panes = ribbon.rexpane.claudes() ?? []
             send(.FindPanes { job, ids: ids.clone(), panes, no_pane: no_pane.clone() })
         }
         .Send { job, pane, text, ids } => send(.Send { job, pane: pane.clone(), ids: ids.clone(), sent: send_text(pane, text) }),
@@ -73,17 +73,12 @@ pub fn App.take(mut a: App, move answer: Answer) needs { std.sys.Fs, std.sys.Env
             if a.finish_job(job) { a.take_look_up(move look_up, move found, move tokens) }
         }
         .Age { key, commit } => a.definition_ages.insert(move key, move commit),
-        .PostReview { job, posted, note_ids } => {
-            if a.finish_job(job) { a.take_review(posted, note_ids) }
-        }
-        .PostComment { job, posted, note_ids } => {
-            if a.finish_job(job) { a.take_comment(posted, note_ids) }
+        .Posted { job, posted, note_ids } => {
+            if a.finish_job(job) { a.take_posted(posted, note_ids) }
         }
         .FindPanes { job, ids, panes, no_pane } => {
             let waited = a.finish_job(job)
-            // A search that failed found no pane.
-            let found = (move panes).ok() ?? []
-            a.take_panes(waited, move ids, found, move no_pane)
+            a.take_panes(waited, move ids, panes, move no_pane)
         }
         .Send { job, pane, ids, sent } => {
             let waited = a.finish_job(job)

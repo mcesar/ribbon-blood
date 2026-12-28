@@ -158,7 +158,7 @@ test "filters the keys" {
     assert found.contains("\nY: ")
     assert !found.contains("\nq: ") && !found.contains("\nv: ")
     assert ribbon.status.help_rows("zzzz").is_empty()
-    assert ribbon.status.help_rows(" COPY\u{3000}Patch ").len() == 2
+    assert ribbon.status.help_rows(" COPY  Patch ").len() == 2
 }
 
 test "lists the keys that need the new text" {

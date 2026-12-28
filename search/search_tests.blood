@@ -37,8 +37,8 @@ test "finds every match with smart case" {
 }
 
 test "a capital letter in any script makes the search exact" {
-    assert show(ribbon.search.find_all("aℂ Aℂ", "aℂ")) == "0-4 "
-    assert show(ribbon.search.find_all("aǅ Aǅ", "aǅ")) == "0-3 4-7 "
+    assert show(ribbon.search.find_all("aÉ AÉ", "aÉ")) == "0-3 "
+    assert show(ribbon.search.find_all("aé Aé", "aé")) == "0-3 4-7 "
 }
 
 test "has_all_words needs every word" {

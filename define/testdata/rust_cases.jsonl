@@ -31358,8 +31358,8 @@
 {"f":"is_method","text":"—declare a,","name":"a","out":false}
 {"f":"rank","text":"  class private getLines(a))","name":"getLines","out":null}
 {"f":"is_method","text":"class private getLines(a))","name":"getLines","out":false}
-{"f":"rank","text":"  static *$x(a, b) {","name":"$x","out":null}
-{"f":"is_method","text":"static *$x(a, b) {","name":"$x","out":false}
+{"f":"rank","text":"  static *$x(a, b) {","name":"$x","out":1}
+{"f":"is_method","text":"static *$x(a, b) {","name":"$x","out":true}
 {"f":"rank","text":"class async PriceRow<T>(x: T) {","name":"PriceRow","out":null}
 {"f":"is_method","text":"class async PriceRow<T>(x: T) {","name":"PriceRow","out":false}
 {"f":"rank","text":"*getLines(","name":"getLines","out":null}
@@ -32404,8 +32404,8 @@
 {"f":"is_method","text":"// *$x(a, b) {","name":"$x","out":false}
 {"f":"rank","text":"export { var var $x(","name":"$x","out":2}
 {"f":"is_method","text":"export { var var $x(","name":"$x","out":false}
-{"f":"rank","text":"  **x() : number {","name":"x","out":1}
-{"f":"is_method","text":"**x() : number {","name":"x","out":true}
+{"f":"rank","text":"  **x() : number {","name":"x","out":null}
+{"f":"is_method","text":"**x() : number {","name":"x","out":false}
 {"f":"rank","text":"  *public $x = async (a) => {","name":"$x","out":1}
 {"f":"is_method","text":"*public $x = async (a) => {","name":"$x","out":true}
 {"f":"rank","text":"x.public set a ","name":"a","out":null}
@@ -33548,8 +33548,8 @@
 {"f":"is_method","text":"interface struct a(a, b)","name":"a","out":false}
 {"f":"rank","text":"getLines(a: T_x()","name":"getLines","out":1}
 {"f":"is_method","text":"getLines(a: T_x()","name":"getLines","out":true}
-{"f":"rank","text":"\tget *x = function () {","name":"x","out":null}
-{"f":"is_method","text":"get *x = function () {","name":"x","out":false}
+{"f":"rank","text":"\tget *x = function () {","name":"x","out":1}
+{"f":"is_method","text":"get *x = function () {","name":"x","out":true}
 {"f":"rank","text":"from struct set PriceRow(a: (b) => c) {","name":"PriceRow","out":null}
 {"f":"is_method","text":"from struct set PriceRow(a: (b) => c) {","name":"PriceRow","out":false}
 {"f":"rank","text":"from getLines(a).then(x)","name":"getLines","out":null}
@@ -37620,8 +37620,8 @@
 {"f":"is_method","text":"—get type x!()(x) =>","name":"x","out":false}
 {"f":"rank","text":"from class *a)","name":"a","out":null}
 {"f":"is_method","text":"from class *a)","name":"a","out":false}
-{"f":"rank","text":"*readonly *$x: Fn = (a) => [];(a) {}","name":"$x","out":null}
-{"f":"is_method","text":"*readonly *$x: Fn = (a) => [];(a) {}","name":"$x","out":false}
+{"f":"rank","text":"*readonly *$x: Fn = (a) => [];(a) {}","name":"$x","out":1}
+{"f":"is_method","text":"*readonly *$x: Fn = (a) => [];(a) {}","name":"$x","out":true}
 {"f":"rank","text":"PriceRow!()(a, b)","name":"PriceRow","out":null}
 {"f":"is_method","text":"PriceRow!()(a, b)","name":"PriceRow","out":false}
 {"f":"rank","text":"export { abstract func PriceRow: Fn = (a) => [];","name":"PriceRow","out":1}
@@ -37790,8 +37790,8 @@
 {"f":"is_method","text":"// PriceRow(a: T): R;(","name":"PriceRow","out":false}
 {"f":"rank","text":"# *$x() : number {","name":"$x","out":null}
 {"f":"is_method","text":"# *$x() : number {","name":"$x","out":false}
-{"f":"rank","text":"abstract *PriceRow(a: T","name":"PriceRow","out":null}
-{"f":"is_method","text":"abstract *PriceRow(a: T","name":"PriceRow","out":false}
+{"f":"rank","text":"abstract *PriceRow(a: T","name":"PriceRow","out":1}
+{"f":"is_method","text":"abstract *PriceRow(a: T","name":"PriceRow","out":true}
 {"f":"rank","text":"pub static x<T>(x: T) {s(a) {","name":"x","out":2}
 {"f":"is_method","text":"pub static x<T>(x: T) {s(a) {","name":"x","out":false}
 {"f":"rank","text":"x.def PriceRow = function () { = 1","name":"PriceRow","out":1}
@@ -38312,8 +38312,8 @@
 {"f":"is_method","text":"export { x({ a: 1,","name":"x","out":false}
 {"f":"rank","text":"x.getLines(a: T): R;() : number {","name":"getLines","out":null}
 {"f":"is_method","text":"x.getLines(a: T): R;() : number {","name":"getLines","out":false}
-{"f":"rank","text":"  **abstract PriceRow = async (a) => {","name":"PriceRow","out":1}
-{"f":"is_method","text":"**abstract PriceRow = async (a) => {","name":"PriceRow","out":true}
+{"f":"rank","text":"  **abstract PriceRow = async (a) => {","name":"PriceRow","out":null}
+{"f":"is_method","text":"**abstract PriceRow = async (a) => {","name":"PriceRow","out":false}
 {"f":"rank","text":"  getLines(a).then(x)","name":"getLines","out":null}
 {"f":"is_method","text":"getLines(a).then(x)","name":"getLines","out":false}
 {"f":"rank","text":"import class a(a: T): R;: Fn = (a) => [];","name":"a","out":null}
@@ -41426,8 +41426,8 @@
 {"f":"is_method","text":"x.let getLines({ a: 1,","name":"getLines","out":false}
 {"f":"rank","text":"export struct $x() : number {","name":"$x","out":0}
 {"f":"is_method","text":"export struct $x() : number {","name":"$x","out":false}
-{"f":"rank","text":"**getLines = async (a) => {","name":"getLines","out":1}
-{"f":"is_method","text":"**getLines = async (a) => {","name":"getLines","out":true}
+{"f":"rank","text":"**getLines = async (a) => {","name":"getLines","out":null}
+{"f":"is_method","text":"**getLines = async (a) => {","name":"getLines","out":false}
 {"f":"rank","text":"pub(crate) var var getLines struct {","name":"getLines","out":2}
 {"f":"is_method","text":"pub(crate) var var getLines struct {","name":"getLines","out":false}
 {"f":"rank","text":"struct x() : number {","name":"x","out":0}
@@ -41904,8 +41904,8 @@
 {"f":"is_method","text":"# readonly $x: Fn = (a) => [];","name":"$x","out":false}
 {"f":"rank","text":"\tgetLiness(a) {","name":"getLines","out":null}
 {"f":"is_method","text":"getLiness(a) {","name":"getLines","out":false}
-{"f":"rank","text":"  **x() {","name":"x","out":1}
-{"f":"is_method","text":"**x() {","name":"x","out":true}
+{"f":"rank","text":"  **x() {","name":"x","out":null}
+{"f":"is_method","text":"**x() {","name":"x","out":false}
 {"f":"rank","text":"  *get x({ a: 1,","name":"x","out":1}
 {"f":"is_method","text":"*get x({ a: 1,","name":"x","out":true}
 {"f":"rank","text":"import PriceRow = function () {","name":"PriceRow","out":null}
@@ -44302,8 +44302,8 @@
 {"f":"is_method","text":"*a {_x()","name":"a","out":false}
 {"f":"rank","text":"the “abstract set getLines<T","name":"getLines","out":null}
 {"f":"is_method","text":"the “abstract set getLines<T","name":"getLines","out":false}
-{"f":"rank","text":"**PriceRow?(id: string): void;","name":"PriceRow","out":1}
-{"f":"is_method","text":"**PriceRow?(id: string): void;","name":"PriceRow","out":true}
+{"f":"rank","text":"**PriceRow?(id: string): void;","name":"PriceRow","out":null}
+{"f":"is_method","text":"**PriceRow?(id: string): void;","name":"PriceRow","out":false}
 {"f":"rank","text":"x.macro_rules! $x = function () {","name":"$x","out":1}
 {"f":"is_method","text":"x.macro_rules! $x = function () {","name":"$x","out":false}
 {"f":"rank","text":"// getLines)","name":"getLines","out":null}
@@ -45346,8 +45346,8 @@
 {"f":"is_method","text":"—set x)","name":"x","out":false}
 {"f":"rank","text":"get a(a: T): R;","name":"a","out":1}
 {"f":"is_method","text":"get a(a: T): R;","name":"a","out":true}
-{"f":"rank","text":"*public *a({ a: 1,","name":"a","out":null}
-{"f":"is_method","text":"*public *a({ a: 1,","name":"a","out":false}
+{"f":"rank","text":"*public *a({ a: 1,","name":"a","out":1}
+{"f":"is_method","text":"*public *a({ a: 1,","name":"a","out":true}
 {"f":"rank","text":"export { struct getLines(a: T = 5;","name":"getLines","out":0}
 {"f":"is_method","text":"export { struct getLines(a: T = 5;","name":"getLines","out":false}
 {"f":"rank","text":"import func (r *T) getLines(","name":"getLines","out":null}
@@ -46020,8 +46020,8 @@
 {"f":"is_method","text":"# function $x(a: T","name":"$x","out":false}
 {"f":"rank","text":"x.def getLines() : number {","name":"getLines","out":1}
 {"f":"is_method","text":"x.def getLines() : number {","name":"getLines","out":false}
-{"f":"rank","text":"*protected *$x?(id: string): void;","name":"$x","out":null}
-{"f":"is_method","text":"*protected *$x?(id: string): void;","name":"$x","out":false}
+{"f":"rank","text":"*protected *$x?(id: string): void;","name":"$x","out":1}
+{"f":"is_method","text":"*protected *$x?(id: string): void;","name":"$x","out":true}
 {"f":"rank","text":"the “$x(","name":"$x","out":null}
 {"f":"is_method","text":"the “$x(","name":"$x","out":false}
 {"f":"rank","text":"—abstract func (r *T) PriceRow(a).then(x) = (a)","name":"PriceRow","out":null}
@@ -46250,8 +46250,8 @@
 {"f":"is_method","text":"*$x(a, b)(a))","name":"$x","out":false}
 {"f":"rank","text":"export { const PriceRow(x) =>(a))","name":"PriceRow","out":2}
 {"f":"is_method","text":"export { const PriceRow(x) =>(a))","name":"PriceRow","out":false}
-{"f":"rank","text":"  **getLines() : number {?(id: string): void;","name":"getLines","out":1}
-{"f":"is_method","text":"**getLines() : number {?(id: string): void;","name":"getLines","out":true}
+{"f":"rank","text":"  **getLines() : number {?(id: string): void;","name":"getLines","out":null}
+{"f":"is_method","text":"**getLines() : number {?(id: string): void;","name":"getLines","out":false}
 {"f":"rank","text":"pub(crate) fn var getLines = 1 }","name":"getLines","out":2}
 {"f":"is_method","text":"pub(crate) fn var getLines = 1 }","name":"getLines","out":false}
 {"f":"rank","text":"  *getLines }","name":"getLines","out":null}
@@ -49676,8 +49676,8 @@
 {"f":"is_method","text":"x.get x()","name":"x","out":false}
 {"f":"rank","text":"pub(crate) private protected $x(a)) = 1","name":"$x","out":null}
 {"f":"is_method","text":"pub(crate) private protected $x(a)) = 1","name":"$x","out":false}
-{"f":"rank","text":"**getLines(a: T): R;","name":"getLines","out":1}
-{"f":"is_method","text":"**getLines(a: T): R;","name":"getLines","out":true}
+{"f":"rank","text":"**getLines(a: T): R;","name":"getLines","out":null}
+{"f":"is_method","text":"**getLines(a: T): R;","name":"getLines","out":false}
 {"f":"rank","text":"x.x struct {","name":"x","out":null}
 {"f":"is_method","text":"x.x struct {","name":"x","out":false}
 {"f":"rank","text":"*static readonly getLines: jest.fn(),","name":"getLines","out":null}
@@ -51880,8 +51880,8 @@
 {"f":"is_method","text":"x.let static PriceRow<T","name":"PriceRow","out":false}
 {"f":"rank","text":"// def func x = function () {","name":"x","out":null}
 {"f":"is_method","text":"// def func x = function () {","name":"x","out":false}
-{"f":"rank","text":"*private *$x = async (a) => {","name":"$x","out":null}
-{"f":"is_method","text":"*private *$x = async (a) => {","name":"$x","out":false}
+{"f":"rank","text":"*private *$x = async (a) => {","name":"$x","out":1}
+{"f":"is_method","text":"*private *$x = async (a) => {","name":"$x","out":true}
 {"f":"rank","text":"  *static a;","name":"a","out":2}
 {"f":"is_method","text":"*static a;","name":"a","out":false}
 {"f":"rank","text":"—getLines<T","name":"getLines","out":null}
@@ -52004,8 +52004,8 @@
 {"f":"is_method","text":"x.def PriceRow(a: T() : number {","name":"PriceRow","out":false}
 {"f":"rank","text":"from let struct getLines(a, b) { = async (a) => {","name":"getLines","out":null}
 {"f":"is_method","text":"from let struct getLines(a, b) { = async (a) => {","name":"getLines","out":false}
-{"f":"rank","text":"**a(a: (b) => c) {","name":"a","out":1}
-{"f":"is_method","text":"**a(a: (b) => c) {","name":"a","out":true}
+{"f":"rank","text":"**a(a: (b) => c) {","name":"a","out":null}
+{"f":"is_method","text":"**a(a: (b) => c) {","name":"a","out":false}
 {"f":"rank","text":"\tprivate x(x) =>","name":"x","out":null}
 {"f":"is_method","text":"private x(x) =>","name":"x","out":false}
 {"f":"rank","text":"type class $x }","name":"$x","out":null}
@@ -52244,8 +52244,8 @@
 {"f":"is_method","text":"pub get $x() : number {","name":"$x","out":false}
 {"f":"rank","text":"  override getLines() {","name":"getLines","out":1}
 {"f":"is_method","text":"override getLines() {","name":"getLines","out":true}
-{"f":"rank","text":"  readonly *getLines(a) {}() : number {","name":"getLines","out":null}
-{"f":"is_method","text":"readonly *getLines(a) {}() : number {","name":"getLines","out":false}
+{"f":"rank","text":"  readonly *getLines(a) {}() : number {","name":"getLines","out":1}
+{"f":"is_method","text":"readonly *getLines(a) {}() : number {","name":"getLines","out":true}
 {"f":"rank","text":"\tasync a }","name":"a","out":null}
 {"f":"is_method","text":"async a }","name":"a","out":false}
 {"f":"rank","text":"\tconst function x","name":"x","out":1}
@@ -52256,8 +52256,8 @@
 {"f":"is_method","text":"# var PriceRow;(a).then(x)","name":"PriceRow","out":false}
 {"f":"rank","text":"*abstract abstract a(a).then(x);","name":"a","out":null}
 {"f":"is_method","text":"*abstract abstract a(a).then(x);","name":"a","out":false}
-{"f":"rank","text":"  **get x = async (a) => {","name":"x","out":1}
-{"f":"is_method","text":"**get x = async (a) => {","name":"x","out":true}
+{"f":"rank","text":"  **get x = async (a) => {","name":"x","out":null}
+{"f":"is_method","text":"**get x = async (a) => {","name":"x","out":false}
 {"f":"rank","text":"—interface x = async (a) => {","name":"x","out":0}
 {"f":"is_method","text":"—interface x = async (a) => {","name":"x","out":false}
 {"f":"rank","text":"from $x()_x()","name":"$x","out":null}
@@ -52292,8 +52292,8 @@
 {"f":"is_method","text":"from readonly getLines() {","name":"getLines","out":false}
 {"f":"rank","text":"*func readonly x<T>(x: T) {","name":"x","out":null}
 {"f":"is_method","text":"*func readonly x<T>(x: T) {","name":"x","out":false}
-{"f":"rank","text":"  readonly *x = async (a) => {","name":"x","out":null}
-{"f":"is_method","text":"readonly *x = async (a) => {","name":"x","out":false}
+{"f":"rank","text":"  readonly *x = async (a) => {","name":"x","out":1}
+{"f":"is_method","text":"readonly *x = async (a) => {","name":"x","out":true}
 {"f":"rank","text":"\tx() : number {(a: T): R;","name":"x","out":1}
 {"f":"is_method","text":"x() : number {(a: T): R;","name":"x","out":true}
 {"f":"rank","text":"// var function getLines(","name":"getLines","out":null}
@@ -53322,8 +53322,8 @@
 {"f":"is_method","text":"*var getLines(a, b)<T","name":"getLines","out":false}
 {"f":"rank","text":"// PriceRow(a))(a).then(x)","name":"PriceRow","out":null}
 {"f":"is_method","text":"// PriceRow(a))(a).then(x)","name":"PriceRow","out":false}
-{"f":"rank","text":"*static *x(a, b) {","name":"x","out":null}
-{"f":"is_method","text":"*static *x(a, b) {","name":"x","out":false}
+{"f":"rank","text":"*static *x(a, b) {","name":"x","out":1}
+{"f":"is_method","text":"*static *x(a, b) {","name":"x","out":true}
 {"f":"rank","text":"  PriceRow: Fn = (a) => [];","name":"PriceRow","out":1}
 {"f":"is_method","text":"PriceRow: Fn = (a) => [];","name":"PriceRow","out":true}
 {"f":"rank","text":"import set declare getLines(a) {},","name":"getLines","out":null}

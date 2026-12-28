@@ -7,8 +7,11 @@ const TAB_WIDTH: u64 = 4
 priv fn indent(line: str) -> u64 {
     let width: u64 = 0
     for c in line.chars() {
-        if !ribbon.text.is_space(c) { break }
-        width += if c == '\t' { TAB_WIDTH } else { 1 }
+        match c {
+            '\t' => width += TAB_WIDTH,
+            ' ' => width += 1,
+            _ => break,
+        }
     }
     width
 }
@@ -16,7 +19,7 @@ priv fn indent(line: str) -> u64 {
 /// True for a line that starts a block: it ends with an opening bracket, `=>`, `->` or `:`, or it
 /// starts with a definition keyword.
 priv fn opens_block(line: str) -> bool {
-    let text = ribbon.text.trim(line)
+    let text = line.trim_view()
     if ribbon.text.ends_with_any(text, ["{", "(", "[", "=>", "->", ":"]) { return true }
     let defines = ribbon.text.starts_with_any(text, ["function ", "fn ", "def ", "class ", "impl ", "struct ", "enum ", "interface ", "trait ", "mod ", "async ", "export "])
         || (text.starts_with("pub ") && text.contains("fn "))
@@ -24,7 +27,7 @@ priv fn opens_block(line: str) -> bool {
 }
 
 priv fn closes_first(line: str) -> bool {
-    ribbon.text.starts_with_any(ribbon.text.trim_start(line), [")", "]", "}"])
+    ribbon.text.starts_with_any(line.trim_start_view(), [")", "]", "}"])
 }
 
 /// True for a character of a name: a letter or a number of any script, `_` or `$`.
@@ -35,9 +38,9 @@ pub fn is_name_char(c: std.text.Char) -> bool {
 /// True for a line that starts a function, method or type definition, as opposed to an `if`, a
 /// loop or an object literal.
 pub fn is_definition(line: str) -> bool {
-    let text = ribbon.text.trim(line)
+    let text = line.trim_view()
     for prefix in ["export ", "default ", "pub(crate) ", "pub ", "public ", "private ", "protected ", "static ", "async ", "unsafe ", "const fn "] {
-        if text.starts_with(prefix) { text = ribbon.text.trim_start(text[prefix.len()..]) }
+        if text.starts_with(prefix) { text = std.text.trim_start_view(text[prefix.len()..]) }
     }
     if ribbon.text.starts_with_any(text, ["function", "fn ", "def ", "class ", "impl", "struct ", "enum ", "interface ", "trait ", "mod ", "type "]) {
         return true
@@ -46,7 +49,7 @@ pub fn is_definition(line: str) -> bool {
     if (try text.find(" = ")).ok() is .Some(at) {
         let value: view str = text[at + 3..]
         while value.starts_with("async ") { value = value[6..] }
-        value = ribbon.text.trim_start(value)
+        value = value.trim_start_view()
         let opens = text.contains("=>") || ribbon.text.ends_with_any(text, ["(", "({"])
         return (value.starts_with("(") && opens) || value.starts_with("function")
     }

@@ -16,7 +16,7 @@ fn pixel(emphasis: ribbon.ribbons.Emphasis, x: u64, y: u64) -> ribbon.ribbons.Pi
     let blocks = [ribbon.model.Block { a0: 0, a1: 2, b0: 0, b1: 2 }]
     let .Some(canvas) = ribbon.ribbons.rasterize(blocks, [emphasis], view_of_rows(4), colors()) else { fail std.NotFound {} }
     let .Some(p) = canvas.pixel(x, y) else { fail std.NotFound {} }
-    p.demultiply()
+    p
 }
 
 test "draws an insert ribbon and leaves other rows empty" {

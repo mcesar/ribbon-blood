@@ -68,11 +68,10 @@ pub fn run(move diffs: Vec<FileDiff>, move settings: Settings, arguments: [str])
     terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys
 } fails { Error } {
     let keys = key_input()
-    let highlighter = settings.highlighter.clone()
     // Ask before the host starts reading the terminal, so the replies are not taken as keys.
     let reported = ribbon.termcolors.query()
     let detected: Graphics = if reported.kitty_graphics || settings.kitty_hint { .Kitty } else { .Blocks }
-    let app = App.new(move diffs, settings, highlighter.clone(), reported, std.sys.Clock.wall().ns / 1_000_000_000)
+    let app = App.new(move diffs, settings, reported, std.sys.Clock.wall().ns / 1_000_000_000)
     app.open()
     if std.sys.Env.var(RESTORE_ENV) is .Some(path) && !path.is_empty() { app.restore_state(path) }
 
@@ -95,12 +94,12 @@ pub fn run(move diffs: Vec<FileDiff>, move settings: Settings, arguments: [str])
     let env = std.sys.Env.snapshot()
     scope {
         let running: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
-        running.push(fork { serve(colors, answers, waker, highlighter, env) })
-        for _ in 0..WORKERS { running.push(fork { serve(tasks, answers, waker, highlighter, env) }) }
-        running.push(fork { watch(settings, highlighter, answers, waker) })
+        running.push(fork { serve(colors, answers, waker, settings.highlighter, env) })
+        for _ in 0..WORKERS { running.push(fork { serve(tasks, answers, waker, settings.highlighter, env) }) }
+        running.push(fork { watch(settings, answers, waker) })
         running.push(fork { poll_checks(settings, answers, waker) })
 
-        let outcome = v.show_until_quit(mut h, wake, colors, tasks, answers, settings, highlighter)
+        let outcome = v.show_until_quit(mut h, wake, colors, tasks, answers, settings)
         v.remove_image(mut h)
         close_host(move h)
         std.sys.Process.exit(finish(outcome, arguments))
@@ -145,7 +144,7 @@ priv fn restart_with(file: str, arguments: [str]) -> str needs { std.sys.Env, st
 }
 
 /// Draws a frame, waits, and handles what came, until the person quits or the terminal is gone.
-priv fn Viewer.show_until_quit(mut v: Viewer, mut h: terminal.Host, wake: terminal.WakeChannel, colors: std.sync.Channel<Task>, tasks: std.sync.Channel<Task>, answers: std.sync.Channel<Answer>, settings: Settings, highlighter: ribbon.highlight.Highlighter) -> Outcome needs {
+priv fn Viewer.show_until_quit(mut v: Viewer, mut h: terminal.Host, wake: terminal.WakeChannel, colors: std.sync.Channel<Task>, tasks: std.sync.Channel<Task>, answers: std.sync.Channel<Answer>, settings: Settings) -> Outcome needs {
     std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys
 } {
     loop {
@@ -157,11 +156,11 @@ priv fn Viewer.show_until_quit(mut v: Viewer, mut h: terminal.Host, wake: termin
             }
         }
         v.tick()
-        let .Some(last) = v.draw_frame(mut h) else { return .Quit }
+        if !v.draw_frame(mut h) { return .Quit }
         if v.wait(mut h, wake) is .None { return .Quit }
         v.tick()
         while answers.try_recv() is .Ok(answer) { v.app.take(move answer) }
-        if v.handle_events(mut h, last, settings, highlighter) is .Some(outcome) { return outcome }
+        if v.handle_events(mut h, settings) is .Some(outcome) { return outcome }
     }
 }
 
@@ -180,7 +179,7 @@ priv fn serve(queue: std.sync.Channel<Task>, answers: std.sync.Channel<Answer>, 
 }
 
 /// With `--watch`: reads the files again each time they change on disk.
-priv fn watch(settings: Settings, highlighter: ribbon.highlight.Highlighter, answers: std.sync.Channel<Answer>, waker: terminal.Waker) needs {
+priv fn watch(settings: Settings, answers: std.sync.Channel<Answer>, waker: terminal.Waker) needs {
     std.sys.Fs, std.sys.Process, std.tasks.Tasks, terminal.TermWakeSys
 } {
     let source = settings.source ?? return
@@ -192,7 +191,7 @@ priv fn watch(settings: Settings, highlighter: ribbon.highlight.Highlighter, ans
         if now == last { continue }
         // A file caught in the middle of a save can fail to read: keep the old signature, so the
         // next check tries again.
-        let .Some(loaded) = (try ribbon.source.load(source, highlighter, false)).ok() else { continue }
+        let .Some(loaded) = (try ribbon.source.load(source, settings.highlighter, false)).ok() else { continue }
         last = now
         let ribbon.source.Loaded { files, .. } = move loaded
         if answers.send(.Reload { files: move files }).is_err() { return }
@@ -219,14 +218,14 @@ priv fn Viewer.tick(mut v: Viewer) needs { std.sys.Clock } {
     v.app.now_ms = (ns / 1_000_000).to_u64()
 }
 
-/// Lays out the screen for its size, draws it, and places the ribbon image. Gives the last scroll
-/// position, or `.None` when the terminal is gone.
-priv fn Viewer.draw_frame(mut v: Viewer, mut h: terminal.Host) -> Option<u64> needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+/// Lays out the screen for its size, draws it, and places the ribbon image. False when the terminal
+/// is gone.
+priv fn Viewer.draw_frame(mut v: Viewer, mut h: terminal.Host) -> bool needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
     let size = h.size()
     let (columns, rows) = (size.ws_col.to_u64(), size.ws_row.to_u64())
     v.app.pixels = Pixels { width: size.ws_xpixel.to_u64(), height: size.ws_ypixel.to_u64() }
     let buf = Buffer.new(columns, rows)
-    let (parts, last) = v.app.fit(buf.area())
+    let parts = v.app.fit(buf.area())
     v.app.draw(mut buf, parts)
     let (left_top, right_top) = v.app.stream.scroll.tops(v.app.position)
     let view = ribbon.ribbons.View {
@@ -240,9 +239,9 @@ priv fn Viewer.draw_frame(mut v: Viewer, mut h: terminal.Host) -> Option<u64> ne
     if v.graphics is .Blocks { v.app.draw_ribbons(mut buf, parts.ribbons, view) } else { buf.clear(parts.ribbons, v.app.theme.base()) }
     draw_boxes(mut buf, v.app, v.app.screen)
     buf.show_on(mut v.session.screen.grid)
-    if !v.session.show(mut h) { return .None }
+    if !v.session.show(mut h) { return false }
     if v.graphics is .Kitty { v.place_image(mut h, parts.ribbons, view) }
-    .Some(last)
+    true
 }
 
 /// The pixels of a cell in one direction, or a guess when the terminal does not say.
@@ -342,13 +341,12 @@ priv fn Viewer.facts_changed(mut v: Viewer) -> bool needs { std.sys.Env, std.sys
 
 /// Applies all the input that has arrived, so a burst from the wheel draws one frame. Gives the
 /// outcome when the person quits.
-priv fn Viewer.handle_events(mut v: Viewer, mut h: terminal.Host, last: u64, settings: Settings, highlighter: ribbon.highlight.Highlighter) -> Option<Outcome> needs {
+priv fn Viewer.handle_events(mut v: Viewer, mut h: terminal.Host, settings: Settings) -> Option<Outcome> needs {
     std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.tasks.Tasks, terminal.HostSys, std.os.Libc, std.os.ExitCleanup
 } {
     let events = std.mem.take(mut v.session.events)
     let pasted = std.mem.take(mut v.session.pasted)
     let paste: u64 = 0
-    let end = last
     for e in events {
         let input: Input = match e {
             .Key { code, mods, kind, .. } => .Key(key_from(code, mods, kind) ?? continue),
@@ -366,16 +364,14 @@ priv fn Viewer.handle_events(mut v: Viewer, mut h: terminal.Host, last: u64, set
             }
             _ => continue,
         }
-        if v.app.apply(move input, std.num.max(v.app.body_rows, 1), end) is .Some(outcome) { return .Some(outcome) }
-        if std.mem.replace(mut v.app.pending_edit, .None) is .Some(edit) { v.open_editor(mut h, edit, settings, highlighter) }
-        end = v.app.stream.scroll.max_position(v.app.body_rows)
-        v.app.position = std.num.min(v.app.position, end)
+        if v.app.apply(move input) is .Some(outcome) { return .Some(outcome) }
+        if std.mem.replace(mut v.app.pending_edit, .None) is .Some(edit) { v.open_editor(mut h, edit, settings) }
     }
     .None
 }
 
 /// `e`: the editor at the line, then the files read again.
-priv fn Viewer.open_editor(mut v: Viewer, mut h: terminal.Host, edit: PendingEdit, settings: Settings, highlighter: ribbon.highlight.Highlighter) needs {
+priv fn Viewer.open_editor(mut v: Viewer, mut h: terminal.Host, edit: PendingEdit, settings: Settings) needs {
     std.sys.Env, std.sys.Fs, std.sys.Process, std.tasks.Tasks, terminal.HostSys, std.os.Libc, std.os.ExitCleanup
 } {
     v.remove_image(mut h)
@@ -392,7 +388,7 @@ priv fn Viewer.open_editor(mut v: Viewer, mut h: terminal.Host, edit: PendingEdi
     // With --watch, the watcher sees the change; otherwise read the files again.
     if settings.watch_ms.is_some() { return }
     let .Some(source) = settings.source else { return }
-    match try ribbon.source.load(source, highlighter, false) {
+    match try ribbon.source.load(source, settings.highlighter, false) {
         .Ok(loaded) => {
             let files = loaded.files.clone()
             if v.app.reload(move files) { v.app.ask_colors() }
@@ -429,8 +425,7 @@ priv fn run_editor(edit: PendingEdit) needs { std.sys.Env, std.sys.Process } fai
     for i in 1..words.len() { std.sys.arg(mut cmd, words[i]) }
     let options = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
     let child = std.sys.spawn_io(cmd, options) catch {
-        std.sys.IoError { kind: .NotFound, .. } => fail Error { message: "exec: \"${words[0]}\": executable file not found in $$PATH" }
-        e => fail Error { message: "$e" }
+        std.sys.IoError { kind, .. } => fail Error { message: "${words[0]}: $kind" }
     }
     // The editor's exit code does not matter.
     let _ = try std.sys.IoChild.wait(move child)
@@ -478,10 +473,9 @@ priv fn pick_line(
         let shown = [
             i for i in 0..lines.len() if ribbon.search.has_all_words(lines[i].lower(), words)
         ]
-        selected = std.num.min(selected, shown.len().saturating_sub(1))
         let size = h.size()
         let buf = Buffer.new(size.ws_col.to_u64(), size.ws_row.to_u64())
-        let heading = if filter.is_empty() { " $title  (type to filter, ↑/↓ move, Enter open, Esc quit)" } else { " ${shown.len()}/${lines.len()} · filter: $filter█" }
+        let heading = if filter.is_empty() { " $title  (type to filter, ↑/↓ move, Enter open, Esc quit)" } else { " ${shown.len()}/${lines.len()} · filter: $filter█   (Esc clears)" }
         buf.put(0, 0, heading, buf.width, Style {}.with(BOLD))
         let rows = buf.height.saturating_sub(1)
         let first = selected.saturating_sub(rows.saturating_sub(1))
@@ -497,21 +491,9 @@ priv fn pick_line(
         for e in std.mem.take(mut session.events) {
             let .Key { code, mods, kind, .. } = e else { continue }
             let key = key_from(code, mods, kind) ?? continue
-            if key.code == terminal.KEY_ESCAPE || key.is_ctrl('c') {
-                return .None
-            } else if key.code == terminal.KEY_ENTER {
-                return shown.get_cloned(selected)
-            } else if key.code == terminal.KEY_DOWN || key.is_ctrl('n') || key.is_ctrl('j') {
-                selected += 1
-            } else if key.code == terminal.KEY_UP || key.is_ctrl('p') || key.is_ctrl('k') {
-                selected = selected.saturating_sub(1)
-            } else if key.code == terminal.KEY_BACKSPACE {
-                filter = drop_last(filter)
-                selected = 0
-            } else if key.text() is .Some(text) {
-                filter.push(text)
-                selected = 0
-            }
+            if key.code == ui.tokens.KEY_ENTER { return shown.get_cloned(selected) }
+            let .Some(row) = filter_key(mut filter, key, selected, shown.len(), rows) else { return .None }
+            selected = row
         }
     }
 }
