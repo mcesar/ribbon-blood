@@ -82,7 +82,8 @@ KEYS:
     y (no selection)    copy: p path, a absolute path, f file name, l path:line, c change
     Y                   copy the change as a patch (one side alone: its lines)
     a                   add a note for Claude on the selected or first changed line, in a box:
-                        Enter saves, Shift-Enter (or Alt-Enter, Ctrl-J) starts a new line
+                        Enter saves, Shift-Enter (or Alt-Enter, Ctrl-J) starts a new line;
+                        Shift-arrows or a drag select, Ctrl-C copies, Ctrl-X cuts, Ctrl-V pastes
     P                   (ribbon pr) review: comment, approve, or request changes, with the
                         open notes as comments; Ctrl-P while typing a note posts it at once
     ?                   ask the Claude session that wrote the code about the selected lines

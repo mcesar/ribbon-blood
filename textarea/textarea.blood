@@ -7,6 +7,8 @@ pub struct TextArea {
     priv chars: Vec<std.text.Char> = []
     /// An index into `chars`: the cursor sits before this character.
     priv cursor: u64 = 0
+    /// Where the selection started: it runs from here to the cursor. `.None` without one.
+    priv anchor: Option<u64> = .None
 }
 
 /// The cursor's screen row and its column on that row.
@@ -37,14 +39,14 @@ pub fn TextArea.text(t: TextArea) -> str { text_of(t.chars) }
 /// True when the text is empty or only white space.
 pub fn TextArea.is_blank(t: TextArea) -> bool { t.chars.all { c => std.text.is_whitespace(c) } }
 
-/// Puts `c` before the cursor.
-pub fn TextArea.insert(mut t: TextArea, c: std.text.Char) { t.replace(t.cursor, t.cursor, [c]) }
+/// Puts `c` in place of the selection, or before the cursor.
+pub fn TextArea.insert(mut t: TextArea, c: std.text.Char) { t.replace_selection([c]) }
 
-/// Inserts pasted text; line ends become `\n`, tabs four spaces, and other control characters
+/// Inserts pasted text in place of the selection; line ends become `\n`, tabs four spaces, and other control characters
 /// go away.
 pub fn TextArea.insert_str(mut t: TextArea, text: str) {
     let clean = text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ")
-    t.replace(t.cursor, t.cursor, [c for c in clean.chars() if c == '\n' || !is_control(c)])
+    t.replace_selection([c for c in clean.chars() if c == '\n' || !is_control(c)])
 }
 
 priv fn is_control(c: std.text.Char) -> bool { c < 32 || (c >= 127 && c < 160) }
@@ -54,8 +56,44 @@ priv fn TextArea.replace(mut t: TextArea, start: u64, end: u64, move with: Vec<s
     let rest = t.chars.slice(end, t.chars.len())
     t.chars.truncate(start)
     t.cursor = start + with.len()
+    t.anchor = .None
     t.chars.append_move(move with)
     t.chars.append_move(move rest)
+}
+
+/// The selected characters. `.None` when nothing is selected.
+pub fn TextArea.selection(t: TextArea) -> Option<ribbon.edits.Range> {
+    let anchor = t.anchor?
+    if anchor == t.cursor { return .None }
+    .Some(ribbon.edits.Range { start: std.num.min(anchor, t.cursor), end: std.num.max(anchor, t.cursor) })
+}
+
+/// The selected text, or "".
+pub fn TextArea.selected_text(t: TextArea) -> str {
+    if t.selection() is .Some(s) { t.row_text(s) } else { "" }
+}
+
+pub fn TextArea.select_all(mut t: TextArea) {
+    t.anchor = .Some(0)
+    t.cursor = t.chars.len()
+}
+
+/// Before the cursor moves: with `select` the selection goes on, or starts here; without it, it
+/// ends.
+pub fn TextArea.before_move(mut t: TextArea, select: bool) {
+    t.anchor = if select { .Some(t.anchor ?? t.cursor) } else { .None }
+}
+
+priv fn TextArea.replace_selection(mut t: TextArea, move with: Vec<std.text.Char>) {
+    let s = t.selection() ?? ribbon.edits.Range { start: t.cursor, end: t.cursor }
+    t.replace(s.start, s.end, move with)
+}
+
+/// Deletes the selection. False when nothing is selected.
+pub fn TextArea.delete_selection(mut t: TextArea) -> bool {
+    if t.selection() is .None { return false }
+    t.replace_selection([])
+    true
 }
 
 /// Deletes the character before the cursor.
@@ -128,7 +166,18 @@ pub fn TextArea.vertical(mut t: TextArea, columns: u64, down: bool) {
         t.cursor = if down { t.chars.len() } else { 0 }
         return
     }
-    let column = columns_of(t.chars[rows[row].start..t.cursor])
+    t.go_to_column(target, columns_of(t.chars[rows[row].start..t.cursor]))
+}
+
+/// Goes to a place on the screen: the last row for one below the text, the row's end for one after
+/// its text.
+pub fn TextArea.go_to(mut t: TextArea, columns: u64, place: Place) {
+    let rows = t.rows(columns)
+    t.go_to_column(rows[std.num.min(place.row, rows.len() - 1)], place.column)
+}
+
+/// Goes to the character of a row that is at a column, or to the row's end.
+priv fn TextArea.go_to_column(mut t: TextArea, target: ribbon.edits.Range, column: u64) {
     t.cursor = target.start
     let used: u64 = 0
     while t.cursor < target.end && used + std.text.char_width(t.chars[t.cursor]) <= column {

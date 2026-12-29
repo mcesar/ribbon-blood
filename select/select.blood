@@ -86,6 +86,14 @@ pub fn slice_columns(line: str, from: u64, to: u64) -> view str {
     line[0..0]
 }
 
+/// The text on the clipboard of a local Mac. Elsewhere `.None`: most terminals do not let a program
+/// read it, and their own paste key works.
+pub fn clipboard() -> Option<str> needs { std.sys.Env, std.sys.Process } {
+    if !(std.os.target() is .MacOs) || std.sys.Env.var_bytes("SSH_TTY").is_some() { return .None }
+    let .Ok(out) = try std.sys.Process.run_status(std.sys.command("pbpaste")) else { return .None }
+    if out.status is .Code(0) && !out.stdout.is_empty() { .Some(out.stdout) } else { .None }
+}
+
 /// Copies text to the system clipboard. OSC 52 asks the terminal to do it, which also works over
 /// ssh; on a local Mac, pbcopy does it too, for terminals that do not allow OSC 52.
 pub fn copy(text: str) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {

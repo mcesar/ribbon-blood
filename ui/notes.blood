@@ -550,12 +550,64 @@ pub fn App.apply_draft_key(mut a: App, key: Key) needs { std.sys.Fs, std.sys.Env
     } else {
         edit_text(mut text, key, note_editor_columns(a.screen))
     }
-    a.open = .Draft(Draft { text: move text, ..draft.clone() })
+    a.open = .Draft(Draft { text: move text, ..draft.clone() }.in_sight(a.screen))
+}
+
+/// Copies the text selected in the note, and with `cut` takes it out.
+pub fn App.copy_from_note(mut a: App, cut: bool) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let .Draft(draft) = a.take_open() else { return }
+    let text = draft.text.selected_text()
+    if cut { draft.text.delete_selection() }
+    a.open = .Draft(draft.in_sight(a.screen))
+    if !text.is_empty() { a.copy_text(text, "text") }
+}
+
+/// The mouse in the note editor: a drag selects text and copies it, as in the diff. A click puts the
+/// cursor there, and Shift-click selects up to there.
+pub fn App.mouse_in_note(mut a: App, mouse: Mouse) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let .Draft(draft) = a.open else { return }
+    let text = draft.text.clone()
+    let place = draft.text_area(a.screen)
+    match mouse.kind {
+        .Press if place.contains(mouse.x, mouse.y) => { a.dragging = true }
+        .Drag if a.dragging => (),
+        .Release if a.dragging => {
+            a.dragging = false
+            return a.copy_from_note(false)
+        }
+        _ => return,
+    }
+    text.before_move(mouse.kind is .Drag || (mouse.mods & terminal.MOD_SHIFT) != 0)
+    // A drag above or below the box goes on in the rows that do not show.
+    let row = (draft.top + mouse.y).saturating_sub(place.y)
+    text.go_to(place.width, ribbon.textarea.Place { row, column: mouse.x.saturating_sub(place.x) })
+    a.open = .Draft(Draft { text: move text, ..draft.clone() }.in_sight(a.screen))
+}
+
+/// Where the text of the note shows.
+pub fn Draft.text_area(d: Draft, area: Rect) -> Rect {
+    let columns = note_editor_columns(area)
+    let place = note_editor_area(area, d.text.rows(columns).len(), d.line_y)
+    Rect { x: place.x + 2, y: place.y + 1, width: columns, height: place.height.saturating_sub(2) }
+}
+
+/// The draft with the row of the cursor on screen.
+pub fn Draft.in_sight(move d: Draft, area: Rect) -> Draft {
+    let place = d.text_area(area)
+    let row = d.text.cursor_place(place.width).row
+    let count = d.text.rows(place.width).len()
+    let top = std.num.min(d.top, count.saturating_sub(place.height))
+    let top = std.num.min(std.num.max(top, (row + 1).saturating_sub(place.height)), row)
+    Draft { top, ..d }
 }
 
 /// The keys that move in the text, delete, or type.
 priv fn edit_text(mut text: ribbon.textarea.TextArea, key: Key, columns: u64) {
     let jump = key.ctrl() || key.alt()
+    if key.is_shortcut('a') && key.command() { return text.select_all() }
+    if key.command() { return }
+    if key.code is ui.tokens.KEY_BACKSPACE | ui.tokens.KEY_DELETE && text.delete_selection() { return }
+    if moves_cursor(key) { text.before_move(key.shift()) }
     match key.code {
         ui.tokens.KEY_BACKSPACE => if jump { text.delete_word() } else { text.backspace() },
         ui.tokens.KEY_DELETE => text.delete(),
@@ -579,6 +631,16 @@ priv fn edit_text(mut text: ribbon.textarea.TextArea, key: Key, columns: u64) {
                 text.insert_str(typed)
             }
         }
+    }
+}
+
+/// Whether the key moves the cursor in the text. With Shift it selects.
+priv fn moves_cursor(key: Key) -> bool {
+    match key.code {
+        ui.tokens.KEY_LEFT | ui.tokens.KEY_RIGHT | ui.tokens.KEY_UP | ui.tokens.KEY_DOWN | ui.tokens.KEY_HOME | ui.tokens.KEY_END => true,
+        'a' | 'e' => key.ctrl(),
+        'b' | 'f' => key.alt(),
+        _ => false,
     }
 }
 

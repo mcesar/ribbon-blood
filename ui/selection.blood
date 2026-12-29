@@ -289,7 +289,20 @@ pub fn App.apply_search_key(mut a: App, key: Key) {
     }
     let changed = type_at_end(mut search.query, key)
     a.search = .Some(move search)
-    if !changed { return }
+    if changed { a.search_from(origin) }
+}
+
+/// A pasted line goes to the end of the query.
+pub fn App.paste_in_search(mut a: App, line: str) {
+    let .Some(search) = std.mem.take(mut a.search) else { return }
+    search.query.push(line)
+    let origin = search.origin
+    a.search = .Some(move search)
+    a.search_from(origin)
+}
+
+/// Finds a changed query again, and shows the first match after where the search started.
+priv fn App.search_from(mut a: App, origin: ribbon.search.Origin) {
     a.position = origin.position
     a.hscroll = origin.hscroll
     a.update_matches(origin.position)

@@ -77,6 +77,8 @@ pub struct Draft {
     /// The screen row of the note's last line when typing started, to keep it in sight.
     pub line_y: Option<u64> = .None
     pub kind: DraftKind = .Note
+    /// The first row of the text on screen.
+    pub top: u64 = 0
 }
 
 /// What a draft becomes when it is saved.

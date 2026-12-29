@@ -288,11 +288,18 @@ priv fn draw_note_editor(mut buf: Buffer, a: App, area: Rect, draft: Draft) {
     buf.put(place.x + 1, place.y, " $what on ${draft.path}:$lines$version ", inside, frame.with(BOLD))
     buf.put(place.x + 1, place.bottom() - 1, " Enter save · Shift-Enter new line$post · Esc cancel ", inside, muted)
     let cursor = draft.text.cursor_place(columns)
-    let visible = place.height.saturating_sub(2)
-    let first = cursor.row.saturating_sub(visible.saturating_sub(1))
-    let x = place.x + 2
+    let Rect { x, y, height: visible, .. } = draft.text_area(area)
+    let first = draft.top
+    let selected = draft.text.selection() ?? ribbon.edits.Range { start: 0, end: 0 }
+    let marked = if a.theme.selection is .Some(s) { frame.with_bg(rgb(mix(s.foreground, s.background, 0.4))) } else { frame.with(REVERSED) }
     for i in first..std.num.min(rows.len(), first + visible) {
-        buf.put(x, place.y + 1 + i - first, draft.text.row_text(rows[i]), columns, frame)
+        let row = rows[i]
+        // The row in three parts: before, in and after the selection.
+        let start = std.num.clamp(selected.start, row.start, row.end)
+        let end = std.num.clamp(selected.end, start, row.end)
+        let parts = [(row.start, start, frame), (start, end, marked), (end, row.end, frame)]
+        let line = [styled(draft.text.row_text(ribbon.edits.Range { start: from, end: to }), style) for (from, to, style) in parts]
+        buf.put_line(x, y + i - first, line, columns)
     }
     if draft.text.is_blank() && cursor.row == 0 {
         let hint = match draft.kind {
@@ -303,7 +310,7 @@ priv fn draw_note_editor(mut buf: Buffer, a: App, area: Rect, draft: Draft) {
         buf.put(x + 1, place.y + 1, hint, columns.saturating_sub(1), muted.with(ITALIC))
     }
     // The cursor: the cell under it reversed.
-    buf.edit(x + std.num.min(cursor.column, columns), place.y + 1 + cursor.row - first) { mut cell => cell.patch(Style {}.with(REVERSED)) }
+    buf.edit(x + std.num.min(cursor.column, columns), y + cursor.row - first) { mut cell => cell.patch(Style {}.with(REVERSED)) }
 }
 
 /// Draws a frame of single lines around an area.

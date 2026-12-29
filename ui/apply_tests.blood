@@ -335,6 +335,83 @@ test "the keys for notes" {
     }
 }
 
+test "a paste goes to the field being typed in" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([code_file()])
+        for opener in [":", "/", "f", "K", "o"] {
+            keys(mut a, opener)
+            keys(mut a, "a")
+            send(mut a, .Paste("\n b\tc\r\nrest"))
+            let typed = match a.open {
+                .Goto(text) => text.clone(),
+                .Files { filter, .. } | .Help { filter, .. } => filter.clone(),
+                .Find => if a.find is .Some(f) { f.text.clone() } else { "" },
+                _ => if a.search is .Some(s) { s.query.clone() } else { "" },
+            }
+            assert typed == "ab c"
+            a.open = .Nothing
+            a.search = .None
+        }
+        a.open = .Review(ribbon.ui.ReviewDraft { verdict: .None, summary: "" })
+        send(mut a, .Paste("a"))
+        assert a.open is .Review(r) && r.verdict.is_none() && r.summary.is_empty()
+        a.open = .Review(ribbon.ui.ReviewDraft { verdict: .Some(.Approve), summary: "so " })
+        send(mut a, .Paste("good"))
+        assert a.open is .Review(r) && r.summary == "so good"
+    }
+}
+
+/// The text of the note being typed, and what is selected in it.
+fn shown(a: ribbon.ui.App) -> str {
+    if a.open is .Draft(d) { "${d.text.text()}|${d.text.selected_text()}" } else { "closed" }
+}
+
+test "text in a note is selected, copied, cut and typed over" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([code_file()])
+        keys(mut a, "a")
+        send(mut a, .Paste("one two\nthree"))
+        press_with(mut a, terminal.KEY_HOME, terminal.MOD_SHIFT)
+        assert shown(a) == "one two\nthree|three"
+        // Ctrl-C copies a selection, and only without one closes the note.
+        press_with(mut a, 'c', terminal.MOD_CTRL)
+        assert shown(a) == "one two\nthree|three" && notice(a) == "copied text: three"
+        press_with(mut a, 'x', terminal.MOD_CTRL)
+        assert shown(a) == "one two\n|"
+        // A drag over "two".
+        let .Draft(d) = a.open else { fail std.NotFound {} }
+        let place = d.text_area(SCREEN)
+        mouse(mut a, .Press, place.x + 4, place.y, 0)
+        mouse(mut a, .Drag, place.x + 7, place.y, 0)
+        mouse(mut a, .Release, place.x + 7, place.y, 0)
+        assert shown(a) == "one two\n|two" && notice(a) == "copied text: two" && !a.dragging
+        keys(mut a, "x")
+        assert shown(a) == "one x\n|"
+        // Cmd-letters type nothing.
+        press_with(mut a, 'a', terminal.MOD_SUPER)
+        assert shown(a) == "one x\n|one x\n"
+        press_with(mut a, 'k', terminal.MOD_SUPER)
+        press(mut a, terminal.KEY_BACKSPACE)
+        assert shown(a) == "|"
+        press_with(mut a, 'c', terminal.MOD_CTRL)
+        assert shown(a) == "closed"
+    }
+}
+
+test "a long note scrolls with its cursor, and a click does not move it" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([code_file()])
+        keys(mut a, "a")
+        send(mut a, .Paste("0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19"))
+        let .Draft(d) = a.open else { fail std.NotFound {} }
+        let place = d.text_area(SCREEN)
+        let top = d.top
+        assert top == 20 - place.height
+        click(mut a, place.x, place.y + 1, 0)
+        assert a.open is .Draft(c) && c.top == top && c.text.cursor_place(place.width).row == top + 1
+    }
+}
+
 test "a paste goes to the note being typed" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
         let a = test_app([code_file()])

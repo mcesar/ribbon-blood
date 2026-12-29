@@ -16,14 +16,31 @@ pub fn App.apply(mut a: App, move input: Input) -> Option<Outcome> needs { std.s
 /// The last scroll position.
 pub fn App.last_position(a: App) -> u64 { a.stream.scroll.max_position(a.body_rows) }
 
-/// Pasted text goes to the note being typed, when no box is open over it.
+/// Pasted text goes to the note or the line being typed, when no box is open over it.
 priv fn App.paste(mut a: App, text: str) {
-    if a.definition.is_some() { return }
-    if a.open is .Find { return a.paste_in_find(text) }
-    if !(a.open is .Draft(_)) { return }
-    let .Draft(draft) = a.take_open() else { return }
-    draft.text.insert_str(text)
-    a.open = .Draft(move draft)
+    if a.definition.is_some() || a.pane_choice.is_some() { return }
+    let line = typed_line(text)
+    if a.open is .Nothing && a.is_typing_search() { return a.paste_in_search(line) }
+    let open = a.take_open()
+    match move open {
+        .Draft(draft) => {
+            draft.text.insert_str(text)
+            a.open = .Draft(draft.in_sight(a.screen))
+        }
+        .Find => {
+            a.open = .Find
+            a.paste_in_find(line)
+        }
+        .Goto(typed) => { a.open = .Goto("$typed$line") }
+        .Files { filter, .. } => { a.open = .Files { selected: 0, filter: "$filter$line" } }
+        .Help { filter, .. } => { a.open = .Help { first: 0, filter: "$filter$line" } }
+        .Review(review) => {
+            // Before the verdict is picked, nothing is typed.
+            if review.verdict.is_some() { review.summary.push(line) }
+            a.open = .Review(move review)
+        }
+        other => { a.open = move other }
+    }
 }
 
 /// The rows one turn of the wheel scrolls.
@@ -40,7 +57,8 @@ priv fn App.apply_mouse(mut a: App, mouse: Mouse) needs { std.sys.Fs, std.sys.En
         }
         return
     }
-    if a.open is .Files { .. } | .Find | .Draft(_) | .Goto(_) || a.is_typing_search() { return }
+    if a.open is .Draft(_) { return a.mouse_in_note(mouse) }
+    if a.open is .Files { .. } | .Find | .Goto(_) || a.is_typing_search() { return }
     if mouse.kind is .Press && a.tab_at(mouse.x, mouse.y) is .Some(tab) { return a.choose_tab(tab) }
     if a.select_with_mouse(mouse) { return }
     if a.wheel_sideways(mouse) is .Some(columns) { return a.set_hscroll(columns) }
@@ -63,6 +81,19 @@ priv fn App.apply_key(mut a: App, key: Key) -> Option<Outcome> needs { std.sys.C
         return .None
     }
     a.notice = .None
+    if key.is_shortcut('v') {
+        // Cmd-V comes as a paste from the terminal; Ctrl-V does not.
+        if ribbon.select.clipboard() is .Some(text) { a.paste(text) }
+        return .None
+    }
+    if a.open is .Draft(d) && d.text.selection().is_some() && (key.is_shortcut('c') || key.is_shortcut('x')) {
+        a.copy_from_note(key.code == 'x')
+        return .None
+    }
+    if key.command() && !(a.open is .Draft(_)) {
+        if key.code == 'c' && a.selection.is_some() { a.copy_selection() }
+        return .None
+    }
     match a.open {
         .Help { .. } => a.apply_help_key(key),
         _ if a.definition.is_some() => a.apply_definition_key(key),

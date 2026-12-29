@@ -165,12 +165,10 @@ pub fn App.apply_find_key(mut a: App, key: Key) needs { std.sys.Fs } {
     a.ask_found()
 }
 
-/// Pasted text goes to the end of the search.
-pub fn App.paste_in_find(mut a: App, text: str) {
+/// A pasted line goes to the end of the search.
+pub fn App.paste_in_find(mut a: App, line: str) {
     let .Some(f) = std.mem.take(mut a.find) else { return }
-    // One line: that is all the search can match.
-    let line = text.trim().split("\n")
-    f.text.push(line[0].clone())
+    f.text.push(line)
     f.selected = 0
     a.find = .Some(move f)
     a.ask_found()

@@ -12,6 +12,8 @@ pub struct Key {
 
 pub fn Key.ctrl(k: Key) -> bool { (k.mods & terminal.MOD_CTRL) != 0 }
 pub fn Key.alt(k: Key) -> bool { (k.mods & terminal.MOD_ALT) != 0 }
+/// Cmd on a Mac. Terminals send it when they have no use for the key themselves.
+pub fn Key.command(k: Key) -> bool { (k.mods & terminal.MOD_SUPER) != 0 }
 pub fn Key.shift(k: Key) -> bool { (k.mods & terminal.MOD_SHIFT) != 0 }
 
 /// Tab without Shift.
@@ -28,9 +30,12 @@ pub fn Key.closes_list(k: Key, opener: u32) -> bool {
     k.cancels() || k.code == 'q' || k.code == opener
 }
 
-/// The text the key types; `.None` for Ctrl and Alt keys and for keys that type nothing.
+/// Whether this is Ctrl or Cmd with the character: `c` copies, `x` cuts, `v` pastes.
+pub fn Key.is_shortcut(k: Key, c: u32) -> bool { k.code == c && (k.ctrl() || k.command()) }
+
+/// The text the key types; `.None` for Ctrl, Alt and Cmd keys and for keys that type nothing.
 pub fn Key.text(k: Key) -> Option<str> {
-    if k.ctrl() || k.alt() || !types_text(k.code) { return .None }
+    if k.ctrl() || k.alt() || k.command() || !types_text(k.code) { return .None }
     .Some(std.text.from_scalar(k.code))
 }
 
@@ -62,8 +67,8 @@ pub enum Input {
 pub fn key_from(code: u32, mods: u8, kind: u8) -> Option<Key> {
     if kind == terminal.KEY_RELEASE { return .None }
     // Caps Lock and Num Lock are not part of a shortcut.
-    let known = mods & (terminal.MOD_SHIFT | terminal.MOD_ALT | terminal.MOD_CTRL)
-    if types_text(code) && code != ' ' { known &= (terminal.MOD_ALT | terminal.MOD_CTRL) }
+    let known = mods & (terminal.MOD_SHIFT | terminal.MOD_ALT | terminal.MOD_CTRL | terminal.MOD_SUPER)
+    if types_text(code) && code != ' ' { known &= (terminal.MOD_ALT | terminal.MOD_CTRL | terminal.MOD_SUPER) }
     .Some(Key { code, mods: known })
 }
 
@@ -78,6 +83,14 @@ pub fn type_at_end(mut text: str, key: Key) -> bool {
         return false
     }
     true
+}
+
+/// Pasted text for a field of one line: its first line that is not blank, without control characters.
+pub fn typed_line(text: str) -> str {
+    let clean = text.replace("\r", "\n").trim().split("\n")
+    let out = ""
+    for c in clean[0].replace("\t", " ").trim().chars() { if types_text(c + 0) { out.push_char(c) } }
+    out
 }
 
 /// The text without its last character.

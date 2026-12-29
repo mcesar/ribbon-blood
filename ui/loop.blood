@@ -501,7 +501,7 @@ pub fn mouse_from(kind: u8, button: u8, col: u32, row: u32, mods: u8) -> Option<
 /// Shows a list to pick one line from, on its own screen before the viewer opens. Typing filters
 /// it (words in any order), the arrows or Ctrl-N/P move, Enter picks, Esc quits. Gives the index
 /// picked.
-pub fn pick(title: str, lines: [str]) -> Option<u64> needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup, std.sys.Env } {
+pub fn pick(title: str, lines: [str]) -> Option<u64> needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup, std.sys.Env, std.sys.Process } {
     let h = open_host(0)
     let wake = terminal.WakeChannel.open()
     let picked = pick_line(mut h, wake, title, lines)
@@ -515,7 +515,7 @@ pub fn pick(title: str, lines: [str]) -> Option<u64> needs { terminal.HostSys, t
 priv fn pick_line(
     mut h: terminal.Host, wake: terminal.WakeChannel, title: str, lines: [str],
 ) -> Option<u64> needs {
-    terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup, std.sys.Env
+    terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup, std.sys.Env, std.sys.Process
 } {
     let session = Session.new(terminal.caps_from_env(), h.size())
     let filter = ""
@@ -543,9 +543,17 @@ priv fn pick_line(
         for e in std.mem.take(mut session.events) {
             let .Key { code, mods, kind, .. } = e else { continue }
             let key = key_from(code, mods, kind) ?? continue
+            if key.is_shortcut('v') {
+                if ribbon.select.clipboard() is .Some(text) { session.pasted.push(text) }
+                continue
+            }
             if key.code == ui.tokens.KEY_ENTER { return shown.get_cloned(selected) }
             let .Some(row) = filter_key(mut filter, key, selected, shown.len(), rows) else { return .None }
             selected = row
+        }
+        for text in std.mem.take(mut session.pasted) {
+            filter.push(typed_line(text))
+            selected = 0
         }
     }
 }

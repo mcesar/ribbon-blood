@@ -21,9 +21,9 @@ priv fn App.status_message(a: App, panel: Style) -> Option<(Style, str)> {
         .Review(review) => return .Some((asking, a.review_question(review))),
         .ExplainMenu => return .Some((asking, " explain with:  p pseudo code  d diagram   Esc cancel")),
         .CopyMenu => return .Some((asking, " copy:  p path  a absolute path  f file name  l path:line  c change   Esc cancel")),
-        .Draft(_) => return .Some((panel, " typing a note")),
+        .Draft(_) if a.notice is .None => return .Some((panel, " typing a note")),
         .Goto(text) => return .Some((panel, " :$text█   line: 42  lines: 40-52  old side: o42  other file: main.rs:42   Enter go  Esc cancel")),
-        .Nothing | .Files { .. } | .Find | .Commits(_) | .Help { .. } | .Repeats(_) | .History(_) | .Notes(_) => (),
+        .Nothing | .Files { .. } | .Find | .Commits(_) | .Help { .. } | .Repeats(_) | .History(_) | .Notes(_) | .Draft(_) => (),
     }
     if a.job is .Some(job) { return .Some((panel, " ${a.spinner()} ${job.label}…   Esc stop waiting")) }
     if a.notice is .Some(n) {
