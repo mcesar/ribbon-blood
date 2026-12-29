@@ -12,12 +12,30 @@ port of [ribbon-go](https://github.com/mcesar/ribbon-go), which is a port of
 [ribbon-diff](https://github.com/mcesar/ribbon-diff), written in Rust. It keeps their features and
 file formats, but not every detail: code colors, some messages and some limits differ.
 
+## Install
+
+On a Mac with Apple silicon and macOS 15 or later:
+
+```sh
+mkdir -p ~/.local/bin
+curl -fsSL https://github.com/mcesar/ribbon-blood/releases/latest/download/ribbon-macos-arm64.tar.gz \
+  | tar -xz -C ~/.local/bin ribbon
+```
+
+Make sure `~/.local/bin` is in your `PATH`. ribbon also needs `git`. Run the same command again to
+update.
+
+Use `curl` and not the browser: the program is not signed with an Apple certificate, so macOS blocks
+a copy that the browser downloaded.
+
+On other systems, build it from the code. It was not tested on Linux yet.
+
 ## Build
 
 You need Blood 0.0.25. Blood is pre-alpha, so another release may not build this code.
 
 ```sh
-blood build -o ribbon
+blood build --release -o ribbon
 cp ribbon ~/.local/bin/.ribbon.new && mv ~/.local/bin/.ribbon.new ~/.local/bin/ribbon
 ```
 
