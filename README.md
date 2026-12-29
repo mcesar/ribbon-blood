@@ -179,3 +179,7 @@ It needs [uv](https://docs.astral.sh/uv/) and the clone of ribbon-diff:
 uv run --with pyte --with pillow python3 parity/run.py --no-build --ribbons-strict \
     --rust-bin "$PWD/ribbon-before" --go-bin "$PWD/ribbon"
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
