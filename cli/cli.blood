@@ -71,7 +71,7 @@ pub fn run(args: [str]) -> u8 needs {
 
 /// Works out what the arguments ask for. None when there is nothing more to do.
 priv fn read_request(positional: [str]) -> Option<Request> needs {
-    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup
+    std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup
 } fails { Error } {
     let command = first(positional)
     match command {
@@ -143,14 +143,19 @@ priv fn commit(show: bool, rest: [str]) -> Request needs { std.sys.Process } {
 
 /// `ribbon pr [NUMBER|URL|list]`. None when nothing is picked.
 priv fn pull_request(arguments: [str]) -> Option<Request> needs {
-    std.sys.Env, std.sys.Process, std.sys.Stdio, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup
+    std.sys.Env, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup
 } fails { Error } {
     let named = arguments.len() > 0 && arguments[0] != "--"
     let which: Option<str> = if named { .Some(arguments[0].clone()) } else { .None }
     let found: Option<ribbon.github.PullRequest> = if which is .Some("list") {
         pick_pull_request(.None)?
     } else {
-        match try ribbon.github.view_pr(which) {
+        let asked = match which {
+            .Some(w) if w.contains("/") => "Reading the pull request from GitHub…",
+            .Some(w) => "Reading pull request #$w from GitHub…",
+            .None => "Looking for this branch's pull request on GitHub…",
+        }
+        match waiting(asked, { => try ribbon.github.view_pr(which) }) {
             .Ok(pr) => .Some(pr),
             .Err(e) => {
                 if which.is_some() { fail Error { message: e.message.clone() } }
@@ -161,7 +166,9 @@ priv fn pull_request(arguments: [str]) -> Option<Request> needs {
     }
     let .Some(pr) = found else { return .None }
     let args = try {
-        ribbon.github.fetch(pr)?
+        if !ribbon.github.is_here(pr) {
+            waiting("Fetching #${pr.number} ${pr.title}…") { try ribbon.github.fetch(pr) }?
+        }
         ribbon.github.diff_args(pr)
     } catch {
         ribbon.github.Error { message } => fail Error { message }
@@ -180,10 +187,10 @@ priv fn pull_request(arguments: [str]) -> Option<Request> needs {
 /// Picks an open pull request from a list. None when nothing is picked. `why` is the reason to
 /// show when there is nothing to pick.
 priv fn pick_pull_request(why: Option<str>) -> Option<ribbon.github.PullRequest> needs {
-    std.sys.Env, std.sys.Process, std.sys.Stdio, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup
+    std.sys.Env, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup
 } fails { Error } {
     try {
-        let open = ribbon.github.list_open()?
+        let open = waiting("Reading the open pull requests from GitHub…") { try ribbon.github.list_open() }?
         if open.is_empty() {
             let before = if why is .Some(reason) { "$reason; and " } else { "" }
             fail Error { message: "${before}the repository has no open pull requests" }
@@ -191,7 +198,9 @@ priv fn pick_pull_request(why: Option<str>) -> Option<ribbon.github.PullRequest>
         if !std.sys.Stdio.is_tty(STDOUT) { fail Error { message: "give a pull request number: ribbon pr NUMBER" } }
         let lines = [o.line.clone() for o in open]
         let .Some(index) = ribbon.ui.pick("${open.len()} open pull requests", lines) else { return .None }
-        .Some(ribbon.github.view_pr(.Some("${open[index].number}"))?)
+        let number = open[index].number
+        let pr = waiting("Reading pull request #$number from GitHub…") { try ribbon.github.view_pr(.Some("$number")) }?
+        .Some(pr)
     } catch {
         ribbon.github.Error { message } => fail Error { message }
         e => fail e

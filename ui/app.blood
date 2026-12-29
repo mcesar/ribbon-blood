@@ -338,8 +338,11 @@ pub fn App.finish_job(mut a: App, id: u64) -> bool {
 pub fn plural(n: u64, noun: str) -> str { if n == 1 { noun.clone() } else { "${noun}s" } }
 
 /// One frame of a spinner, from the clock, so every spinner on screen turns together.
-pub fn App.spinner(a: App) -> str {
-    ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][a.now_ms / 100 % 10].clone()
+pub fn App.spinner(a: App) -> str { spinner_frame(a.now_ms / 100) }
+
+/// The spinner after `turn` steps.
+pub fn spinner_frame(turn: u64) -> str {
+    ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][turn % 10].clone()
 }
 
 /// The files, their moved code and repeated edits, read again from new diffs. Files whose text did

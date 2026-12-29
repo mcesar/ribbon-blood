@@ -107,15 +107,16 @@ pub fn remote_for(remotes: str, repo: str) -> str {
     "origin"
 }
 
-/// Fetches both commits of a pull request when this clone does not have them. Only FETCH_HEAD
-/// changes: no branch is made or moved.
+/// True when this clone has both commits of a pull request.
+pub fn is_here(pr: PullRequest) -> bool needs { std.sys.Process } { have(pr.base) && have(pr.head) }
+
+/// Fetches both commits of a pull request. Only FETCH_HEAD changes: no branch is made or moved.
 pub fn fetch(pr: PullRequest) needs { std.sys.Process } fails { Error } {
-    if have(pr.base) && have(pr.head) { return }
     let remote = remote_for(git(["remote", "-v"]) ?? "", pr.repo)
     let _ = git(["fetch", "--quiet", "--no-tags", remote.clone(), "refs/pull/${pr.number}/head", pr.base_ref.clone()]) catch {
         e => fail Error { message: "cannot fetch pull request #${pr.number} from $remote: $e" }
     }
-    if !have(pr.base) || !have(pr.head) {
+    if !is_here(pr) {
         fail Error { message: "fetched $remote, but it does not have both commits of pull request #${pr.number}" }
     }
 }

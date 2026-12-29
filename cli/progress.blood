@@ -1,0 +1,36 @@
+/// A line that shows the person that ribbon waits for a slow command, before the viewer opens.
+namespace ribbon.cli
+
+const SPIN_NS: u64 = 100_000_000
+
+/// Does the work while a line on stderr says what ribbon waits for, then removes the line. Without
+/// a terminal there is no line.
+priv fn waiting<T: std.Portable>(what: str, work: () -> T from {}) -> T needs { std.sys.Stdio, std.tasks.Tasks } {
+    if !std.sys.Stdio.is_tty(STDERR) { return work() }
+    let done = std.sync.Channel.unbounded<()>()
+    let result = scope {
+        let spinner = fork { spin(what, done) }
+        let r = work()
+        std.sync.Channel.close(done)
+        let _ = std.tasks.Task.join(move spinner)
+        r
+    }
+    std.sync.Channel.release(move done)
+    result
+}
+
+/// Turns the spinner until the channel closes. Only the first column changes, so a question from
+/// git or ssh (a passphrase, a new host) stays readable after the text.
+priv fn spin(what: str, done: std.sync.Channel<()>) needs { std.sys.Stdio } {
+    // Without line wrap, a text wider than the terminal stays on one line.
+    draw("\r\u{1b}[?7l${ribbon.ui.spinner_frame(0)} $what \u{1b}[?7h")
+    let turn: u64 = 0
+    while done.recv_timeout(SPIN_NS) is .Err(.Timeout) {
+        turn += 1
+        draw("\u{1b}7\r${ribbon.ui.spinner_frame(turn)}\u{1b}8")
+    }
+    draw("\r\u{1b}[K")
+}
+
+/// The line only informs: a write that fails changes nothing.
+priv fn draw(text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_err_bytes(std.bytes.of_str(text)) }
