@@ -190,6 +190,10 @@ priv fn App.here_keys(a: App) -> Vec<(str, str)> {
         })
         if a.picked_folds() { keys.insert(0, ("Enter", if a.notes[i].folded { "open" } else { "fold" })) ?? () }
     }
+    if a.note_selection is .Some(_) {
+        keys.append_move([("y", "copy"), ("Esc", "clear")])
+        return keys
+    }
     if a.selection is .Some(_) {
         keys.append_move([("a", "note"), ("?", "ask"), ("y", "copy"), ("Esc", "clear")])
         return keys

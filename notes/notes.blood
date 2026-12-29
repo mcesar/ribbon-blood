@@ -484,17 +484,22 @@ pub const KIND_TOUR: str = "tour"
 pub const KIND_TOUR_TOP: str = "tour-top"
 
 /// Breaks text into rows of at most `cols` columns, at spaces when it can.
-pub fn wrap(text: str, cols: u64) -> Vec<str> {
+pub fn wrap(text: str, cols: u64) -> Vec<str> { [row.clone() for (_, row) in wrapped(text, cols)] }
+
+/// The rows of a text, each with what stood between it and the row above: a line break, a space, or
+/// nothing inside a long word.
+priv fn wrapped(text: str, cols: u64) -> Vec<(str, str)> {
     let limit = std.num.max(cols, 4)
-    let rows: Vec<str> = []
+    let rows: Vec<(str, str)> = []
     for paragraph in text.split("\n") {
+        let join = "\n"
         let row = ""
         let used: u64 = 0
         for word in paragraph.split(" ") {
             let word_width: u64 = 0
             for c in word.chars() { word_width += std.text.char_width(c) }
             if used > 0 && used + 1 + word_width > limit {
-                rows.push(std.mem.take(mut row))
+                rows.push((std.mem.replace(mut join, " "), std.mem.take(mut row)))
                 used = 0
             }
             if used > 0 {
@@ -504,14 +509,14 @@ pub fn wrap(text: str, cols: u64) -> Vec<str> {
             for c in word.chars() {
                 let w = std.text.char_width(c)
                 if used + w > limit {
-                    rows.push(std.mem.take(mut row))
+                    rows.push((std.mem.replace(mut join, ""), std.mem.take(mut row)))
                     used = 0
                 }
                 row.push_char(c)
                 used += w
             }
         }
-        rows.push(move row)
+        rows.push((move join, move row))
     }
     rows
 }
@@ -521,17 +526,22 @@ pub fn wrap(text: str, cols: u64) -> Vec<str> {
 pub struct Row {
     pub part: Part
     pub text: str
+    /// What stands between this row and the one above in the text as written: nothing or a space
+    /// when the row only wraps.
+    pub join: str = "\n"
+    /// The columns at the start that are not part of the text, such as the arrow of an answer.
+    pub indent: u64 = 0
 }
 
 priv fn push_rows(mut rows: Vec<Row>, part: Part, text: str, cols: u64) {
-    for row in wrap(text, cols) { rows.push(Row { part, text: row.clone() }) }
+    for (join, row) in wrapped(text, cols) { rows.push(Row { part, text: row.clone(), join: join.clone() }) }
 }
 
 /// Adds an answer from Claude: an arrow, then the text indented under it.
 priv fn push_answer(mut rows: Vec<Row>, text: str, cols: u64) {
     let mark = "↳ "
-    for row in wrap(text, cols.saturating_sub(2)) {
-        rows.push(Row { part: .Reply, text: "$mark$row" })
+    for (join, row) in wrapped(text, cols.saturating_sub(2)) {
+        rows.push(Row { part: .Reply, text: "$mark$row", join: join.clone(), indent: 2 })
         mark = "  "
     }
 }
@@ -556,8 +566,8 @@ pub fn rows(note: Note, cols: u64) -> Vec<Row> {
     for s in note.steps {
         let start = s.start.clone()
         let width = start.str_width()
-        for row in wrap(s.text, cols.saturating_sub(width)) {
-            out.push(Row { part: s.part, text: "$start$row" })
+        for (join, row) in wrapped(s.text, cols.saturating_sub(width)) {
+            out.push(Row { part: s.part, text: "$start$row", join: join.clone(), indent: width })
             start = std.text.repeat(" ", width)
         }
     }

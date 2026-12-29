@@ -1,0 +1,93 @@
+/// Selecting the text of a note, a question, an answer or a tour stop with the mouse, and copying it.
+namespace ribbon.ui
+
+/// Selected text inside one note. The rows of `text` are the note's own rows, and its columns count
+/// from the start of the note's text.
+@derive(Copy, Eq)
+pub struct NoteSelection {
+    pub note: u64
+    pub text: ribbon.select.Selection
+}
+
+/// The first column of a note's text: after its bar, or after the frame of a tour stop.
+pub fn note_text_x(area: Rect, code_x: u64, tour: bool) -> u64 {
+    (if tour { std.num.max(code_x.saturating_sub(1), area.x) } else { code_x }) + 2
+}
+
+/// The rows of a note whose text can be selected: not the frame of a tour stop, nor a folded note.
+priv fn text_rows(a: App, note: u64) -> Vec<ribbon.notes.Row> {
+    let .Some(n) = a.notes.get_view(note) else { return [] }
+    [r.clone() for r in ribbon.notes.rows(n, a.note_width) if !(r.part is .Border | .Folded)]
+}
+
+/// The column of a note's text under a screen column. Cells before the text count as its start.
+priv fn App.note_column(a: App, side: ribbon.model.Side, note: u64, x: u64) -> u64 {
+    let area = a.side_area(side)
+    let (code_x, _) = code_area(area, a.number_width, a.numbers_right(side))
+    let tour = a.notes.get_view(note) is .Some(n) && n.kind == ribbon.notes.KIND_TOUR
+    x.saturating_sub(note_text_x(area, code_x, tour))
+}
+
+/// Starts a selection in the note at a row of the stream. False when no text of a note is there.
+pub fn App.press_note(mut a: App, side: ribbon.model.Side, row: u64, x: u64) -> bool {
+    let .Some(.Note { note, part }) = a.stream.row(side, row) else { return false }
+    if part >= text_rows(a, note).len() { return false }
+    let cell = ribbon.select.Cell { row: part, column: a.note_column(side, note, x) }
+    a.note_selection = .Some(NoteSelection { note, text: ribbon.select.Selection { side, anchor: cell, head: cell } })
+    true
+}
+
+/// Moves the end of the selection to a row of the stream. It stays in its note.
+pub fn App.drag_note(mut a: App, s: NoteSelection, row: u64, x: u64) {
+    let side = s.text.side
+    let count = text_rows(a, s.note).len()
+    let .Some(first) = a.row_index(side, .Note { note: s.note, part: 0 }) else { return }
+    if count == 0 { return }
+    let head = if row < first {
+        ribbon.select.Cell { row: 0, column: 0 }
+    } else if row >= first + count {
+        ribbon.select.Cell { row: count - 1, column: a.note_width }
+    } else {
+        ribbon.select.Cell { row: row - first, column: a.note_column(side, s.note, x) }
+    }
+    a.note_selection = .Some(NoteSelection { note: s.note, text: ribbon.select.Selection { head, ..s.text } })
+}
+
+/// The selected text as it was written: rows that only wrap are one line, and the arrow and the
+/// indent of an answer are left out.
+priv fn App.selected_note_text(a: App, s: NoteSelection) -> str {
+    let rows = text_rows(a, s.note)
+    let text = ""
+    let started = false
+    for i in 0..rows.len() {
+        let .Some(columns) = s.text.columns(i) else { continue }
+        if started { text.push(rows[i].join) }
+        started = true
+        text.push(ribbon.select.slice_columns(rows[i].text, std.num.max(columns.from, rows[i].indent), columns.to))
+    }
+    text
+}
+
+/// Copies the selected text of a note. False when none is selected.
+pub fn App.copy_note_text(mut a: App) -> bool needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let .Some(s) = a.note_selection else { return false }
+    let text = a.selected_note_text(s)
+    if text.trim_view().is_empty() { return true }
+    ribbon.select.copy(text) catch {
+        e => {
+            a.fail("copy failed: $e")
+            return true
+        }
+    }
+    a.say("copied text (${text.char_count()} characters)")
+    true
+}
+
+/// Marks the selected columns of a note's row, drawn from column `x`.
+priv fn draw_note_selection(mut buf: Buffer, a: App, area: Rect, x: u64, side: ribbon.model.Side, note: u64, part: u64, row: ribbon.notes.Row) {
+    let .Some(s) = a.note_selection.filter { s => s.note == note && s.text.side == side } else { return }
+    let .Some(columns) = s.text.columns(part) else { return }
+    let end = std.num.min(columns.to, ribbon.select.line_width(row.text))
+    let place = Painted { x, y: area.y, width: area.right().saturating_sub(x), skip: 0 }
+    place.paint(mut buf, ribbon.edits.Range { start: std.num.max(columns.from, row.indent), end }) { mut cell => mark_selected(mut cell, a.theme) }
+}

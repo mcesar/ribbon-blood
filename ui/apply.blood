@@ -92,7 +92,7 @@ priv fn App.apply_key(mut a: App, key: Key) -> Option<Outcome> needs { std.sys.C
         return .None
     }
     if key.command() && !(a.open is .Draft(_)) {
-        if key.code == 'c' && a.selection.is_some() { a.copy_selection() }
+        if key.code == 'c' && !a.copy_note_text() && a.selection.is_some() { a.copy_selection() }
         return .None
     }
     match a.open {
@@ -189,7 +189,7 @@ priv fn App.run_action(mut a: App, key: Key) needs { std.sys.Clock, std.sys.Env,
     if code == ui.tokens.KEY_TAB { return a.next_tab() }
     if code >= '1' && code <= '9' { return a.choose_tab((code - '1').to_u64()) }
     match code {
-        'y' => { if a.selection.is_some() { a.copy_selection() } else { a.open = .CopyMenu } }
+        'y' => { if !a.copy_note_text() { if a.selection.is_some() { a.copy_selection() } else { a.open = .CopyMenu } } }
         'E' => a.explain(),
         'n' => a.step_change(.Next),
         'N' | 'p' => a.step_change(.Previous),
@@ -244,6 +244,8 @@ priv fn App.escape(mut a: App) -> Option<Outcome> {
         a.search = .None
     } else if a.word.is_some() {
         a.word = .None
+    } else if a.note_selection.is_some() {
+        a.note_selection = .None
     } else if a.selection.is_some() {
         a.selection = .None
     } else {
@@ -294,6 +296,7 @@ priv fn App.show_pane(mut a: App, pane: Panes) {
     if a.unified { return a.say("the unified layout shows both versions; s splits it") }
     a.panes = if a.panes == pane { .Both } else { pane }
     a.selection = .None
+    a.note_selection = .None
 }
 
 priv fn App.next_file(mut a: App) {

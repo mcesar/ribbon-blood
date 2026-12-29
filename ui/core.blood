@@ -99,7 +99,7 @@ pub fn App.hides(a: App, side: ribbon.model.Side) -> bool {
     }
 }
 
-priv fn App.row_index(a: App, side: ribbon.model.Side, target: Row) -> Option<u64> {
+pub fn App.row_index(a: App, side: ribbon.model.Side, target: Row) -> Option<u64> {
     a.stream.side(side).find_index { row => row == target }
 }
 
@@ -280,6 +280,7 @@ priv fn App.replace_stream(mut a: App, wrap: Option<u64>) {
     a.stream = a.build_stream(wrap)
     a.generation += 1
     a.selection = .None
+    a.note_selection = .None
 }
 
 /// Searches the shown rows again, as the matches change with them.
@@ -558,6 +559,7 @@ pub fn App.select_lines(mut a: App, file: u64, side: ribbon.model.Side, first: u
 pub fn App.select_rows(mut a: App, side: ribbon.model.Side, anchor: u64, head: u64) {
     let (from, to): (u64, u64) = if head >= anchor { (0, LINE_END) } else { (LINE_END, 0) }
     a.visual = true
+    a.note_selection = .None
     a.selection = .Some(ribbon.select.Selection {
         side,
         anchor: ribbon.select.Cell { row: anchor, column: from },

@@ -88,7 +88,7 @@ Press `K` or `F1` in ribbon to see every key. Type to filter the list.
 | `/` | search |
 | `c`, `z` / `Z`, `w`, `s` | whole file, folds, wrap, layout |
 | `v`, click a line number | select lines |
-| `y`, `Y` | copy the selection, the change |
+| drag, `y`, `Y` | select and copy (code, or the text of a note), copy the selection, the change |
 | `e` | open the editor at the line |
 | `i`, Ctrl-click | where the name is defined |
 | `B`, `U` | who wrote the removed lines, next lines no test ran |

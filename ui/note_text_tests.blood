@@ -1,0 +1,59 @@
+namespace ribbon.ui.key_tests
+
+const ANSWER: str = "No, the value comes from the purchase order, and the name of the type is wrong because the grid was made for the sales order first.\\nThe second paragraph."
+
+fn app_with_question() -> ribbon.ui.App needs { Machine, std.sys.Env.TestControl } fails { std.sys.IoError } {
+    std.sys.Env.Test.set("SSH_TTY", "/dev/ttys001")
+    let a = test_app([code_file()])
+    std.sys.Fs.make_dir_all("/nowhere/.ribbon")?
+    let note = "{\"id\":\"n1\",\"newRange\":[1,1],\"summary\":\"does this type come from the order?\",\"kind\":\"question\",\"author\":\"you\",\"status\":\"done\",\"reply\":\"$ANSWER\"}"
+    std.sys.Fs.write_atomic(a.notes_file, "{\"files\":[{\"path\":\"src/code.ts\",\"annotations\":[$note]}]}")?
+    a.show_notes()
+    a.fit(SCREEN)
+    a
+}
+
+/// The screen row of a row of note 0, and the first column of its text.
+fn note_cell(a: ribbon.ui.App, part: u64) -> (u64, u64) {
+    let (x, y) = cell_of(a, 0, .New, 1)
+    (x + 2, y + 1 + part)
+}
+
+test "a drag over a note copies its text, without the wrapping and the arrow" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = app_with_question()?
+        let rows = ribbon.notes.rows(a.notes[0], a.note_width)
+        assert rows.len() > 4
+        // Three words of the question.
+        let (x, y) = note_cell(a, 1)
+        mouse(mut a, .Press, x + 5, y, 0)
+        assert a.dragging && a.selection.is_none()
+        mouse(mut a, .Drag, x + 13, y, 0)
+        mouse(mut a, .Release, x + 13, y, 0)
+        assert copied()? == "this type" && notice(a) == "copied text (9 characters)"
+        assert !a.dragging && a.note_selection.is_some()
+        keys(mut a, "y")
+        assert copied()? == "this type" && !(a.open is .CopyMenu)
+        press(mut a, terminal.KEY_ESCAPE)
+        assert a.note_selection.is_none()
+        // The whole answer, from its arrow to below the note.
+        let (_, first) = note_cell(a, 2)
+        mouse(mut a, .Press, x, first, 0)
+        mouse(mut a, .Drag, x + 3, first + rows.len(), 0)
+        mouse(mut a, .Release, x + 3, first + rows.len(), 0)
+        assert copied()? == ANSWER.replace("\\n", "\n")
+        // Upwards, over the title and past the note, it starts at the title.
+        mouse(mut a, .Press, x + 3, y, 0)
+        mouse(mut a, .Drag, x, y - 2, 0)
+        mouse(mut a, .Release, x, y - 2, 0)
+        assert copied()? == "question · done\ndoes"
+        // A click clears it, and a selection of code does not take the note.
+        click(mut a, x, y, 0)
+        assert a.note_selection.is_none() && a.selection.is_none()
+        let (code, line) = cell_of(a, 0, .New, 1)
+        mouse(mut a, .Press, code, line, 0)
+        mouse(mut a, .Drag, code + 4, line + rows.len() + 1, 0)
+        mouse(mut a, .Release, code + 4, line + rows.len() + 1, 0)
+        assert a.selection.is_some() && a.note_selection.is_none() && !copied()?.contains("purchase")
+    }
+}

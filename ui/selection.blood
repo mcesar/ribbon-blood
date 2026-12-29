@@ -354,6 +354,7 @@ pub fn App.select_with_mouse(mut a: App, mouse: Mouse) -> bool needs { std.sys.F
 }
 
 priv fn App.press(mut a: App, mouse: Mouse) {
+    a.note_selection = .None
     let side: ribbon.model.Side = if a.side_area(.Old).contains(mouse.x, mouse.y) { .Old } else { .New }
     if side is .New && !a.side_area(.New).contains(mouse.x, mouse.y) {
         a.selection = .None
@@ -368,6 +369,13 @@ priv fn App.press(mut a: App, mouse: Mouse) {
         let extend = (mouse.mods & terminal.MOD_SHIFT) != 0 && a.visual
         let picked = a.selection.filter { s => extend && s.side == side }
         a.select_rows(side, picked.map_or(cell.row) { move s => s.anchor.row }, cell.row)
+        a.dragging = true
+        return
+    }
+    if a.press_note(side, cell.row, mouse.x) {
+        a.clicked = .None
+        a.selection = .None
+        a.visual = false
         a.dragging = true
         return
     }
@@ -387,7 +395,9 @@ priv fn App.press(mut a: App, mouse: Mouse) {
 }
 
 priv fn App.drag(mut a: App, mouse: Mouse) {
-    let .Some(s) = a.selection else { return }
+    let in_note = a.note_selection
+    let selected: Option<ribbon.select.Selection> = if in_note is .Some(n) { .Some(n.text) } else { a.selection }
+    let .Some(s) = selected else { return }
     let side = s.side
     // Dragging onto the top or bottom row scrolls, to select more than one screen.
     let area = a.side_area(side)
@@ -397,6 +407,7 @@ priv fn App.drag(mut a: App, mouse: Mouse) {
         a.position += 1
     }
     let cell = a.cell_at(side, mouse.x, mouse.y)
+    if in_note is .Some(n) { return a.drag_note(n, cell.row, mouse.x) }
     if !a.visual {
         a.selection = .Some(ribbon.select.Selection { head: cell, ..s })
     } else if a.line_of(side, cell.row).is_some() {
@@ -406,6 +417,16 @@ priv fn App.drag(mut a: App, mouse: Mouse) {
 
 priv fn App.release(mut a: App) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
     a.dragging = false
+    if a.note_selection is .Some(s) {
+        if s.text.anchor != s.text.head {
+            let _ = a.copy_note_text()
+            return
+        }
+        // A click without a drag opens or folds the note, or clears the word mark.
+        a.note_selection = .None
+        if !a.toggle_note(s.note) { a.highlight_clicked_word() }
+        return
+    }
     if a.visual { return }
     let .Some(s) = a.selection else { return }
     if s.anchor != s.head { return a.copy_selection() }

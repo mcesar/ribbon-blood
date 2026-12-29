@@ -90,7 +90,7 @@ pub fn draw_side(mut buf: Buffer, a: App, area: Rect, top: u64, side: ribbon.mod
         match a.stream.side(side)[at] {
             .Gap => buf.clear(row_area, a.theme.base()),
             .Header { file } => draw_file_title(mut buf, a, row_area, file, side, a.is_selected(side, at)),
-            .Note { note, part } => draw_note_row(mut buf, a, row_area, code_x, note, part),
+            .Note { note, part } => draw_note_row(mut buf, a, row_area, code_x, side, note, part),
             .Fold { hidden, .. } => {
                 let style = a.theme.base().with_fg(a.theme.muted()).with(ITALIC)
                 buf.clear(row_area, style)
@@ -205,26 +205,29 @@ priv fn draw_line(mut buf: Buffer, a: App, pane: Pane, row_area: Rect, at: u64, 
     if a.selected_columns(pane.side, at) is .Some(columns) {
         // Selected text is lightened (or reversed), up to the end of the line.
         let end = std.num.min(columns.end, ribbon.select.line_width(line))
-        place.paint(mut buf, ribbon.edits.Range { start: columns.start, end }) { mut cell =>
-            if theme.selection is .Some(s) {
-                cell.bg = rgb(mix(s.foreground, under_color(cell, s), SELECTION_TINT))
-            } else {
-                cell.patch(Style {}.with(REVERSED))
-            }
-        }
+        place.paint(mut buf, ribbon.edits.Range { start: columns.start, end }) { mut cell => mark_selected(mut cell, theme) }
+    }
+}
+
+/// Lightens a selected cell, or reverses it.
+priv fn mark_selected(mut cell: Cell, theme: Theme) {
+    if theme.selection is .Some(s) {
+        cell.bg = rgb(mix(s.foreground, under_color(cell, s), SELECTION_TINT))
+    } else {
+        cell.patch(Style {}.with(REVERSED))
     }
 }
 
 /// Where a line's text is drawn, to change its cells by text column.
 @derive(Copy)
-priv struct Painted {
-    x: u64
-    y: u64
-    width: u64
-    skip: u64
+pub struct Painted {
+    pub x: u64
+    pub y: u64
+    pub width: u64
+    pub skip: u64
 }
 
-priv fn Painted.paint(p: Painted, mut buf: Buffer, columns: ribbon.edits.Range, change: (mut Cell) -> ()) {
+pub fn Painted.paint(p: Painted, mut buf: Buffer, columns: ribbon.edits.Range, change: (mut Cell) -> ()) {
     let from = columns.start.saturating_sub(p.skip)
     let to = std.num.min(columns.end.saturating_sub(p.skip), p.width)
     for x in from..to { buf.edit(p.x + x, p.y, change) }
@@ -308,7 +311,7 @@ const TOUR_COLOR: terminal.Color = YELLOW
 pub const ORANGE: terminal.Color = terminal.Color.Palette { idx: 214 }
 
 /// Draws one row of a note: a colored bar, then the note's title, text, reasoning or reply.
-priv fn draw_note_row(mut buf: Buffer, a: App, area: Rect, code_x: u64, index: u64, part: u64) {
+priv fn draw_note_row(mut buf: Buffer, a: App, area: Rect, code_x: u64, side: ribbon.model.Side, index: u64, part: u64) {
     let note = a.notes.get_view(index) ?? return
     let panel = a.theme.panel()
     buf.clear(area, panel)
@@ -316,6 +319,7 @@ priv fn draw_note_row(mut buf: Buffer, a: App, area: Rect, code_x: u64, index: u
     if part >= rows.len() { return }
     if note.kind == ribbon.notes.KIND_TOUR || note.kind == ribbon.notes.KIND_TOUR_TOP {
         draw_tour_row(mut buf, a, area, code_x, note.kind == ribbon.notes.KIND_TOUR, rows[part])
+        draw_note_selection(mut buf, a, area, note_text_x(area, code_x, true), side, index, part, rows[part])
         return
     }
     let muted = a.theme.muted()
@@ -351,6 +355,7 @@ priv fn draw_note_row(mut buf: Buffer, a: App, area: Rect, code_x: u64, index: u
         }
     }
     buf.put_line(code_x, area.y, spans, area.right().saturating_sub(code_x))
+    draw_note_selection(mut buf, a, area, note_text_x(area, code_x, false), side, index, part, rows[part])
 }
 
 /// Draws a row of the tour stop's frame: the line above its lines, a row of its text with the

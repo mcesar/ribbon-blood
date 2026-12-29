@@ -437,7 +437,7 @@ test "follow-ups go in the thread and open the question again" {
         note.thread.push(ribbon.notes.Message { author: "claude", text: "It returns early." })
         assert note.waiting() == .None
         let rows = ribbon.notes.rows(note, 40)
-        assert rows[rows.len() - 1] == ribbon.notes.Row { part: .Reply, text: "↳ It returns early." }
+        assert rows[rows.len() - 1] == ribbon.notes.Row { part: .Reply, text: "↳ It returns early.", indent: 2 }
         assert !follows_up(path, "nope")
     }
 }

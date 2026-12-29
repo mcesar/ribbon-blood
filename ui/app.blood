@@ -187,6 +187,8 @@ pub struct App {
     pub notice: Option<Notice> = .None
     pub search: Option<ribbon.search.Search> = .None
     pub selection: Option<ribbon.select.Selection> = .None
+    /// Text selected in a note. Code is not selected at the same time.
+    pub note_selection: Option<NoteSelection> = .None
     /// The mouse button that started the selection is down.
     pub dragging: bool = false
     /// The last selection was of whole lines (`v`, `:`, the line numbers): see `App.is_visual`.

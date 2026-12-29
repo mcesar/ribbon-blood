@@ -75,7 +75,8 @@ KEYS:
     w                   wrap long lines
     g/G                 top/end                  q        quit
     < / >               old side / new side alone (again: both)
-    /                   search (then n/N)        drag, y  select and copy
+    /                   search (then n/N)        drag, y  select and copy,
+                                                          also the text of a note
     e                   open in $EDITOR at the selected or first changed line
     i, Ctrl/Alt-click   where the clicked (or selected) name is defined (n/N other places,
                         Enter go there, e edit)
