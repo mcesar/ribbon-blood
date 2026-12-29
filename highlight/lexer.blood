@@ -37,7 +37,6 @@ pub fn scan(language: Language, lines: [str]) -> Vec<Vec<Piece>> {
 priv fn scan_code(language: Language, lines: [str]) -> Vec<Vec<Piece>> {
     let lexer = syntax.start(lexer_name(language))
     let spans: Vec<syntax.Span> = []
-    let in_docs = false
     let all = Vec.with_capacity<Vec<Piece>>(lines.len())
     for line in lines {
         if all.is_empty() && line.starts_with("#!") && !(language is .Rust) {
@@ -45,10 +44,7 @@ priv fn scan_code(language: Language, lines: [str]) -> Vec<Vec<Piece>> {
             all.push(whole(line, if language is .Shell { .Preproc } else { .Comment }))
             continue
         }
-        let continued = lexer.state() is .BlockComment
-        let out = lex(mut lexer, mut spans, line, language)
-        if language is .Rust { mark_docs(line, continued, mut in_docs, mut out) }
-        all.push(move out)
+        all.push(lex(mut lexer, mut spans, line, language))
     }
     all
 }
@@ -65,19 +61,6 @@ priv fn lex(
     for s in spans { add(mut out, s.end, kind_of(s.tone, language)) }
     add(mut out, line.len(), if end < line.len() { .Comment } else { .Text })
     out
-}
-
-/// Rust's doc comments are documentation, so they are not comments to ignore. `continued` tells
-/// that the line starts inside a comment, and `in_docs` that it is a doc comment.
-priv fn mark_docs(line: str, continued: bool, mut in_docs: bool, mut pieces: Vec<Piece>) {
-    let start: u64 = 0
-    for i in 0..pieces.len() {
-        if pieces[i].kind is .Comment {
-            if start > 0 || !continued { in_docs = is_rust_doc(line[start..pieces[i].end]) }
-            if in_docs { pieces[i].kind = .String }
-        }
-        start = pieces[i].end
-    }
 }
 
 priv fn kind_of(tone: syntax.Tone, language: Language) -> Kind {
@@ -108,10 +91,4 @@ priv fn json_comment(line: str) -> u64 {
         at = if line.byte(at) == '"' { quoted_end(line, at) } else { at + 1 }
     }
     at
-}
-
-priv fn is_rust_doc(comment: str) -> bool {
-    ribbon.text.starts_with_any(comment, ["//!", "/*!"])
-        || (comment.starts_with("///") && !comment.starts_with("////"))
-        || (comment.starts_with("/**") && !ribbon.text.starts_with_any(comment, ["/***", "/**/"]))
 }

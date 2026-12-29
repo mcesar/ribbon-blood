@@ -174,11 +174,12 @@ test "pieces cover any text in every language" {
     }
 }
 
-test "doc comments in Rust are not comments, on every line of them" {
+test "doc comments in Rust are comments, on every line of them" {
     let lines = ["/// doc", "/** doc", "  more */ x // note", "/* plain", " */", "//// plain"]
     let ranges = terminal()?.comment_ranges("a.rs", lines, [true, true, true, true, true, true])
-    assert [r.len() for r in ranges] == [0, 0, 1, 1, 1, 1]
-    assert lines[2][ranges[2][0].start..] == "// note"
+    assert [r.len() for r in ranges] == [1, 1, 2, 1, 1, 1]
+    assert lines[2][ranges[2][0].start..ranges[2][0].end].trim() == "more */"
+    assert lines[2][ranges[2][1].start..] == "// note"
 }
 
 test "a // comment in JSON is a comment, and one in a string is not" {
