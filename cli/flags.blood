@@ -22,6 +22,8 @@ pub struct Flags {
     pub scroll_off: i64 = 3
     /// Shows moved code in its own color.
     pub moved: bool = true
+    /// Shows the row of scopes at the top.
+    pub scopes: bool = true
     /// Removed code younger than this many days gets a label.
     pub recent_days: i64 = 30
     /// An lcov file, to mark added lines that no test runs; "" to look for one.
@@ -56,6 +58,7 @@ priv fn known_settings() -> Vec<ribbon.config.Setting> {
         setting("context", .Int),
         setting("scroll-off", .Int),
         setting("moved", .Bool),
+        setting("scopes", .Bool),
         setting("recent-days", .Int),
         setting("coverage", .Text),
         setting("exclude", .Texts),
@@ -75,6 +78,8 @@ priv fn Flags.set_bool(mut f: Flags, name: str, on: bool) {
         "untracked" => { f.untracked = on }
         "wrap" => { f.wrap = on }
         "moved" => { f.moved = on }
+        "scopes" => { f.scopes = on }
+        "no-scopes" => { f.scopes = false }
         "no-moved" => { f.moved = false }
         "no-exclude" => f.exclude.clear(),
         "watch" => { f.watch = if on { .Some(DEFAULT_INTERVAL) } else { .None } }
@@ -144,7 +149,7 @@ struct Spec {
 }
 
 /// The flags of ribbon. Any other goes to git.
-const SPECS: [Spec; 20] = [
+const SPECS: [Spec; 21] = [
     Spec { short: "w", long: "ignore-all-space" },
     Spec { long: "ignore-comments" },
     Spec { long: "ignore-imports" },
@@ -156,6 +161,7 @@ const SPECS: [Spec; 20] = [
     Spec { short: "U", long: "context", takes: .Int },
     Spec { long: "scroll-off", takes: .Int },
     Spec { long: "no-moved" },
+    Spec { long: "no-scopes" },
     Spec { long: "recent-days", takes: .Int },
     Spec { long: "coverage", takes: .Text },
     Spec { long: "exclude", takes: .Text },

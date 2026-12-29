@@ -98,6 +98,23 @@ pub fn Buffer.clear(mut b: Buffer, area: Rect, style: Style) {
     }
 }
 
+/// Grays out an area, so what is drawn over it stands out: text in `text`, and tinted backgrounds
+/// mostly mixed into `base`.
+pub fn Buffer.dim(mut b: Buffer, area: Rect, text: terminal.Color, base: Option<ribbon.highlight.Rgb>) {
+    let r = area.intersect(b.area())
+    for y in r.y..r.bottom() {
+        for x in r.x..r.right() {
+            b.edit(x, y) { mut cell =>
+                cell.fg = text
+                cell.attributes = 0
+                if cell.bg is .Rgb { r, g, b } && base is .Some(under) {
+                    cell.bg = rgb(mix(ribbon.highlight.Rgb { r, g, b }, under, 0.35))
+                }
+            }
+        }
+    }
+}
+
 /// Text in one style.
 pub struct Span {
     pub text: str

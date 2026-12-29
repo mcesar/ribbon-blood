@@ -16,6 +16,11 @@ pub fn draw_boxes(mut buf: Buffer, a: App, area: Rect) {
         .Repeats(list) => draw_repeat_list(mut buf, a, area, list),
         .History(list) => draw_history_list(mut buf, a, area, list),
         .Files { selected, filter } => draw_picker(mut buf, a, area, selected, filter),
+        .Find => draw_find(mut buf, a),
+        .Commits(list) => {
+            let title = if list.from.is_some() { " commits  (↑/↓ how far, Enter show them, v start again, Esc close)" } else { " commits  (Enter show one, v start a range, Esc close)" }
+            draw_list(mut buf, a, area, title, a.commit_rows(list), list.selected)
+        }
         _ => (),
     }
     if a.pane_choice is .Some(choice) {
@@ -30,9 +35,17 @@ pub fn draw_boxes(mut buf: Buffer, a: App, area: Rect) {
 /// Whether a box covers the ribbon column, so its image must come down.
 pub fn App.covers_ribbons(a: App) -> bool {
     a.definition.is_some() || a.pane_choice.is_some() || match a.open {
-        .Files { .. } | .Help { .. } | .Repeats(_) | .History(_) | .Notes(_) | .Draft(_) => true,
+        .Files { .. } | .Find | .Commits(_) | .Help { .. } | .Repeats(_) | .History(_) | .Notes(_) | .Draft(_) => true,
         .Nothing | .CopyMenu | .ExplainMenu | .Goto(_) | .Review(_) => false,
     }
+}
+
+/// Grays out the diff behind a box, but not the status line. A note being typed is about the code
+/// beside it, so that stays readable.
+pub fn App.dim_behind(a: App, mut buf: Buffer) {
+    if !a.covers_ribbons() { return }
+    if a.open is .Draft(_) && a.definition.is_none() && a.pane_choice.is_none() { return }
+    buf.dim(Rect { height: a.screen.height.saturating_sub(1), ..a.screen }, a.theme.muted(), a.theme.tint_base)
 }
 
 const LIST_WIDTH: u64 = 110
@@ -121,6 +134,18 @@ priv fn draw_history_list(mut buf: Buffer, a: App, area: Rect, list: HistoryList
     draw_list(mut buf, a, area, " who wrote the removed lines  (Enter copies the commit id, Esc close)", rows, list.selected)
 }
 
+/// How many notes a file has, and whether one of them waits for Claude or for a decision.
+priv fn App.file_notes(a: App, file: u64) -> (u64, bool) {
+    let count: u64 = 0
+    let waiting = false
+    for n in a.notes.view_of()[..a.label_start] {
+        if a.file_index(n.path, n.side) != .Some(file) { continue }
+        count += 1
+        waiting = waiting || n.is_open() || n.is_undecided()
+    }
+    (count, waiting)
+}
+
 priv fn draw_picker(mut buf: Buffer, a: App, area: Rect, selected: u64, filter: str) {
     let theme = a.theme
     let muted = Style {}.with_fg(theme.muted())
@@ -134,8 +159,15 @@ priv fn draw_picker(mut buf: Buffer, a: App, area: Rect, selected: u64, filter: 
     let added: u64 = 0
     let removed: u64 = 0
     let rows: Vec<Vec<Span>> = []
+    let notes = [a.file_notes(i) for i in 0..count]
+    // The column is there only when a file has notes.
+    let widest: u64 = 0
+    for (n, _) in notes {
+        if n > 0 { widest = std.num.max(widest, std.text.decimal_len(n) + 3) }
+    }
     for i in shown {
         let file = a.files.get_view(i) ?? continue
+        let (n, waiting) = notes[i]
         let blocks = file.diff.model.blocks.len()
         changes += blocks
         added += file.added
@@ -144,7 +176,8 @@ priv fn draw_picker(mut buf: Buffer, a: App, area: Rect, selected: u64, filter: 
             styled(" ${pad_left("$blocks", 3)} ${pad_right(plural(blocks, "change"), 8)}", muted),
             styled("${pad_left("+${file.added}", 5)} ", green),
             styled("${pad_left("-${file.removed}", 5)}  ", red),
-            styled(fit_path(file.diff.new_name, width.saturating_sub(27)), Style {}),
+            styled(pad_right(if n > 0 { "●$n" } else { "" }, widest), if waiting { Style {}.with_fg(YELLOW) } else { muted }),
+            styled(fit_path(file.diff.new_name, width.saturating_sub(27 + widest)), Style {}),
         ])
     }
     let filtered = !filter.is_empty()

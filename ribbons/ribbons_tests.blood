@@ -52,20 +52,34 @@ test "the Kitty command names cells and splits its payload" {
     }
     let .Some(canvas) = ribbon.ribbons.rasterize(blocks, [], v, c) else { assert false }
     let sequence = ribbon.ribbons.kitty_place(canvas, 40, 1, v)
-    assert sequence.starts_with("\x1b[2;41H\x1b_Ga=T,f=100,i=29289,p=1,c=6,r=60,C=1,q=2,m=1;")
+    assert sequence.starts_with("\x1b[2;41H\x1b_Ga=T,f=24,s=108,v=2280,o=z,i=29289,p=1,c=6,r=60,C=1,q=2,m=1;")
     assert sequence.ends_with("\x1b\\")
     assert sequence.contains("\x1b_Gm=0,q=2;")
     assert sequence.len() * 10 < canvas.pixels.len() * 4 / 3
     assert ribbon.ribbons.kitty_delete() == "\x1b_Ga=d,d=I,i=29289,q=2\x1b\\"
 }
 
-test "the PNG holds the pixels of the canvas" {
+test "the packed image holds the pixels of the canvas" {
     let blocks = [ribbon.model.Block { a0: 1, a1: 2, b0: 0, b1: 3 }]
     let .Some(canvas) = ribbon.ribbons.rasterize(blocks, [], view_of_rows(4), colors()) else { assert false }
-    let back = image.decode(canvas.encode_png()?, image.Caps {})?
-    assert back.w == 60
-    assert back.h == 80
-    assert back.pixels == canvas.pixels
+    assert canvas.width == 60 && canvas.height == 80
+    assert unpack(ribbon.ribbons.pack(canvas.pixels, 60 * 4, 4))? == canvas.pixels
+}
+
+fn unpack(packed: [u8]) -> Vec<u8> fails { std.compress.deflate.Error } {
+    std.compress.deflate.inflate_zlib(packed, std.compress.deflate.Options { max_out: 1_000_000 })?
+}
+
+test "packing keeps every length of repeat, at every distance" {
+    for row in [4u64, 5, 7, 24, 306, 408, 960, 5000] {
+        // Rows that repeat for longer and longer, with a changed byte after each repeat.
+        let pixels: Vec<u8> = [(i * 7 % 251).to_u8() for i in 0..row]
+        for length in 1..600 {
+            for _ in 0..length { pixels.push(pixels[pixels.len() - row]) }
+            pixels.push(pixels[pixels.len() - row].wrapping_add(1))
+        }
+        assert unpack(ribbon.ribbons.pack(pixels, row, 3))? == pixels
+    }
 }
 
 /// The colors ribbon draws for a few blocks, one letter a half cell.

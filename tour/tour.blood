@@ -2,7 +2,8 @@
 /// by Claude in `.ribbon/tour.json`:
 ///
 ///     { "version": 1, "title": "How the retry works",
-///       "stops": [ { "path": "src/upload.rs", "newRange": [40, 52], "text": "Start here: ..." } ] }
+///       "stops": [ { "path": "src/upload.rs", "newRange": [40, 52], "text": "Start here: ...",
+///                    "steps": [ { "line": 41, "label": "Limit", "text": "Three tries." } ] } ] }
 namespace ribbon.tour
 
 /// Why a tour cannot be read.
@@ -10,6 +11,16 @@ pub struct Error { pub message: str }
 
 impl std.Show for Error {
     fn show(e: Error, mut out: str) { out.push(e.message) }
+}
+
+/// One line of a stop to look at, and what to say about it.
+@derive(Eq)
+pub struct Step {
+    /// 1-based, one of the stop's lines.
+    pub line: u64
+    /// A word or two that name the line; it can be "".
+    pub label: str
+    pub text: str
 }
 
 /// One stop of a tour: a range of lines and what to say about them.
@@ -21,6 +32,8 @@ pub struct Stop {
     pub first: u64
     pub last: u64
     pub text: str
+    /// The lines `t` goes through before the next stop.
+    pub steps: Vec<Step> = []
 }
 
 /// A guided tour of a change.
@@ -61,7 +74,18 @@ priv fn read_stop(item: std.json.Value, name: str) -> Stop fails { Error, ribbon
         fail Error { message: "$name needs \"newRange\": [first, last] (1-based) or \"oldRange\"" }
     }
     let said = s.text("text")?.trim_view().to_owned()
-    Stop { path, side: if new_range.is_none() { .Old } else { .New }, first, last, text: said }
+    let items = s.take_list("steps")? ?? []
+    let steps = [read_step(items[i], "$name, step ${i + 1}", first, last)? for i in 0..items.len()]
+    Stop { path, side: if new_range.is_none() { .Old } else { .New }, first, last, text: said, steps }
+}
+
+priv fn read_step(item: std.json.Value, name: str, first: u64, last: u64) -> Step fails { Error, ribbon.fields.Error } {
+    let s = ribbon.fields.Fields.of(item, name)?
+    let line = s.take_int("line")? ?? 0
+    if line < first.to_i64() || line > last.to_i64() {
+        fail Error { message: "$name needs a \"line\" from $first to $last" }
+    }
+    Step { line: line.to_u64(), label: s.text("label")?.trim(), text: s.text("text")?.trim() }
 }
 
 /// Reads the tour in a file: `.None` when there is no file.

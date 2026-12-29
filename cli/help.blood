@@ -42,6 +42,7 @@ OPTIONS:
                                 auto (the default) is unified in terminals under 120 columns
     --wrap                      wrap long lines (the w key switches it)
     --no-moved                  do not show moved code in its own color
+    --no-scopes                 do not show the row of scopes at the top
     --exclude GLOB              leave out the files that match: *.test.ts, package-lock.json,
                                 a folder name (again for more; --no-exclude drops them all,
                                 with the ones in the config file)

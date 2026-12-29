@@ -58,7 +58,8 @@ fn show_got(got: Result<Vec<ribbon.git.Change>, ribbon.git.Failed>, top: str) ->
 }
 
 fn changes(dir: str, args: [str]) -> Vec<ribbon.git.Change> needs { std.sys.Process, std.sys.Fs, std.tasks.Tasks } fails { ribbon.git.Failed } {
-    ribbon.git.list(dir, args, false)?.changes()?
+    let listing = ribbon.git.list(dir, args, false)?
+    listing.read(listing.entries())?
 }
 
 fn new_files(dir: str, args: [str]) -> Vec<ribbon.git.Change> needs { std.sys.Process, std.sys.Fs, std.tasks.Tasks } fails { ribbon.git.Failed } {

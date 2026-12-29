@@ -1,0 +1,188 @@
+/// The row at the top that says what is compared, and the keys that change it. A worker reads the
+/// new files, so the old ones stay on screen until they are there.
+namespace ribbon.ui
+
+/// The files of another scope, read by a worker.
+pub struct Scoped {
+    pub source: ribbon.source.Options
+    pub compared: str
+    pub files: Vec<FileDiff>
+    pub signature: str
+    pub old_revision: Option<str>
+    pub new_revision: Option<str>
+}
+
+/// The commits to pick from.
+pub struct CommitList {
+    pub commits: Vec<ribbon.scope.Commit>
+    pub selected: u64 = 0
+    /// Where a range started, after `v`.
+    pub from: Option<u64> = .None
+}
+
+/// What the thread that reads the files must do next.
+pub enum Read {
+    /// Read them again now.
+    Again
+    /// Another scope is on screen: its files are read already.
+    Watch { id: u64, source: ribbon.source.Options, signature: str }
+}
+
+/// Reads the files of a scope, on a worker.
+pub fn read_scope(kind: ribbon.scope.Kind, launch: ribbon.source.Options, top: str, picked: Option<ribbon.scope.Picked>, highlighter: ribbon.highlight.Highlighter) -> Scoped needs {
+    std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock, std.tasks.Tasks
+} fails { Error } {
+    let (source, compared) = ribbon.scope.options(kind, launch, top, picked) catch {
+        ribbon.scope.Error { message } => fail Error { message }
+    }
+    let loaded = read_source(source, highlighter, false) catch { ribbon.source.Error { message } => fail Error { message } }
+    // git blames commits, not the bare trees of a turn.
+    let old_revision: Option<str> = if source.turn { .None } else { ribbon.source.old_revision(source) }
+    let new_revision: Option<str> = if source.turn { .None } else { ribbon.source.new_revision(source) }
+    Scoped { compared, files: loaded.files.clone(), signature: loaded.signature.clone(), old_revision, new_revision, source }
+}
+
+/// Reads the files of any source.
+pub fn read_source(source: ribbon.source.Options, highlighter: ribbon.highlight.Highlighter, report: bool) -> ribbon.source.Loaded needs {
+    std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock, std.tasks.Tasks
+} fails { ribbon.source.Error } {
+    if source.turn { ribbon.source.load_turn(source, highlighter)? } else { ribbon.source.load(source, highlighter, report)? }
+}
+
+/// Goes to a tab of the row at the top. The commits open their list first.
+pub fn App.choose_tab(mut a: App, tab: u64) {
+    let .Some(chosen) = a.tabs.get_view(tab) else { return }
+    a.tab_tried = tab
+    if chosen.kind is .Commits {
+        if a.start_job("listing the commits") is .Some(job) { a.tasks.push(.ListCommits { job }) }
+    } else if tab == a.tab {
+        a.say("this is ${a.compared ?? chosen.label.clone()}")
+    } else {
+        a.ask_scope(tab, .None)
+    }
+}
+
+/// Shift-Tab: the next tab, also past one that had nothing to show.
+pub fn App.next_tab(mut a: App) {
+    if a.tabs.is_empty() { return a.say("this diff has no other scopes") }
+    a.choose_tab((a.tab_tried + 1) % a.tabs.len())
+}
+
+priv fn App.ask_scope(mut a: App, tab: u64, move picked: Option<ribbon.scope.Picked>) {
+    let .Some(launch) = a.launch.clone() else { return }
+    let kind = a.tabs[tab].kind
+    if a.start_job("reading ${a.tabs[tab].label}") is .Some(job) {
+        a.tasks.push(.Scope { job, tab, kind, launch, top: a.top.clone(), picked })
+    }
+}
+
+/// Shows the files of another scope. A scope with no changes leaves the old one on screen.
+pub fn App.take_scope(mut a: App, tab: u64, move scoped: Result<Scoped, str>) needs { std.sys.Fs } {
+    a.restoring = false
+    let next = match move scoped {
+        .Ok(s) => s,
+        .Err(message) => return a.fail(message),
+    }
+    if next.files.is_empty() { return a.say("no changes: ${next.compared}") }
+    let Scoped { source, compared, files, signature, old_revision, new_revision } = move next
+    a.tab = tab
+    a.source_id += 1
+    a.next_read = .Some(.Watch { id: a.source_id, source, signature })
+    a.partial = false
+    a.compared = .Some(compared)
+    a.old_revision = old_revision
+    a.new_revision = new_revision
+    // Rows, folds and marks belong to the files that go.
+    a.opened = []
+    a.selection = .None
+    a.dragging = false
+    a.word = .None
+    a.clicked = .None
+    a.search = .None
+    a.picked_change = .None
+    a.picked_note = .None
+    a.definition_back = []
+    a.updated = a.now
+    a.show_files(move files)
+    a.position = 0
+    a.hscroll = 0
+    if !a.stream.blocks.is_empty() { a.go_to_change(0) }
+    a.ask_colors()
+}
+
+pub fn App.take_commits(mut a: App, move commits: Result<Vec<ribbon.scope.Commit>, str>) {
+    match move commits {
+        .Ok(list) => { if list.is_empty() { a.say("no commits") } else { a.open = .Commits(CommitList { commits: list }) } }
+        .Err(message) => a.fail(message.clone()),
+    }
+}
+
+/// A key in the list of commits. Enter shows one, or all from where `v` was pressed.
+pub fn App.apply_commit_list(mut a: App, key: Key) {
+    let .Commits(list) = a.take_open() else { return }
+    if key.code == ui.tokens.KEY_ENTER {
+        // The newest commit is the first.
+        let from = list.from ?? list.selected
+        let (first, last) = (std.num.min(from, list.selected), std.num.max(from, list.selected))
+        let picked = ribbon.scope.Picked { newest: list.commits[first].clone(), oldest: list.commits[last].clone() }
+        if a.tabs.find_index({ t => t.kind is .Commits }) is .Some(tab) { a.ask_scope(tab, .Some(picked)) }
+        return
+    }
+    if key.closes_list('C') { return }
+    if key.code == 'v' {
+        list.from = if list.from.is_some() { .None } else { .Some(list.selected) }
+    } else {
+        list.selected = list_move(key, list.selected, list.commits.len(), false) ?? list.selected
+    }
+    a.open = .Commits(move list)
+}
+
+/// The commits, for the box.
+fn App.commit_rows(a: App, list: CommitList) -> Vec<Vec<Span>> {
+    let muted = Style {}.with_fg(a.theme.muted())
+    let from = list.from ?? list.selected
+    let (first, last) = (std.num.min(from, list.selected), std.num.max(from, list.selected))
+    [
+        {
+            let c: view ribbon.scope.Commit = list.commits[i]
+            let mark = if list.from.is_some() && i >= first && i <= last { "▌" } else { " " }
+            [
+                styled("$mark${c.short_id()}  ", Style {}.with_fg(YELLOW)),
+                styled(pad_right(ribbon.history.age(c.time, a.now), 14), muted),
+                styled("${pad_right(ribbon.select.slice_columns(c.author, 0, 18), 18)} ", muted),
+                styled(c.summary, Style {}),
+            ]
+        }
+        for i in 0..list.commits.len()
+    ]
+}
+
+/// Where each tab starts and ends on the row.
+priv fn App.tab_places(a: App) -> Vec<(u64, u64)> {
+    let at: u64 = 1
+    let places: Vec<(u64, u64)> = []
+    for t in a.tabs {
+        places.push((at, at + t.label.str_width()))
+        at += t.label.str_width() + 3
+    }
+    places
+}
+
+/// The tab under a click on the row at the top.
+pub fn App.tab_at(a: App, x: u64, y: u64) -> Option<u64> {
+    if y > 0 || a.tabs.is_empty() { return .None }
+    a.tab_places().find_index { place => x + 1 >= place.0 && x <= place.1 }
+}
+
+pub fn draw_tabs(mut buf: Buffer, a: App, area: Rect) {
+    if area.is_empty() { return }
+    let panel = a.theme.panel()
+    let muted = panel.with_fg(a.theme.muted())
+    buf.clear(area, panel)
+    let spans: Vec<Span> = [styled(" ", panel)]
+    for i in 0..a.tabs.len() {
+        if i > 0 { spans.push(styled(" · ", muted)) }
+        spans.push(styled(a.tabs[i].label, if i == a.tab { panel.with_fg(YELLOW).with(BOLD) } else { muted }))
+    }
+    buf.put_line(area.x, area.y, spans, area.width)
+}

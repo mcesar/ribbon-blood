@@ -23,7 +23,7 @@ priv fn App.status_message(a: App, panel: Style) -> Option<(Style, str)> {
         .CopyMenu => return .Some((asking, " copy:  p path  a absolute path  f file name  l path:line  c change   Esc cancel")),
         .Draft(_) => return .Some((panel, " typing a note")),
         .Goto(text) => return .Some((panel, " :$text█   line: 42  lines: 40-52  old side: o42  other file: main.rs:42   Enter go  Esc cancel")),
-        .Nothing | .Files { .. } | .Help { .. } | .Repeats(_) | .History(_) | .Notes(_) => (),
+        .Nothing | .Files { .. } | .Find | .Commits(_) | .Help { .. } | .Repeats(_) | .History(_) | .Notes(_) => (),
     }
     if a.job is .Some(job) { return .Some((panel, " ${a.spinner()} ${job.label}…   Esc stop waiting")) }
     if a.notice is .Some(n) {
@@ -134,7 +134,10 @@ priv fn App.status_pieces(a: App, file: u64, style: Style) -> Vec<ribbon.status.
     }
     if a.tour is .Some(tour) && !tour.stops.is_empty() {
         let count = tour.stops.len()
-        out.push(text_piece(5, style, if a.tour_stop is .Some(i) { "tour ${i + 1}/$count" } else { "tour of $count stops" }))
+        out.push(text_piece(5, style, if a.tour_stop is .Some(i) {
+            let steps = tour.stops[i].steps.len()
+            if steps > 0 { "tour ${i + 1}/$count, step ${a.tour_step + 1}/$steps" } else { "tour ${i + 1}/$count" }
+        } else { "tour of $count stops" }))
     }
     let coverable: u64 = 0
     let uncovered: u64 = 0
@@ -177,7 +180,7 @@ pub fn App.updated_ago(a: App) -> str { ribbon.status.ago(std.num.max(a.now - a.
 priv fn App.here_keys(a: App) -> Vec<(str, str)> {
     let on_tour = a.tour_stop is .Some(_)
     let keys: Vec<(str, str)> = []
-    if on_tour { keys = [("t", "next stop"), ("T", "back"), ("a ? E", "on this stop")] }
+    if on_tour { keys = [("t", "next"), ("T", "back"), ("a ? E", "on this stop")] }
     let picked = a.picked_on_screen()
     if picked is .Some(i) {
         keys.append_move(if a.notes[i].is_undecided() {
@@ -185,6 +188,7 @@ priv fn App.here_keys(a: App) -> Vec<(str, str)> {
         } else {
             [("}/{", "notes"), ("x", "delete")]
         })
+        if a.picked_folds() { keys.insert(0, ("Enter", if a.notes[i].folded { "open" } else { "fold" })) ?? () }
     }
     if a.selection is .Some(_) {
         keys.append_move([("a", "note"), ("?", "ask"), ("y", "copy"), ("Esc", "clear")])

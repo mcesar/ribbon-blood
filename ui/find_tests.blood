@@ -1,0 +1,77 @@
+namespace ribbon.ui.key_tests
+
+fn find(a: ribbon.ui.App) -> ribbon.ui.Find fails { std.NotFound } {
+    let .Some(f) = a.find else { fail std.NotFound {} }
+    f.clone()
+}
+
+fn paths(f: ribbon.ui.Find) -> str { std.text.join([m.path.clone() for m in f.found], " ") }
+
+test "o finds files by words, and Enter goes to one in the diff" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([long_file("src/a.ts"), code_file()])
+        keys(mut a, "o")
+        assert a.open is .Find && a.is_finding()
+        assert a.tasks.len() == 1 && a.tasks[0] is .ListFiles { revision, .. } && revision.is_none()
+        a.take(.ListFiles { files: .Ok(["code/other.md", "src/code.ts", "src/a.ts"]) })
+        assert !a.is_finding() && paths(find(a)?) == "src/a.ts src/code.ts code/other.md"
+        // A name that matches comes before a folder that does.
+        keys(mut a, "code")
+        assert paths(find(a)?) == "src/code.ts code/other.md"
+        // The first result is read for the preview, and only one file at a time.
+        assert a.tasks[a.tasks.len() - 1] is .Preview { path, .. } && path == "src/a.ts"
+        a.take(.Preview { preview: ribbon.ui.Preview { path: "src/a.ts", lines: ["x"], tokens: [[]], colored: 0 } })
+        assert a.tasks[a.tasks.len() - 1] is .Preview { path, .. } && path == "src/code.ts"
+        press(mut a, ui.tokens.KEY_ENTER)
+        assert a.open is .Nothing && selected(a) == "new 1-1"
+        // It opens again as it was. With lines selected, `o` is a key of the selection.
+        press(mut a, ui.tokens.KEY_ESCAPE)
+        keys(mut a, "o")
+        assert find(a)?.text == "code"
+        press(mut a, ui.tokens.KEY_ESCAPE)
+        assert find(a)?.text == ""
+        press(mut a, ui.tokens.KEY_ESCAPE)
+        assert a.open is .Nothing
+    }
+}
+
+test "a search goes on in the whole repository, one git at a time" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = test_app([long_file("src/a.ts")])
+        keys(mut a, "/ten")
+        press(mut a, ui.tokens.KEY_TAB)
+        assert a.open is .Find && a.search.is_none() && find(a)?.code && find(a)?.text == "ten"
+        assert a.tasks[a.tasks.len() - 1] is .FindCode { text, .. } && text == "ten"
+        let count = a.tasks.len()
+        keys(mut a, "th")
+        assert a.tasks.len() == count
+        // The answer for the old text shows until the one for the new text comes.
+        let found: Vec<ribbon.find.Match> = [ribbon.find.Match { path: "src/a.ts", line: 10, text: "ten" }, ribbon.find.Match { path: "b.ts", line: 3, text: "tenth" }]
+        a.take(.FindCode { text: "ten", matches: .Ok(ribbon.find.Matches { found: found.clone(), more: false }) })
+        assert paths(find(a)?) == "src/a.ts b.ts" && a.is_finding()
+        assert a.tasks.any({ t => t is .FindCode { text, .. } && text == "tenth" })
+        a.take(.FindCode { text: "tenth", matches: .Ok(ribbon.find.Matches { found: [found[1].clone()], more: false }) })
+        assert !a.is_finding()
+        // Not in the diff and not on disk.
+        press(mut a, ui.tokens.KEY_ENTER)
+        assert notice(a) == "b.ts is not in the working tree"
+        keys(mut a, "o")
+        a.take(.FindCode { text: "tenth", matches: .Err("bad") })
+        assert find(a)?.error == .Some("bad")
+        // One letter is too short to search for.
+        for _ in 0..4 { press(mut a, ui.tokens.KEY_BACKSPACE) }
+        assert find(a)?.found.is_empty() && !a.is_finding()
+    }
+}
+
+test "the box shows the list above the file" {
+    let a = test_app([long_file("src/a.ts")])
+    a.open_find("ten")
+    a.take_found("ten", .Ok(ribbon.find.Matches { found: [ribbon.find.Match { path: "src/a.ts", line: 2, text: "  ten  " }], more: true }))
+    a.take_preview(ribbon.ui.Preview { path: "src/a.ts", lines: ["one", "ten"], tokens: [], colored: 0 })
+    let rows = ribbon.ui.tests.screen_of(mut a, 140, 24)
+    assert rows.any({ r => r.contains("files · code  ten█   1+ line") })
+    assert rows.any({ r => r.contains(" src/a.ts:2 ") && r.contains(" ten") })
+    assert rows.any({ r => r.contains("── src/a.ts  in this diff ──") })
+    assert rows.any({ r => r.contains("▶2  ten") })
+}

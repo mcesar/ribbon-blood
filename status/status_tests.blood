@@ -33,9 +33,9 @@ fn show_spans(spans: Vec<ribbon.status.Span<u64>>) -> str {
     out
 }
 
-/// Keys the program that made the file does not have, and one whose text differs from it: they
+/// Keys the program that made the file does not have, and some whose text differs: they
 /// are left out on both sides.
-const OTHER_KEYS: [str; 5] = ["E", "} then ?", "Ctrl-R", "S", "a"]
+const OTHER_KEYS: [str; 11] = ["E", "} then ?", "Ctrl-R", "S", "a", "o", "Shift-Tab, 1-5", "C", "Enter", "f, Tab", "t / T"]
 
 fn is_other_key(key: str) -> bool {
     for k in OTHER_KEYS {

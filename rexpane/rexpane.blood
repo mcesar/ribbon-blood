@@ -186,7 +186,7 @@ pub fn state_of(reply: str) -> State {
     .Rests
 }
 
-priv fn Pane.state(p: Pane) -> State needs { std.sys.Env, std.sys.Process } {
+pub fn Pane.state(p: Pane) -> State needs { std.sys.Env, std.sys.Process } {
     match try call("$TERMINAL.program_status", p.block_call()) {
         .Ok(reply) => state_of(reply),
         .Err(_) => .Other,
@@ -288,4 +288,68 @@ pub fn Pane.send(p: Pane, text: str) -> Delivery needs { std.sys.Env, std.sys.Pr
         return .Sent
     }
     .NoEnter("the prompt does not show the text alone")
+}
+
+/// The part of a line of `rex events` this module reads.
+@derive(std.Json)
+struct Line { payload: Option<SessionEvent> }
+
+@derive(std.Json)
+struct SessionEvent { event: Option<BlockEvent> }
+
+@derive(std.Json)
+struct BlockEvent { @std.Json(rename: "type") kind: str = "", payload: Option<Change> }
+
+@derive(std.Json)
+struct Change { block_id: str = "", name: str = "", payload: Option<NewStatus> }
+
+@derive(std.Json)
+struct NewStatus { id: str = "", record: Option<Record> }
+
+/// Reads a line of `rex events`: the pane whose program went from rest to work, if the line says so.
+/// `resting` holds the panes that rest. Work after a question to the person is the same turn.
+pub fn begun(line: str, mut resting: Set<str>) -> Option<str> {
+    let event = (try std.json.decode<Line>(line)).ok()?.payload?.event?
+    let change = event.payload?
+    if event.kind != "block_event" || change.name != "program_status_changed" { return .None }
+    let status = change.payload?
+    if !status.id.is_empty() { return .None }
+    let block = change.block_id
+    match status.record?.state ?? "" {
+        "" | "idle" | "done" => {
+            resting.insert(block)
+            .None
+        }
+        "working" => if resting.remove(block) { .Some(block) } else { .None },
+        _ => {
+            resting.remove(block)
+            .None
+        }
+    }
+}
+
+/// Calls `on_begin` each time a Claude in the worktree `top` begins a turn, until Rex goes away.
+pub fn follow(top: str, on_begin: () -> ()) needs { std.sys.Env, std.sys.Process } {
+    let session = std.sys.Env.var(BLOCK_ENV) ?? return
+    let resting: Set<str> = Set.new()
+    let cmd = std.sys.Command { args: ["events", "-s", session, "--json"], ..std.sys.command("rex") }
+    let .Ok(child) = try std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped()) else { return }
+    child.close_stdin()
+    for p in claudes(top) ?? [] {
+        if p.state() is .Rests { resting.insert(p.block.clone()) }
+    }
+    let text = std.bytes.Bytes.new()
+    // What is read and not a whole line yet.
+    let rest: Vec<u8> = []
+    while (child.read_stdout_some(mut text) ?? 0) > 0 {
+        rest.push_bytes(text)
+        text.clear()
+        while std.bytes.find_byte_opt(rest, '\n') is .Some(end) {
+            let line = std.text.from_utf8_lossy(rest[..end])
+            rest = rest.slice(end + 1, rest.len())
+            let .Some(block) = begun(line, mut resting) else { continue }
+            if (claudes(top) ?? []).any({ p => p.here && p.block == block }) { on_begin() }
+        }
+    }
+    std.sys.IoChild.abort(move child)
 }

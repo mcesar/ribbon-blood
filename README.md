@@ -56,7 +56,22 @@ When stdout is not a terminal, ribbon prints a plain unified diff.
 - `--ignore-imports`, `--ignore-comments`, `-w`: ignore changes to imports, comments, or
   whitespace.
 - `--layout split|unified`: two sides or one column. Terminals under 120 columns get one column.
+- `--no-scopes`: hide the row of scopes at the top.
 - `--coverage FILE`: mark the added lines that no test runs (an lcov file).
+
+### Scopes
+
+The row at the top says what ribbon compares, and changes it without a restart:
+`uncommitted · branch · last turn · commits`. Press `Shift-Tab` for the next one or its number, or
+click it. Paths and options from the command line stay.
+
+- `branch` starts where the branch left the main branch, and goes up to the working tree.
+- `last turn` shows only what Claude changed in its last turn, with new files. It needs Rex, which
+  tells ribbon when a turn begins. ribbon then keeps the state of the files in git's object store.
+  Your index and branches do not change. A turn that begins while no ribbon is open is not seen.
+- `commits` (also `C`) opens a list. Press `Enter` for one commit, or `v` first for a range.
+
+If a scope has no changes, the old one stays on screen.
 
 ## Keys
 
@@ -67,6 +82,8 @@ Press `K` or `F1` in ribbon to see every key. Type to filter the list.
 | `j` / `k`, `space`, `d` / `u`, `g` / `G` | scroll |
 | `n` / `N`, `]` / `[` | next / previous change, file |
 | `f`, `Tab` | file list |
+| `o` | find a file or a line of code in the whole repository, with a preview |
+| `Shift-Tab`, `1`-`5`, `C` | another scope, commits |
 | `:` | go to lines: `42`, `40-52`, `o42` (old side), `main.rs:42` |
 | `/` | search |
 | `c`, `z` / `Z`, `w`, `s` | whole file, folds, wrap, layout |
@@ -88,6 +105,9 @@ Select lines and press `a` to write a note for Claude, such as "use a constant h
 keeps notes in `.ribbon/notes.json` at the top of the repository. It reads the file again every
 second, so replies from Claude show at once.
 
+After a note goes to Claude it folds to one row, such as `→ sent 2 min ago · lines changed`. Press
+`Enter` on it, or click it, to read it with the reply.
+
 `ribbon skill` prints a Claude Code skill that teaches Claude the file. Install it:
 
 ```sh
@@ -99,7 +119,8 @@ With the skill, Claude:
 - does what each note asks, then sets the note to `done` with a reply;
 - adds its own notes that tell why it changed the code;
 - writes code-review findings as notes. Press `F` to have Claude fix one, or `D` to dismiss it;
-- writes guided tours in `.ribbon/tour.json`. `t` and `T` go through the stops.
+- writes guided tours in `.ribbon/tour.json`. `t` and `T` go through the stops,
+  and through the steps in a stop.
 
 ### Claude in Rex
 

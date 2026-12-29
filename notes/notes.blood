@@ -43,8 +43,25 @@ pub struct Note {
     /// The conversation after the first answer (`reply`) of a question or an explain request,
     /// oldest first.
     pub thread: Vec<Message> = []
+    /// When ribbon sent it to Claude, and what its lines were then.
+    pub sent: Option<Sent> = .None
+    /// What became of its lines since: see `Sent.fate`.
+    pub fate: str = ""
+    /// Takes one row, which tells where it stands.
+    pub folded: bool = false
+    /// The steps of the tour's stop, for `KIND_TOUR`.
+    pub steps: Vec<StepRow> = []
     /// From the notes file, so it can be deleted. Notes from `--agent-context` can't.
     pub editable: bool = false
+}
+
+/// A step of the tour, as it shows under the stop's text.
+@derive(Eq)
+pub struct StepRow {
+    pub part: Part
+    /// What stands before the text: a mark, the line and the label.
+    pub start: str
+    pub text: str
 }
 
 /// One message of a note's thread: the author is "you" or "claude".
@@ -178,6 +195,7 @@ priv struct Annotation {
     artifact: str
     /// As the file has it, so a rewrite keeps the fields ribbon does not know.
     thread: Vec<std.json.Value> = []
+    sent: Option<Sent> = .None
     other: ribbon.fields.Fields = ribbon.fields.Fields.new()
 }
 
@@ -200,6 +218,7 @@ priv fn read_annotation(value: std.json.Value) -> Annotation fails { ribbon.fiel
         reply: f.text("reply")?,
         artifact: f.text("artifact")?,
         thread: f.take_list("thread")? ?? [],
+        sent: if f.take("sent") is .Some(value) { .Some(read_sent(value)?) } else { .None },
         other: f,
     }
 }
@@ -242,6 +261,7 @@ priv fn annotation_value(a: Annotation) -> std.json.Value {
     ribbon.fields.push_text(mut o, "reply", a.reply)
     ribbon.fields.push_text(mut o, "artifact", a.artifact)
     if !a.thread.is_empty() { o.push("thread", ribbon.fields.list_value(a.thread)) }
+    if a.sent is .Some(s) { o.push("sent", sent_value(s)) }
     a.other.finish(move o)
 }
 
@@ -297,6 +317,7 @@ priv fn to_note(a: Annotation, path: str, editable: bool) -> Note fails { ribbon
         kind: a.kind.clone(),
         artifact: artifact_path(a.artifact),
         thread: [m.clone() for m in thread if !ribbon.text.is_blank(m.text)],
+        sent: a.sent.clone(),
         editable,
     }
 }
@@ -408,6 +429,11 @@ pub fn follow_up(path: str, id: str, text: str) needs { std.sys.Fs } fails { Err
     }?
 }
 
+/// Keeps when a note was sent to Claude, and what its lines were then.
+pub fn mark_sent(path: str, id: str, sent: Sent) needs { std.sys.Fs } fails { Error, std.sys.IoError } {
+    edit(path, id) { mut a => a.sent = .Some(sent.clone()) }?
+}
+
 /// Deletes a note, and a file entry left with no notes.
 pub fn remove(path: str, id: str) needs { std.sys.Fs } fails { Error, std.sys.IoError } {
     let doc = open_document(path)?
@@ -443,6 +469,11 @@ pub enum Part {
     Summary
     Rationale
     Reply
+    /// The only row of a folded note.
+    Folded
+    /// The step of the tour on screen, and the ones before and after it.
+    Step
+    OtherStep
     /// A yellow line that frames a tour stop: under its text, or alone above its lines.
     Border
 }
@@ -509,9 +540,11 @@ priv fn push_answer(mut rows: Vec<Row>, text: str, cols: u64) {
 pub fn rows(note: Note, cols: u64) -> Vec<Row> {
     let border = Row { part: .Border, text: "" }
     if note.kind == KIND_TOUR_TOP { return [border] }
+    if note.folded { return [Row { part: .Folded, text: "" }] }
     let title = if note.is_ask() { note.kind.clone() } else { or(note.author, "note") }
     if note.state() is .Some(state) { title.push(" · $state") }
     if note.first != note.last { title.push(" · lines ${note.first}–${note.last}") }
+    if !note.fate.is_empty() { title.push(" · ${note.fate}") }
     let out = [Row { part: .Title, text: title }]
     push_rows(mut out, .Summary, note.summary, cols)
     if !note.rationale.is_empty() { push_rows(mut out, .Rationale, note.rationale, cols) }
@@ -519,6 +552,14 @@ pub fn rows(note: Note, cols: u64) -> Vec<Row> {
     // The thread: the person's follow-ups as plain rows, Claude's answers like the reply.
     for m in note.thread {
         if m.from_claude() { push_answer(mut out, m.text, cols) } else { push_rows(mut out, .Summary, m.text, cols) }
+    }
+    for s in note.steps {
+        let start = s.start.clone()
+        let width = start.str_width()
+        for row in wrap(s.text, cols.saturating_sub(width)) {
+            out.push(Row { part: s.part, text: "$start$row" })
+            start = std.text.repeat(" ", width)
+        }
     }
     if note.kind == KIND_TOUR { out.push(border) }
     out

@@ -64,6 +64,8 @@ pub fn App.next_uncovered(mut a: App) {
 /// Asks who wrote the removed lines of every file, for the history list and the labels.
 pub fn App.ask_blame(mut a: App) {
     let .Some(revision) = a.old_revision.clone() else { return }
+    // The rest comes in a moment, and then these files are asked about with the others.
+    if a.partial { return }
     for f in a.files {
         let ranges: Vec<ribbon.edits.Range> = []
         for line in 0..f.old.changed.len() {

@@ -1,0 +1,134 @@
+/// The scopes a review can switch between without a restart: what is not committed, the whole
+/// branch, Claude's last turn, or some commits.
+namespace ribbon.scope
+
+@derive(Copy, Eq)
+pub enum Kind {
+    /// What ribbon was started with, when it is none of the others.
+    Launch
+    /// The last commit against the working tree.
+    Uncommitted
+    /// Where the branch left the main branch, against the working tree.
+    Branch
+    /// Before Claude's last turn, against the working tree.
+    Turn
+    /// Commits picked from a list.
+    Commits
+}
+
+/// One name of the row at the top.
+pub struct Tab {
+    pub kind: Kind
+    pub label: str
+}
+
+pub struct Error { pub message: str }
+
+/// A commit of the list to pick from.
+pub struct Commit {
+    pub id: str
+    pub author: str
+    /// Seconds since 1970.
+    pub time: i64
+    pub summary: str
+}
+
+/// Commits next to each other, picked from the list.
+pub struct Picked {
+    pub oldest: Commit
+    pub newest: Commit
+}
+
+const EMPTY_TREE: str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+/// The most commits listed.
+const MOST_COMMITS: u64 = 200
+
+/// The tabs for the options ribbon was started with. `label` names what they compare, and `staged`
+/// says whether the index has changes: without them, a plain `ribbon` shows all that is not
+/// committed.
+pub fn tabs(launch: ribbon.source.Options, label: str, staged: bool, in_rex: bool) -> Vec<Tab> {
+    let given = ribbon.source.before_dashes(launch.args)
+    let tabs: Vec<Tab> = []
+    let all = (given.is_empty() && !staged) || (given.len() == 1 && given[0] == "HEAD")
+    if !all { tabs.push(Tab { kind: .Launch, label: if given.is_empty() { "unstaged" } else { label.clone() } }) }
+    tabs.push(Tab { kind: .Uncommitted, label: "uncommitted" })
+    tabs.push(Tab { kind: .Branch, label: "branch" })
+    // Rex says when a turn begins.
+    if in_rex { tabs.push(Tab { kind: .Turn, label: "last turn" }) }
+    tabs.push(Tab { kind: .Commits, label: "commits" })
+    tabs
+}
+
+/// What to read for a scope, and what the status line says it compares. Paths, patterns and what to
+/// ignore stay as ribbon was started with.
+pub fn options(kind: Kind, launch: ribbon.source.Options, top: str, picked: Option<Picked>) -> (ribbon.source.Options, str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Error } {
+    let (revisions, compared): (Vec<str>, str) = match kind {
+        .Launch => return (launch.clone(), ribbon.source.compared_label(launch) ?? ""),
+        .Uncommitted => (["HEAD"], "HEAD → working tree"),
+        .Branch => {
+            let base = main_branch() ?? { fail Error { message: "no main branch found (origin/HEAD, main or master)" } }
+            let start = git(["merge-base", "HEAD", base.clone()])?
+            ([start], "$base → working tree")
+        }
+        .Turn => {
+            let trees = ribbon.turns.last_turn(top) catch { ribbon.turns.Error { message } => fail Error { message } }
+            // What the turn changed is told apart from what was there by the tree before it.
+            ([trees[0].clone()], "before Claude's last turn → now")
+        }
+        .Commits => {
+            let .Some(p) = picked else { fail Error { message: "no commit picked" } }
+            // A root commit has no parent: compare with the empty tree.
+            let before = git(["rev-parse", "--verify", "--quiet", "${p.oldest.id}^"]) ?? EMPTY_TREE.clone()
+            let name = if p.oldest.id == p.newest.id { "commit ${p.newest.short_id()} ${p.newest.summary}" } else {
+                "commits ${p.oldest.short_id()} to ${p.newest.short_id()}"
+            }
+            ([before, p.newest.id.clone()], name)
+        }
+    }
+    let args = revisions
+    args.append_move(launch.args.slice(ribbon.source.before_dashes(launch.args).len(), launch.args.len()))
+    let next = launch.clone()
+    next.args = args
+    next.turn = kind is .Turn
+    // New files count when git is asked about a turn: the turn can have made them.
+    if next.turn { next.untracked = true }
+    (next, compared)
+}
+
+pub fn Commit.short_id(c: Commit) -> str { c.id[..std.num.min(c.id.len(), 8)].clone() }
+
+/// The branch that this one goes into: the remote's own main branch first.
+priv fn main_branch() -> Option<str> needs { std.sys.Process } {
+    if ribbon.source.git_output(["rev-parse", "--abbrev-ref", "origin/HEAD"]) is .Some(name) && name != "origin/HEAD" { return .Some(name.clone()) }
+    for name in ["origin/main", "origin/master", "main", "master"] {
+        if ribbon.git.is_commit("", name) { return .Some(name.clone()) }
+    }
+    .None
+}
+
+priv fn git(args: [str]) -> str needs { std.sys.Process } fails { Error } {
+    ribbon.source.git_output(args) ?? { fail Error { message: "git ${args[0]} failed" } }
+}
+
+/// The commits to pick from, newest first: those of the branch, or the last ones when the branch has
+/// none of its own.
+pub fn commits() -> Vec<Commit> needs { std.sys.Process } fails { Error } {
+    let own = if main_branch() is .Some(base) { log("$base..HEAD") ?? [] } else { [] }
+    if own.is_empty() { log("HEAD")? } else { own }
+}
+
+priv fn log(range: str) -> Vec<Commit> needs { std.sys.Process } fails { Error } {
+    let output = git(["log", "-n", "$MOST_COMMITS", "--format=%H%x00%an%x00%at%x00%s", range.clone(), "--"])?
+    parse_log(output)
+}
+
+pub fn parse_log(output: str) -> Vec<Commit> {
+    let found: Vec<Commit> = []
+    for line in ribbon.model.split_lines(output) {
+        let parts = line.split("\0")
+        if parts.len() < 4 { continue }
+        found.push(Commit { id: parts[0].clone(), author: parts[1].clone(), time: std.num.parse_i64(parts[2]) ?? 0, summary: parts[3].clone() })
+    }
+    found
+}

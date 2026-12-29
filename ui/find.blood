@@ -1,0 +1,293 @@
+/// `o`: finds a file or a line of code anywhere in the repository, and shows it below the list.
+namespace ribbon.ui
+
+/// The search box. It is kept when it closes, so `o` goes on where it was.
+pub struct Find {
+    pub text: str = ""
+    /// Searches the code, not the file names.
+    pub code: bool = false
+    pub selected: u64 = 0
+    /// Every file of the repository; `.None` until git has listed them.
+    pub names: Option<Vec<str>> = .None
+    /// The files or lines found for `found_for`.
+    pub found: Vec<ribbon.find.Match> = []
+    pub found_for: Option<str> = .None
+    pub more: bool = false
+    /// The text a worker searches for now. Only one search runs, so typing does not pile them up.
+    pub searching: Option<str> = .None
+    pub error: Option<str> = .None
+    pub preview: Option<Preview> = .None
+    /// The file a worker reads for the preview now.
+    pub reading: Option<str> = .None
+}
+
+/// A file below the list.
+pub struct Preview {
+    pub path: str
+    pub lines: Vec<str>
+    /// The colors of the lines from the 0-based line `colored` on.
+    pub tokens: Vec<Vec<ribbon.highlight.Token>>
+    pub colored: u64
+}
+
+/// The most files or lines listed.
+const MOST_FOUND: u64 = 500
+
+/// The most lines colored of one file: more is slow, and the preview shows a screenful.
+const MOST_COLORED: u64 = 4_000
+
+/// Opens the search box: on the code with `text`, or as it was when `text` is empty.
+pub fn App.open_find(mut a: App, text: str) {
+    let f = std.mem.take(mut a.find) ?? Find {}
+    if !text.is_empty() {
+        f.text = text.clone()
+        f.code = true
+        f.selected = 0
+    }
+    // The files on disk change: what was found last stays until the new answer.
+    f.found_for = .None
+    f.preview = .None
+    a.find = .Some(move f)
+    a.open = .Find
+    a.tasks.push(.ListFiles { top: a.top.clone(), revision: a.new_revision.clone() })
+    a.ask_found()
+}
+
+/// Asks a worker for what the box still misses: the results, then the file of the preview.
+priv fn App.ask_found(mut a: App) {
+    let .Some(f) = std.mem.take(mut a.find) else { return }
+    if f.code {
+        if f.text.trim_view().len() < ribbon.find.LEAST {
+            f.found = []
+            f.more = false
+            f.found_for = .Some(f.text.clone())
+        } else if f.found_for != .Some(f.text.clone()) && f.searching.is_none() {
+            f.searching = .Some(f.text.clone())
+            a.tasks.push(.FindCode { top: a.top.clone(), revision: a.new_revision.clone(), text: f.text.clone() })
+        }
+    } else if f.names is .Some(names) && f.found_for != .Some(f.text.clone()) {
+        let paths = ribbon.find.matching(names, f.text)
+        f.more = paths.len() > MOST_FOUND
+        paths.truncate(MOST_FOUND)
+        f.found = [ribbon.find.Match { path: path.clone(), line: 1, text: "" } for path in paths]
+        f.found_for = .Some(f.text.clone())
+    }
+    if f.selected >= f.found.len() { f.selected = f.found.len().saturating_sub(1) }
+    if f.found.get_view(f.selected) is .Some(m) && f.reading.is_none() && !(f.preview is .Some(p) && p.shows(m)) {
+        f.reading = .Some(m.path.clone())
+        a.tasks.push(.Preview { top: a.top.clone(), revision: a.new_revision.clone(), path: m.path.clone(), line: m.line })
+    }
+    a.find = .Some(move f)
+}
+
+/// Whether the preview has the line of a match, in color.
+priv fn Preview.shows(p: Preview, m: ribbon.find.Match) -> bool {
+    p.path == m.path && (m.line > p.lines.len() || (m.line > p.colored && m.line <= p.colored + p.tokens.len()))
+}
+
+/// Reads a file for the preview, on a worker. A long file is colored only around the line.
+pub fn read_preview(highlighter: ribbon.highlight.Highlighter, top: str, revision: Option<str>, path: str, line: u64) -> Preview needs { std.sys.Fs, std.sys.Process } {
+    let lines = [text.replace("\t", "    ") for text in ribbon.find.lines(top, revision, path)]
+    let colored = if lines.len() <= MOST_COLORED { 0 } else {
+        std.num.min(line.saturating_sub(MOST_COLORED / 2), lines.len() - MOST_COLORED)
+    }
+    let end = std.num.min(colored + MOST_COLORED, lines.len())
+    let tokens = highlighter.highlight(path, lines[colored..end])
+    Preview { path: path.clone(), lines, tokens, colored }
+}
+
+pub fn App.take_files(mut a: App, move files: Result<Vec<str>, str>) {
+    let .Some(f) = std.mem.take(mut a.find) else { return }
+    match move files {
+        .Ok(names) => { f.names = .Some(move names) }
+        .Err(message) => { f.error = .Some(move message) }
+    }
+    if !f.code { f.found_for = .None }
+    a.find = .Some(move f)
+    a.ask_found()
+}
+
+pub fn App.take_found(mut a: App, text: str, move matches: Result<ribbon.find.Matches, str>) {
+    let .Some(f) = std.mem.take(mut a.find) else { return }
+    f.searching = .None
+    // The person can have gone to the files meanwhile.
+    if f.code {
+        f.error = .None
+        match move matches {
+            .Ok(m) => {
+                f.more = m.more || m.found.len() > MOST_FOUND
+                f.found = m.found.clone()
+                f.found.truncate(MOST_FOUND)
+            }
+            .Err(message) => {
+                f.found = []
+                f.error = .Some(move message)
+            }
+        }
+        f.found_for = .Some(text.clone())
+    }
+    a.find = .Some(move f)
+    a.ask_found()
+}
+
+pub fn App.take_preview(mut a: App, move preview: Preview) {
+    let .Some(f) = std.mem.take(mut a.find) else { return }
+    f.reading = .None
+    f.preview = .Some(move preview)
+    a.find = .Some(move f)
+    a.ask_found()
+}
+
+/// A key in the search box.
+pub fn App.apply_find_key(mut a: App, key: Key) needs { std.sys.Fs } {
+    let .Some(f) = std.mem.take(mut a.find) else { return }
+    if key.code == ui.tokens.KEY_ENTER || key.is_ctrl('e') {
+        let chosen = f.found.get_view(f.selected).map { move m => (m.path.clone(), m.line) }
+        a.find = .Some(move f)
+        if chosen is .Some((path, line)) {
+            a.open = .Nothing
+            a.go_to_file(path, line, !key.is_ctrl('e'))
+        }
+        return
+    }
+    if key.code == ui.tokens.KEY_TAB {
+        f.code = !f.code
+        f.selected = 0
+        f.found = []
+        f.found_for = .None
+    } else {
+        let before = f.text.clone()
+        let row = filter_key(mut f.text, key, f.selected, f.found.len(), std.num.max(a.find_layout().0, 1))
+        if row is .Some(selected) { f.selected = selected } else { a.open = .Nothing }
+        if f.text != before { f.selected = 0 }
+    }
+    a.find = .Some(move f)
+    a.ask_found()
+}
+
+/// Pasted text goes to the end of the search.
+pub fn App.paste_in_find(mut a: App, text: str) {
+    let .Some(f) = std.mem.take(mut a.find) else { return }
+    // One line: that is all the search can match.
+    let line = text.trim().split("\n")
+    f.text.push(line[0].clone())
+    f.selected = 0
+    a.find = .Some(move f)
+    a.ask_found()
+}
+
+/// Goes to a line of a file: in the diff when the file is there and `in_diff` says so, else in the
+/// editor.
+pub fn App.go_to_file(mut a: App, file: str, line: u64, in_diff: bool) needs { std.sys.Fs } {
+    if in_diff && a.file_index(file, .New) is .Some(i) && line <= a.files[i].diff.lines(.New).len() {
+        a.select_lines(i, .New, line, line) catch { Refused { message } => a.fail(message) }
+        return
+    }
+    let path = std.path.normalize(std.path.join(a.top, file))
+    if std.sys.Fs.exists(path) ?? false {
+        a.pending_edit = .Some(PendingEdit { path, line: line - 1 })
+    } else {
+        a.say("$file is not in the working tree")
+    }
+}
+
+/// How many rows the list and the preview get.
+priv fn App.find_layout(a: App) -> (u64, u64) {
+    let rows = a.find_box().height.saturating_sub(3)
+    let list = std.num.min(rows, std.num.max(rows * 2 / 5, 3))
+    (list, rows - list)
+}
+
+priv fn App.find_box(a: App) -> Rect { centered_box(a.screen, 150, a.screen.height, 6) }
+
+pub fn draw_find(mut buf: Buffer, a: App) {
+    let .Some(f) = a.find else { return }
+    let theme = a.theme
+    let frame = theme.overlay()
+    let muted = frame.with_fg(theme.muted())
+    let place = a.find_box()
+    let (list, below) = a.find_layout()
+    buf.clear(place, frame)
+
+    let count = "${f.found.len()}${if f.more { "+" } else { "" }}"
+    let short = f.code && f.text.trim_view().len() < ribbon.find.LEAST
+    let state = if f.error is .Some(e) { e.clone() }
+        else if f.is_waiting() { a.spinner() }
+        else if short { "type at least ${ribbon.find.LEAST} letters" }
+        else { "$count ${plural(f.found.len(), if f.code { "line" } else { "file" })}" }
+    let on = frame.with(BOLD)
+    buf.put_line(place.x, place.y, [
+        styled(" files", if f.code { muted } else { on }),
+        styled(" · ", muted),
+        styled("code", if f.code { on } else { muted }),
+        styled("  ${f.text}█", frame),
+        styled("   $state", if f.error.is_some() { frame.with_fg(theme.change_color(.Old)) } else { muted }),
+    ], place.width)
+
+    let first = f.selected.saturating_sub(list.saturating_sub(1))
+    for i in first..std.num.min(f.found.len(), first + list) {
+        let y = place.y + 1 + i - first
+        buf.put_line(place.x, y, a.found_row(f.found[i], f, place.width), place.width)
+        if i == f.selected {
+            for x in place.x..place.right() { buf.edit(x, y) { mut cell => cell.patch(Style {}.with(REVERSED)) } }
+        }
+    }
+
+    let y = place.y + 1 + list
+    if f.found.get_view(f.selected) is .Some(m) {
+        let note = if a.file_index(m.path, .New).is_some() { "  in this diff" } else { "" }
+        let rule = "─".repeat(place.width.saturating_sub(m.path.str_width() + note.len() + 5))
+        buf.put_line(place.x, y, [styled("── ", muted), styled(m.path, on), styled(note, frame.with_fg(theme.change_color(.New))), styled(" $rule", muted)], place.width)
+        if f.preview is .Some(p) && p.path == m.path { draw_preview(mut buf, a, Rect { y: y + 1, height: below, ..place }, p, m.line, f.code) }
+    }
+    let keys = " Tab ${if f.code { "files" } else { "code" }}   ↑/↓ move   Enter ${if a.browse { "open" } else { "go there" }}   Ctrl-E edit   Esc close"
+    buf.put_line(place.x, place.bottom() - 1, [styled(keys, muted)], place.width)
+}
+
+/// Whether an answer is still to come for what was typed.
+priv fn Find.is_waiting(f: Find) -> bool {
+    f.error.is_none() && if f.code { f.found_for != .Some(f.text.clone()) } else { f.names.is_none() }
+}
+
+/// A spinner turns while the box waits for an answer.
+pub fn App.is_finding(a: App) -> bool { a.open is .Find && a.find is .Some(f) && f.is_waiting() }
+
+/// A file, or a line with the text that was searched for in bold.
+priv fn App.found_row(a: App, m: ribbon.find.Match, f: Find, width: u64) -> Vec<Span> {
+    let frame = a.theme.overlay()
+    if !f.code { return [styled(" ${fit_path(m.path, width.saturating_sub(2))}", frame)] }
+    let place = "${fit_path(m.path, 50)}:${m.line}"
+    let spans: Vec<Span> = [styled(" ${pad_right(place, 58)} ", frame.with_fg(a.theme.muted()))]
+    let text: str = m.text.trim().replace("\t", " ")
+    let wanted = f.found_for ?? ""
+    let same_case = wanted != wanted.lower()
+    let at: Option<u64> = try { if same_case { text.find(wanted)? } else { text.lower().find(wanted)? } }
+    // Lower case can change the length of a letter outside ASCII.
+    if at is .Some(start) && !wanted.is_empty() && start + wanted.len() <= text.len()
+        && text.is_char_boundary(start) && text.is_char_boundary(start + wanted.len()) {
+        spans.push(styled(text[..start].clone(), frame))
+        spans.push(styled(text[start..start + wanted.len()].clone(), frame.with_fg(YELLOW).with(BOLD)))
+        spans.push(styled(text[start + wanted.len()..].clone(), frame))
+    } else {
+        spans.push(styled(text, frame))
+    }
+    spans
+}
+
+/// Draws the file with the line a third down, and marks the line when it is a match.
+priv fn draw_preview(mut buf: Buffer, a: App, area: Rect, p: Preview, line: u64, is_match: bool) {
+    let frame = a.theme.overlay()
+    let first = std.num.min((line - 1).saturating_sub(area.height / 3), p.lines.len().saturating_sub(area.height))
+    let number_width = std.text.decimal_len(p.lines.len())
+    for i in first..std.num.min(p.lines.len(), first + area.height) {
+        let here = is_match && i + 1 == line
+        let style = if here { frame.with_fg(YELLOW).with(BOLD) } else { frame.with_fg(a.theme.muted()) }
+        let spans: Vec<Span> = [styled("${if here { "▶" } else { " " }}${pad_left("${i + 1}", number_width)}  ", style)]
+        if i >= p.colored && i < p.colored + p.tokens.len() {
+            spans.append_move(styled_tokens(p.tokens[i - p.colored], [], frame, .None, a.theme))
+        } else {
+            spans.push(styled(p.lines[i], frame))
+        }
+        buf.put_line(area.x, area.y + i - first, spans, area.width)
+    }
+}

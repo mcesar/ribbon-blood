@@ -30,6 +30,8 @@ pub fn Session.new(caps: terminal.Caps, size: terminal.Winsize) -> Session {
 /// Writes the frame in the grid: only the cells that changed since the last one.
 pub fn Session.show(mut s: Session, mut h: terminal.Host) -> bool needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
     s.screen.dirty = true
+    // The event loop marks the frame, with the ribbon image in it.
+    s.screen.enc.sync = false
     let bytes = s.screen.present(0)
     h.show(mut s.screen, bytes)
 }

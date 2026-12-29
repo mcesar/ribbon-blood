@@ -157,6 +157,9 @@ const MAX_LINE_EDITS: u64 = 512
 priv fn similarity(old: str, new: str) -> f32 {
     let a = scalars(old.trim_view())
     let b = scalars(new.trim_view())
+    // Lines of very different lengths cannot reach the ratio that counts.
+    let most = (2 * std.num.min(a.len(), b.len())).to_f32()
+    if most < PAIR_RATIO * (a.len() + b.len()).to_f32() { return 0.0 }
     ribbon.edits.ratio(ribbon.edits.diff(a, b, MAX_LINE_EDITS), a.len(), b.len())
 }
 

@@ -24,8 +24,21 @@ pub fn Canvas.pixel(c: Canvas, x: u64, y: u64) -> Option<Pixel> {
     .Some(Pixel { r: c.pixels[at], g: c.pixels[at + 1], b: c.pixels[at + 2], a: c.pixels[at + 3] })
 }
 
-pub fn Canvas.encode_png(c: Canvas) -> Vec<u8> fails { image.Error } {
-    image.png_encode(image.Image { w: c.width.to_u32(), h: c.height.to_u32(), pixels: c.pixels.clone() })?
+/// A canvas with every pixel the same. `width` and `height` are not 0.
+fn Canvas.new(width: u64, height: u64, p: Pixel) -> Canvas {
+    let size = width * height * 4
+    let pixels: Vec<u8> = Vec.filled(size, 0)
+    pixels[0] = p.r
+    pixels[1] = p.g
+    pixels[2] = p.b
+    pixels[3] = p.a
+    let done: u64 = 4
+    while done < size {
+        let count = std.num.min(done, size - done)
+        pixels.copy_within(done, 0, count)
+        done += count
+    }
+    Canvas { width, height, pixels }
 }
 
 /// Puts a color over a pixel. `cover` is the part of the pixel it covers.
@@ -86,26 +99,50 @@ priv fn Span.cover(s: Span, y: u64) -> f32 {
     std.f32.max(below - above, 0.0)
 }
 
-/// The rows of the canvas that a span touches.
-priv fn Canvas.rows_of(c: Canvas, s: Span) -> (u64, u64) {
-    let height = c.height.to_f32()
-    let first = std.f32.floor(std.f32.clamp(s.top, 0.0, height)).to_u64()
-    (first, std.f32.ceil(std.f32.clamp(s.bottom, 0.0, height)).to_u64())
+priv fn Canvas.row_at(c: Canvas, y: f32) -> f32 { std.f32.clamp(y, 0.0, c.height.to_f32()) }
+
+/// Fills whole pixels of one column. Most have the color of the one above, and so the same result.
+priv fn Canvas.fill_column(mut c: Canvas, x: u64, first: u64, end: u64, color: Pixel) {
+    let before: u32 = 0
+    let after: u32 = 0
+    for y in first..end {
+        let at = (y * c.width + x) * 4
+        let under = std.bytes.load_u32_le(c.pixels, at)
+        if y == first || under != before {
+            c.blend(x, y, color, 1.0)
+            before = under
+            after = std.bytes.load_u32_le(c.pixels, at)
+        } else {
+            std.bytes.store_u32_le_slice(mut c.pixels, at, after)
+        }
+    }
+}
+
+/// Fills the pixels of one column that the spans cover only in part.
+priv fn Canvas.fill_edge(mut c: Canvas, x: u64, first: u64, end: u64, spans: [Span], color: Pixel) {
+    for y in first..end {
+        let cover: f32 = 0.0
+        for s in spans { cover += s.cover(y) }
+        c.blend(x, y, color, cover / SAMPLES.to_f32())
+    }
 }
 
 /// Fills an area given by one span for each sample. `colors` has one color for each pixel column.
 fn Canvas.fill_area(mut c: Canvas, spans: [Span], colors: [Pixel]) {
     for x in 0..c.width {
         let own = spans[x * SAMPLES..(x + 1) * SAMPLES]
-        let all = own[0]
+        let (outer, inner) = (own[0], own[0])
         for s in own {
-            all = Span { top: std.f32.min(all.top, s.top), bottom: std.f32.max(all.bottom, s.bottom) }
+            outer = Span { top: std.f32.min(outer.top, s.top), bottom: std.f32.max(outer.bottom, s.bottom) }
+            inner = Span { top: std.f32.max(inner.top, s.top), bottom: std.f32.min(inner.bottom, s.bottom) }
         }
-        let (first, end) = c.rows_of(all)
-        for y in first..end {
-            let cover: f32 = 0.0
-            for s in own { cover += s.cover(y) }
-            c.blend(x, y, colors[x], cover / SAMPLES.to_f32())
-        }
+        let first = std.f32.floor(c.row_at(outer.top)).to_u64()
+        let end = std.f32.ceil(c.row_at(outer.bottom)).to_u64()
+        // The rows that every sample covers whole.
+        let whole = std.num.min(std.f32.ceil(c.row_at(inner.top)).to_u64(), end)
+        let whole_end = std.num.max(std.f32.floor(c.row_at(inner.bottom)).to_u64(), whole)
+        c.fill_edge(x, first, whole, own, colors[x])
+        c.fill_column(x, whole, whole_end, colors[x])
+        c.fill_edge(x, whole_end, end, own, colors[x])
     }
 }

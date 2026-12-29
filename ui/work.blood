@@ -2,7 +2,7 @@
 namespace ribbon.ui
 
 /// Runs one task on a worker, and sends its answers.
-pub fn work(task: Task, highlighter: ribbon.highlight.Highlighter, send: (move Answer) -> ()) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+pub fn work(task: Task, highlighter: ribbon.highlight.Highlighter, send: (move Answer) -> ()) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock, std.tasks.Tasks } {
     match task {
         .Highlight { load, file, side, name, lines } => send(.Highlight { load, file, side, tokens: highlighter.highlight(name, lines) }),
         .Blame { load, name, text, revision, ranges } => {
@@ -51,6 +51,16 @@ pub fn work(task: Task, highlighter: ribbon.highlight.Highlighter, send: (move A
             let error = (try open_popup(path, screen, pixels)).err().map { move e => e.message }
             send(.OpenFile { job, error })
         }
+        .Scope { job, tab, kind, launch, top, picked } => {
+            let scoped = (try read_scope(kind, launch, top, picked, highlighter)).map_err { move e => e.message }
+            send(.Scope { job, tab, scoped })
+        }
+        .ListCommits { job } => send(.ListCommits { job, commits: (try ribbon.scope.commits()).map_err { move e => e.message } }),
+        .ListFiles { top, revision } => send(.ListFiles { files: (try ribbon.find.files(top, revision)).map_err { move e => e.message } }),
+        .FindCode { top, revision, text } => {
+            send(.FindCode { text: text.clone(), matches: (try ribbon.find.code(top, revision, text)).map_err { move e => e.message } })
+        }
+        .Preview { top, revision, path, line } => send(.Preview { preview: read_preview(highlighter, top, revision, path, line) }),
     }
 }
 
@@ -87,10 +97,21 @@ pub fn App.take(mut a: App, move answer: Answer) needs { std.sys.Fs, std.sys.Env
         .OpenFile { job, error } => {
             if a.finish_job(job) && error is .Some(e) { a.fail(e.clone()) }
         }
-        .ExplainFailed { id } => a.explain_fallback(id),
-        .Reload { files } => {
-            if a.reload(move files) { a.ask_colors() }
+        .Scope { job, tab, scoped } => {
+            if a.finish_job(job) { a.take_scope(tab, move scoped) } else { a.restoring = false }
         }
+        .ListCommits { job, commits } => {
+            if a.finish_job(job) { a.take_commits(move commits) }
+        }
+        .ListFiles { files } => a.take_files(move files),
+        .FindCode { text, matches } => a.take_found(text, move matches),
+        .Preview { preview } => a.take_preview(move preview),
+        .ExplainFailed { id } => a.explain_fallback(id),
+        .Reload { source, files, reports } => {
+            a.reports.append_move(move reports)
+            if source == a.source_id && a.reload(move files) { a.ask_colors() }
+        }
+        .Unread { message } => a.fail("cannot read the files again: $message"),
         .Checks { line } => { a.checks = .Some(move line) }
     }
     // Files that waited for other work to end. Opening one clears the notice, so an error stays, and

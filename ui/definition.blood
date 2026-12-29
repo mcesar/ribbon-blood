@@ -253,12 +253,7 @@ priv fn App.go_to_definition(mut a: App, in_diff: bool) needs { std.sys.Fs } {
         a.select_lines(i, open.side, d.line, last) catch { Refused { message } => a.fail(message) }
         return
     }
-    let path = std.path.normalize(std.path.join(a.top, d.path))
-    if std.sys.Fs.exists(path) ?? false {
-        a.pending_edit = .Some(PendingEdit { path, line: d.line - 1 })
-    } else {
-        a.say("${d.path} is not in the working tree")
-    }
+    a.go_to_file(d.path, d.line, false)
 }
 
 /// The rows that the key list and the file list can show.

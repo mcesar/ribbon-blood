@@ -102,7 +102,11 @@ pub enum Open {
     Files { selected: u64, filter: str }
     /// The key list: the first row shown, and what was typed to filter it.
     Help { first: u64, filter: str }
+    /// The search box: see `App.find`.
+    Find
     Repeats { list: RepeatList }
+    /// The commits to pick a scope from.
+    Commits { list: CommitList }
     History { list: HistoryList }
     /// The selected row of the list of notes.
     Notes { selected: u64 }
@@ -192,6 +196,8 @@ pub struct App {
     pub pending_edit: Option<PendingEdit> = .None
 
     pub open: Open = .Nothing
+    /// The search box, also while it is closed.
+    pub find: Option<Find> = .None
     // Background work opens these two, so they can come up over what is open, such as a note being
     // typed.
     pub pane_choice: Option<PaneChoice> = .None
@@ -205,6 +211,8 @@ pub struct App {
     pub notes: Vec<ribbon.notes.Note> = []
     /// Notes from this index on are labels (repeated edits, recent code, the tour).
     pub label_start: u64 = 0
+    /// The sent and done notes shown whole. The others take one row.
+    pub unfolded: Set<str> = Set.new()
     /// The note `}`/`{` or the list went to last.
     pub picked_note: Option<u64> = .None
     pub notes_file: str
@@ -214,6 +222,8 @@ pub struct App {
     pub tour: Option<ribbon.tour.Tour> = .None
     pub tour_file: str
     pub tour_stop: Option<u64> = .None
+    /// The step inside that stop, when it has steps.
+    pub tour_step: u64 = 0
     pub moves: Vec<ribbon.moves.Move> = []
     pub find_moves: bool
     pub repeats: Vec<ribbon.repeats.Group> = []
@@ -247,10 +257,28 @@ pub struct App {
     /// The explain requests made in this ribbon whose files have not opened yet.
     pub asked: Set<str> = Set.new()
 
+    /// Lines about renames and binary files, to print once the viewer closes.
+    pub reports: Vec<str> = []
+
     /// Work for the background, which the event loop takes after each event.
     pub tasks: Vec<Task> = []
     pub job: Option<Job> = .None
     pub next_job: u64 = 0
+    /// The scopes to switch between; none for a diff that cannot change.
+    pub tabs: Vec<ribbon.scope.Tab> = []
+    pub tab: u64 = 0
+    /// The tab chosen last, which can have had no changes.
+    pub tab_tried: u64 = 0
+    /// What ribbon was started with: the scopes keep its paths and options.
+    pub launch: Option<ribbon.source.Options> = .None
+    /// Counts the scopes shown, to drop files read for an older one.
+    pub source_id: u64 = 0
+    /// For the thread that reads the files, which the event loop tells.
+    pub next_read: Option<Read> = .None
+    /// `Ctrl-R` was pressed in another scope than the first: the place on screen waits for it.
+    pub restoring: bool = false
+    /// The files on screen are only the first ones.
+    pub partial: bool = false
     /// Counts loads of the files: background answers for an older load are dropped.
     pub load: u64 = 0
     pub watching: bool

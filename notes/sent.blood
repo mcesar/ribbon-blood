@@ -1,0 +1,66 @@
+/// What a note's lines were when ribbon sent it to Claude, to tell what became of them since.
+namespace ribbon.notes
+
+/// Hashes, not text: Claude reads the notes file too.
+@derive(Eq)
+pub struct Sent {
+    /// Milliseconds since 1970.
+    pub at: i64
+    /// The note's lines, the lines around them, and the whole file.
+    pub lines: str
+    pub near: str
+    pub file: str
+}
+
+/// The lines above and below a note that count as near.
+const NEAR: u64 = 3
+
+priv fn hash(lines: [str]) -> str {
+    let h = std.hash.Fnv64.new()
+    for line in lines {
+        h.update(std.bytes.of_str(line))
+        h.update(b"\n")
+    }
+    "${h.finish()}"
+}
+
+/// The lines `first..end` (zero-based) and those near them.
+priv fn around(lines: [str], first: u64, end: u64) -> str {
+    hash(lines[first.saturating_sub(NEAR)..std.num.min(end + NEAR, lines.len())])
+}
+
+/// What a note's lines are now, in the lines of its file. `.None` when the file has no such lines.
+pub fn Sent.of(at: i64, note: Note, lines: [str]) -> Option<Sent> {
+    let last = place(note, lines)?
+    let count = note.last.saturating_sub(note.first)
+    let first = last.saturating_sub(count)
+    .Some(Sent { at, lines: hash(lines[first..last + 1]), near: around(lines, first, last + 1), file: hash(lines) })
+}
+
+/// What happened to the lines of a sent note, from the lines its file has now. It says whether the
+/// lines changed, and not whether the note is dealt with.
+pub fn Sent.fate(s: Sent, note: Note, lines: [str]) -> str {
+    if hash(lines) == s.file { return "no change" }
+    let count = note.last.saturating_sub(note.first) + 1
+    let found = false
+    for first in 0..(lines.len() + 1).saturating_sub(count) {
+        if hash(lines[first..first + count]) != s.lines { continue }
+        if around(lines, first, first + count) == s.near { return "file changed" }
+        found = true
+    }
+    if found { "changed nearby" } else { "lines changed" }
+}
+
+priv fn read_sent(value: std.json.Value) -> Sent fails { ribbon.fields.Error } {
+    let f = ribbon.fields.Fields.of(value, "sent")?
+    Sent { at: f.take_int("at")? ?? 0, lines: f.text("lines")?, near: f.text("near")?, file: f.text("file")? }
+}
+
+priv fn sent_value(s: Sent) -> std.json.Value {
+    let o = std.json.object()
+    o.push("at", ribbon.fields.int_value(s.at))
+    o.push("lines", ribbon.fields.text_value(s.lines))
+    o.push("near", ribbon.fields.text_value(s.near))
+    o.push("file", ribbon.fields.text_value(s.file))
+    std.json.ObjectBuilder.finish(move o)
+}

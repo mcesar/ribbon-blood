@@ -18,7 +18,9 @@ pub fn App.last_position(a: App) -> u64 { a.stream.scroll.max_position(a.body_ro
 
 /// Pasted text goes to the note being typed, when no box is open over it.
 priv fn App.paste(mut a: App, text: str) {
-    if a.definition.is_some() || !(a.open is .Draft(_)) { return }
+    if a.definition.is_some() { return }
+    if a.open is .Find { return a.paste_in_find(text) }
+    if !(a.open is .Draft(_)) { return }
     let .Draft(draft) = a.take_open() else { return }
     draft.text.insert_str(text)
     a.open = .Draft(move draft)
@@ -27,7 +29,7 @@ priv fn App.paste(mut a: App, text: str) {
 /// The rows one turn of the wheel scrolls.
 const WHEEL_ROWS: i64 = 3
 
-priv fn App.apply_mouse(mut a: App, mouse: Mouse) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+priv fn App.apply_mouse(mut a: App, mouse: Mouse) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
     if a.definition.is_some() {
         // The wheel scrolls the box; other mouse events stay out of the diff behind it.
         match mouse.kind {
@@ -38,7 +40,8 @@ priv fn App.apply_mouse(mut a: App, mouse: Mouse) needs { std.sys.Env, std.sys.P
         }
         return
     }
-    if a.open is .Files { .. } | .Draft(_) | .Goto(_) || a.is_typing_search() { return }
+    if a.open is .Files { .. } | .Find | .Draft(_) | .Goto(_) || a.is_typing_search() { return }
+    if mouse.kind is .Press && a.tab_at(mouse.x, mouse.y) is .Some(tab) { return a.choose_tab(tab) }
     if a.select_with_mouse(mouse) { return }
     if a.wheel_sideways(mouse) is .Some(columns) { return a.set_hscroll(columns) }
     if mouse.kind is .WheelDown { a.scroll_by(WHEEL_ROWS) }
@@ -64,12 +67,14 @@ priv fn App.apply_key(mut a: App, key: Key) -> Option<Outcome> needs { std.sys.C
         .Help { .. } => a.apply_help_key(key),
         _ if a.definition.is_some() => a.apply_definition_key(key),
         .Files { .. } => a.apply_picker(key),
+        .Find => a.apply_find_key(key),
         .Review(_) => a.apply_review_key(key),
         .CopyMenu => a.apply_copy_menu(key),
         .ExplainMenu => a.apply_explain_menu(key),
         .History(_) => a.apply_history_list(key),
         _ if a.pane_choice.is_some() => a.apply_pane_choice(key),
         .Repeats(_) => a.apply_repeat_list(key),
+        .Commits(_) => a.apply_commit_list(key),
         .Notes(_) => a.apply_note_list(key),
         .Draft(_) => a.apply_draft_key(key),
         .Goto(_) => a.apply_goto_key(key),
@@ -107,6 +112,8 @@ priv fn App.apply_diff_key(mut a: App, key: Key) -> Option<Outcome> needs { std.
         left = .Some(.QuitAll)
     } else if key.is_ctrl('r') {
         left = a.restart()
+    } else if code == ui.tokens.KEY_ENTER && a.picked_on_screen() is .Some(note) && a.toggle_note(note) {
+        // Enter opens or folds the note picked.
     } else if rows_for(key, a.body_rows.to_i64()) is .Some(rows) {
         a.scroll_by(rows)
     } else if code == 'g' || code == ui.tokens.KEY_HOME {
@@ -147,6 +154,8 @@ priv fn App.run_action(mut a: App, key: Key) needs { std.sys.Clock, std.sys.Env,
     if a.browse && needs_changes(code) { return a.say("no changes: browsing files") }
     if code == ui.tokens.KEY_F1 { return a.open_help() }
     if key.is_tab() { return a.open_picker() }
+    if code == ui.tokens.KEY_TAB { return a.next_tab() }
+    if code >= '1' && code <= '9' { return a.choose_tab((code - '1').to_u64()) }
     match code {
         'y' => { if a.selection.is_some() { a.copy_selection() } else { a.open = .CopyMenu } }
         'E' => a.explain(),
@@ -156,6 +165,8 @@ priv fn App.run_action(mut a: App, key: Key) needs { std.sys.Clock, std.sys.Env,
         'Y' => a.copy_change(),
         'e' => a.request_edit(),
         'i' => a.show_definition(),
+        'C' => { if a.tabs.find_index({ t => t.kind is .Commits }) is .Some(tab) { a.choose_tab(tab) } else { a.say("this diff has no other scopes") } }
+        'o' => a.open_find(""),
         'a' => a.start_draft(false),
         '?' => a.start_draft(true),
         'v' => a.start_visual(),

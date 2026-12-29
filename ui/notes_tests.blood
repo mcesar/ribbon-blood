@@ -255,7 +255,7 @@ test "steps through a tour" {
         // Its text goes under its lines, with a border above them.
         assert a.notes.len() == 2 && a.label_start == 0
         assert a.notes[0].kind == "tour-top" && a.notes[0].last == 18
-        assert a.notes[1].author == "tour 1/4" && a.notes[1].summary == "Start."
+        assert a.notes[1].author == "tour 1/4 ▰▱▱▱" && a.notes[1].summary == "Start."
         assert a.in_tour_stop("a.ts", .New, 18) && a.in_tour_stop("a.ts", .New, 20) && !a.in_tour_stop("a.ts", .New, 21) && !a.in_tour_stop("a.ts", .Old, 19)
         // `a` with nothing selected acts on the stop.
         assert a.draft_target() is .Some(d) && d.path == "a.ts" && d.first == 19 && d.last == 21
@@ -709,22 +709,22 @@ test "takes colors, checks, ages and new files" {
         let age = ribbon.ui.AgeKey { revision: .None, path: "a.ts", line: 3 }
         a.take(.Age { key: age.clone(), commit: .None })
         assert a.definition_ages.contains(age)
-        a.take(.Reload { files: [] })
+        a.take(.Reload { source: 0, files: [], reports: [] })
         assert said(a) == "no changes now" && a.files.len() == 2
-        a.take(.Reload { files: [test_file("c.ts", "a\n", "b\n")] })
+        a.take(.Reload { source: 0, files: [test_file("c.ts", "a\n", "b\n")], reports: [] })
         assert said(a) == "reloaded" && a.files.len() == 1 && a.tasks.len() == 2
     }
 }
 
 /// Runs a task as a worker does, and gives its answers.
-fn answers(task: ribbon.ui.Task) -> Vec<ribbon.ui.Answer> needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+fn answers(task: ribbon.ui.Task) -> Vec<ribbon.ui.Answer> needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock, std.tasks.Tasks } {
     let out: Vec<ribbon.ui.Answer> = []
     ribbon.ui.work(task, ribbon.highlight.Highlighter.terminal(), { move answer => out.push(move answer) })
     out
 }
 
 test "a worker answers every task, also when the command cannot run" {
-    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Clock.Fixed, std.sys.Env.Fixed(environment([("PATH", "/bin"), ("REX_BLOCK", "b1")])?) } {
+    provide { std.tasks.PoolTasks, std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Clock.Fixed, std.sys.Env.Fixed(environment([("PATH", "/bin"), ("REX_BLOCK", "b1")])?) } {
         let colors = answers(.Highlight { load: 3, file: 1, side: .Old, name: "a.ts", lines: ["x", "y"] })
         assert colors.len() == 1 && colors[0] is .Highlight { load, file, side, tokens } && load == 3 && file == 1 && side is .Old && tokens.len() == 2
         // git gives no blame: no answer.
@@ -748,13 +748,13 @@ test "a worker answers every task, also when the command cannot run" {
     }
 }
 
-fn open_error(path: str, pixels: ribbon.ui.Pixels) -> Option<str> needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+fn open_error(path: str, pixels: ribbon.ui.Pixels) -> Option<str> needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock, std.tasks.Tasks } {
     let got = answers(.OpenFile { job: 1, path: path.clone(), screen: ribbon.ui.Rect { x: 0, y: 0, width: 100, height: 50 }, pixels })
     if got.len() == 1 && got[0] is .OpenFile { error, .. } { error.clone() } else { .Some("no answer") }
 }
 
 test "opens an explanation in a popup" {
-    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Clock.Fixed, std.sys.Env.Fixed(environment([("REX_BLOCK", "b1")])?) } {
+    provide { std.tasks.PoolTasks, std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Clock.Fixed, std.sys.Env.Fixed(environment([("REX_BLOCK", "b1")])?) } {
         std.sys.Fs.make_dir_all("/repo")?
         std.sys.Fs.write_atomic("/repo/n1.png", b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x01\x90\x00\x00\x00\xc8")?
         assert open_error("/repo/n1.png", ribbon.ui.Pixels { width: 1000, height: 1000 }) == .None

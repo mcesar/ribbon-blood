@@ -1,0 +1,81 @@
+/// Notes that were sent to Claude or are done: one row that tells where each stands, until the
+/// person opens it.
+namespace ribbon.ui
+
+/// Whether a note can fold: one from the person, or a finding to fix, once Claude has it or is done
+/// with it. An answer to a question is what the person waits for, so questions never fold.
+priv fn folds(n: ribbon.notes.Note) -> bool {
+    if n.id.is_empty() || !n.editable || n.is_ask() || n.author == "claude" { return false }
+    n.status == "done" || (n.is_open() && n.sent.is_some())
+}
+
+/// Folds the notes that can fold, but for those the person opened, and finds what became of the
+/// lines of the sent ones.
+pub fn App.fold_notes(mut a: App) needs { std.sys.Fs } {
+    // The lines a file has now; the diff on screen can be older.
+    let files: Map<str, Vec<str>> = Map.new()
+    for i in 0..a.label_start {
+        let n = a.notes[i].clone()
+        a.notes[i].folded = folds(n) && !a.unfolded.contains(n.id)
+        a.notes[i].fate = ""
+        let .Some(sent) = n.sent else { continue }
+        // Old lines and commits do not change.
+        if n.side is .Old || a.new_revision.is_some() { continue }
+        if !files.contains(n.path) {
+            let text = std.sys.Fs.read(std.path.join(a.top, n.path)) ?? continue
+            files.insert(n.path.clone(), ribbon.model.split_lines(std.text.from_utf8_lossy(text)))
+        }
+        if files.get_view(n.path) is .Some(lines) { a.notes[i].fate = sent.fate(n, lines.view_of()) }
+    }
+}
+
+/// Keeps in the notes file that these notes went to Claude now.
+pub fn App.note_sent(mut a: App, ids: [str]) needs { std.sys.Fs, std.sys.Env } {
+    for id in ids {
+        let .Some(i) = a.notes.find_index({ n => n.id == id }) else { continue }
+        let n = a.notes[i].clone()
+        if n.is_ask() || !n.editable { continue }
+        let lines: Vec<str> = []
+        if a.file_index(n.path, n.side) is .Some(file) { lines = a.files[file].diff.lines(n.side).to_vec() }
+        if ribbon.notes.Sent.of(a.now_ms.to_i64(), n, lines) is .Some(sent) {
+            // Without it the note still went: it only does not fold.
+            let _kept: Option<()> = try ribbon.notes.mark_sent(a.notes_file, id, sent)
+        }
+    }
+    a.show_notes()
+}
+
+/// Opens or folds a note. False when it does not fold.
+pub fn App.toggle_note(mut a: App, note: u64) -> bool needs { std.sys.Fs } {
+    if note >= a.label_start || !folds(a.notes[note]) { return false }
+    let id = a.notes[note].id.clone()
+    if !a.unfolded.remove(id) { a.unfolded.insert(id) }
+    a.picked_note = .Some(note)
+    a.fold_notes()
+    a.rebuild_rows()
+    true
+}
+
+/// Whether the note picked on screen can fold.
+pub fn App.picked_folds(a: App) -> bool { a.picked_on_screen() is .Some(n) && folds(a.notes[n]) }
+
+/// The row of a folded note: where it stands, what became of its lines, and its text.
+pub fn App.folded_row(a: App, note: ribbon.notes.Note, panel: Style) -> Vec<Span> {
+    let muted = panel.with_fg(a.theme.muted())
+    let spans: Vec<Span> = []
+    if note.status == "done" {
+        spans.push(styled("✓ done", panel.with_fg(GREEN)))
+    } else if note.sent is .Some(sent) {
+        let seconds = std.num.max(a.now - sent.at / 1000, 0).to_u64()
+        spans.push(styled("→ sent ${ribbon.status.ago(seconds)}", muted))
+    }
+    if !note.fate.is_empty() {
+        let changed = note.fate == "lines changed"
+        spans.push(styled(" · ", muted))
+        spans.push(styled(note.fate, if changed { panel.with_fg(YELLOW).with(BOLD) } else { muted }))
+    }
+    if note.is_open() && a.is_answering(note) { spans.push(styled(" · ${a.spinner()} Claude has it", panel.with_fg(GREEN))) }
+    if !note.reply.is_empty() { spans.push(styled(" · replied", panel.with_fg(GREEN))) }
+    spans.push(styled("  ${note.summary.replace("\n", " ")}", muted))
+    spans
+}

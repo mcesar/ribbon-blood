@@ -136,12 +136,15 @@ pub fn keys() -> Vec<KeyGroup> {
             keys: [
                 key("n / N", "next / previous change"),
                 key("] / [", "next / previous file"),
-                key("f, Tab", "file list (type to filter)"),
+                key("f, Tab", "file list (type to filter); ●2 is a file with 2 notes"),
+                key("o", "find a file or a line of code in the whole repository; Tab switches (also from /)"),
+                key("Shift-Tab, 1-5", "another scope: uncommitted, the branch, Claude's last turn, commits (or click its name)"),
+                key("C", "pick a commit, or a range with v"),
                 key("m", "on moved code: go to the other end of the move"),
                 key("r", "on a repeated edit: list every place it is made"),
                 key("B", "who wrote the lines the change removes"),
                 key("U", "next changed lines no test ran"),
-                key("t / T", "next / previous stop of the guided tour"),
+                key("t / T", "next / previous step or stop of the guided tour"),
             ]
         },
         KeyGroup {
@@ -176,6 +179,7 @@ pub fn keys() -> Vec<KeyGroup> {
                 key("E", "pseudo code or a diagram of the selected lines, from Claude, in a Rex popup (a headless Claude writes pseudo code when the claude command is installed); with no selection, on a request picked with } / {, open it again"),
                 key("} / {", "next / previous note"),
                 key("A", "list of all notes"),
+                key("Enter", "open or fold the note picked with } / {, once it is sent or done (or click it)"),
                 key("x", "delete the note picked with } / {"),
                 key("S", "send the open notes to Claude's pane in Rex (the same Rex session); questions and E requests go on their own"),
                 key("F / D", "on a finding: fix it (Claude does) / dismiss it"),

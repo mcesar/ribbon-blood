@@ -1,0 +1,74 @@
+namespace ribbon.scope.tests
+
+/// Scopes read the repository of the current folder.
+extern service Folder { fn chdir(path: std.ffi.CStr) -> i32 = "chdir"; }
+
+fn names(move args: Vec<str>, staged: bool, in_rex: bool) -> str {
+    let launch = ribbon.source.Options { kind: .Git, args }
+    std.text.join([t.label.clone() for t in ribbon.scope.tabs(launch, "main...HEAD", staged, in_rex)], ", ")
+}
+
+test "names what ribbon was started with only when no scope is the same" {
+    assert names([], false, true) == "uncommitted, branch, last turn, commits"
+    assert names(["HEAD", "--", "src"], false, false) == "uncommitted, branch, commits"
+    // With something staged, a plain ribbon leaves it out.
+    assert names([], true, false) == "unstaged, uncommitted, branch, commits"
+    assert names(["main...HEAD"], false, false) == "main...HEAD, uncommitted, branch, commits"
+}
+
+fn sh(dir: str, script: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let cmd = std.sys.command("sh")
+    cmd.args = ["-ec", script.clone()]
+    cmd.cwd = dir.clone()
+    std.sys.Process.run(cmd)?.stdout.trim()
+}
+
+fn revisions(kind: ribbon.scope.Kind, launch: ribbon.source.Options, top: str, picked: Option<ribbon.scope.Picked>) -> str needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    match try ribbon.scope.options(kind, launch, top, picked) {
+        .Ok((source, compared)) => "${std.text.join(source.args, " ")} | $compared",
+        .Err(e) => "error ${e.message}",
+    }
+}
+
+test "scopes and turns of a real repository" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Folder } {
+        let temp = std.r#test.TempDir.with_prefix("ribbon-scope")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let made = "export GIT_CONFIG_GLOBAL=/dev/null; git init -q -b main; git config user.name T; git config user.email t@t; printf 'a\\nb\\n' > a.txt; git add .; git commit -qm first; git checkout -qb work; echo c >> a.txt; git commit -qam second; echo d >> a.txt; echo staged > s.txt; git add s.txt; echo mine > new.txt"
+        sh(temp.path(), made)?
+        assert provide { std.mem.Arena } { Folder.chdir(std.ffi.CStr.from_str(temp.path())?) } == 0
+        let top = ribbon.git.top_level("")?
+        let first = sh(top, "git rev-parse main")?
+        let launch = ribbon.source.Options { kind: .Git, args: ["main...HEAD", "--", "a.txt"], ignore_whitespace: true }
+        assert revisions(.Launch, launch, top, .None) == "main...HEAD -- a.txt | main...HEAD"
+        assert revisions(.Uncommitted, launch, top, .None) == "HEAD -- a.txt | HEAD → working tree"
+        assert revisions(.Branch, launch, top, .None) == "$first -- a.txt | main → working tree"
+        let own = ribbon.scope.commits()?
+        assert own.len() == 1 && own[0].summary == "second" && own[0].author == "T"
+        let head = own[0].clone()
+        assert revisions(.Commits, launch, top, .Some(ribbon.scope.Picked { oldest: head.clone(), newest: head.clone() })) == "$first ${head.id} -- a.txt | commit ${head.short_id()} second"
+        assert revisions(.Turn, launch, top, .None).starts_with("error no turn seen yet")
+
+        // A turn starts from the files on disk: a new file from before it is not part of it.
+        let status = sh(top, "git status --porcelain")?
+        ribbon.turns.begin(top)?
+        assert sh(top, "git status --porcelain")? == status
+        assert revisions(.Turn, launch, top, .None) == "error Claude changed nothing yet in this turn"
+        sh(top, "sed -i.bak s/a/A/ a.txt; rm a.txt.bak; echo made > made.txt")?
+        let whole = ribbon.source.Options { kind: .Git }
+        let (turn, _) = ribbon.scope.options(.Turn, whole, top, .None)?
+        let loaded = ribbon.source.load_turn(turn, ribbon.highlight.Highlighter.terminal())?
+        assert std.text.join([f.new_name.clone() for f in loaded.files], " ") == "a.txt made.txt"
+        assert loaded.files[1].path == .Some(std.path.join(top, "made.txt"))
+        assert loaded.files[0].model.blocks.len() == 1
+        assert !sh(top, "ls .git")?.contains("ribbon-1")
+    }
+}
+
+test "a turn that changed nothing keeps the one before it" {
+    let one = ribbon.turns.next_turns(ribbon.turns.Turns {}, "t1", 10)
+    let two = ribbon.turns.next_turns(one, "t2", 20)
+    assert two.last == "t1" && two.pending == "t2" && two.began == 20
+    let same = ribbon.turns.next_turns(two, "t2", 30)
+    assert same.last == "t1" && same.pending == "t2" && same.began == 30
+}

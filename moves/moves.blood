@@ -37,8 +37,11 @@ const MIN_START_ALNUM: u64 = 3
 /// A line found in more places than this (a common call) is no help in finding moves.
 const MAX_PLACES: u64 = 64
 
-/// The lines' text without its spacing, so a block moved into a deeper indentation still matches.
-priv fn keys_of(lines: [str]) -> Vec<str> { [ribbon.text.squash(line) for line in lines] }
+/// The changed lines' text without its spacing, so a block moved into a deeper indentation still
+/// matches. The other lines take part in no move, so they get no key.
+priv fn keys_of(s: Side) -> Vec<str> {
+    [if s.changed[i] { ribbon.text.squash(s.lines[i]) } else { "" } for i in 0..s.lines.len()]
+}
 
 priv fn alnum(line: str) -> u64 {
     let count: u64 = 0
@@ -73,8 +76,8 @@ priv fn run_length(
 /// The moved blocks among the changed lines of all files. Each removed block is matched with the
 /// longest run of added lines that has the same text.
 pub fn find(files: [FilePair]) -> Vec<Move> {
-    let old_keys = [keys_of(f.old.lines) for f in files]
-    let new_keys = [keys_of(f.new.lines) for f in files]
+    let old_keys = [keys_of(f.old) for f in files]
+    let new_keys = [keys_of(f.new) for f in files]
     let used = [Vec.filled(f.new.lines.len(), false) for f in files]
     // Where each added line's text is.
     let added: Map<str, Vec<Place>> = Map.new()

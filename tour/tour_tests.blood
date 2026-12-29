@@ -64,6 +64,13 @@ test "reads stops" {
     assert (try ribbon.tour.parse(r#"{"stops":[{"path":"a.rs","newRange":[5,3]}]}"#)).is_err()
 }
 
+test "a stop can have steps, inside its lines" {
+    let tour = ribbon.tour.parse(r#"{"stops":[{"path":"a.rs","newRange":[3,5],"text":"x","steps":[{"line":4,"label":"Limit","text":"Three tries."},{"line":5,"text":"Then it stops."}]}]}"#)?
+    let steps = tour.stops[0].steps.clone()
+    assert steps.len() == 2 && steps[0] == ribbon.tour.Step { line: 4, label: "Limit", text: "Three tries." } && steps[1].label == ""
+    assert (try ribbon.tour.parse(r#"{"stops":[{"path":"a.rs","newRange":[3,5],"steps":[{"line":6,"text":"y"}]}]}"#)).is_err()
+}
+
 test "loads a tour, or none when there is no file" {
     provide { std.sys.Host } {
         let dir = std.test.TempDir.with_prefix("ribbon-tour")?

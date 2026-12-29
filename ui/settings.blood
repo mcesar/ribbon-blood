@@ -78,4 +78,12 @@ pub struct Settings {
     pub watch_ms: Option<u64>
     /// With `--watch`: the state of the files on disk just before they were read.
     pub signature: str = ""
+    /// Only the first files are read: the viewer reads all of them while it shows these.
+    pub partial: bool = false
+    /// The scopes to switch between.
+    pub tabs: Vec<ribbon.scope.Tab> = []
+    /// What the terminal said about its colors.
+    pub reported: ribbon.termcolors.TermColors = ribbon.termcolors.TermColors {}
+    /// The git user.
+    pub me: str = ""
 }

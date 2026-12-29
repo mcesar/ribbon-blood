@@ -1,0 +1,27 @@
+namespace ribbon.ribbons
+
+fn sample() -> (Vec<ribbon.model.Block>, View, RibbonColors) {
+    let blocks: Vec<ribbon.model.Block> = []
+    for i in 0..12 { blocks.push(ribbon.model.Block { a0: i * 9, a1: i * 9 + i % 4, b0: i * 10, b1: i * 10 + 3 }) }
+    let bg = ribbon.highlight.Rgb { r: 30, g: 30, b: 46 }
+    (blocks, View { left_top: 3, right_top: 4, columns: 6, rows: 59, cell_width: 17, cell_height: 36 },
+     RibbonColors { background: .Some(bg), insert: ribbon.highlight.Rgb { r: 166, g: 227, b: 161 }, delete: ribbon.highlight.Rgb { r: 243, g: 139, b: 168 } })
+}
+pub fn bench_rasterize(mut b: std.perf.Bencher) -> u64 {
+    let (blocks, v, c) = sample()
+    let n: u64 = 0
+    while b.step() { if rasterize(blocks, [], v, c) is .Some(x) { n = n.wrapping_add(x.pixels.len()) } }
+    n
+}
+pub fn bench_pack(mut b: std.perf.Bencher) -> u64 {
+    let (blocks, v, c) = sample()
+    let n: u64 = 0
+    if rasterize(blocks, [], v, c) is .Some(x) { while b.step() { n = n.wrapping_add(pack(x.pixels, x.width * 4, 4).len()) } }
+    n
+}
+pub fn bench_place(mut b: std.perf.Bencher) -> u64 {
+    let (blocks, v, c) = sample()
+    let n: u64 = 0
+    if rasterize(blocks, [], v, c) is .Some(x) { while b.step() { n = n.wrapping_add(kitty_place(x, 3, 0, v).len()) } }
+    n
+}

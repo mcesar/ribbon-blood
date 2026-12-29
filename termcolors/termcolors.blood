@@ -1,5 +1,6 @@
 /// Asks the terminal for its background and palette colors, so the ribbon images match its color
-/// scheme, and whether it shows Kitty graphics. Call `query` before reading input events.
+/// scheme, and whether it shows Kitty graphics. Call `ask` and `answers` before
+/// reading input events.
 namespace ribbon.termcolors
 
 /// The colors the terminal reported. A color it did not report is None.
@@ -24,31 +25,45 @@ priv const NAP: std.time.Duration = std.time.millis(1)
 /// reply marks the end, and a terminal that ignores the others costs no waiting.
 priv const REQUEST: str = "\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b]4;1;?\x1b\\\x1b]4;2;?\x1b\\\x1b]4;4;?\x1b\\\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[c"
 
-/// Asks the terminal, and waits at most 0.4 seconds for its answers.
-pub fn query() -> TermColors needs { std.sys.Fs, std.sys.Tty, std.sys.Clock } {
-    ask() catch { std.sys.IoError => TermColors {} }
+/// The questions are out, and the terminal is in raw mode until `answers` has read the replies.
+pub struct Asked {
+    priv input: std.os.Fd
+    priv mode: Option<std.sys.TtyMode>
 }
 
-priv fn ask() -> TermColors needs { std.sys.Fs, std.sys.Tty, std.sys.Clock } fails { std.sys.IoError } {
-    // Reads that never block: macOS cannot tell whether /dev/tty has input.
-    let input = std.sys.Fs.open("/dev/tty", .ReadNonBlock)?
-    defer close(move input)
+/// Asks the terminal, without waiting: other work can go on until `answers`. None without a
+/// terminal.
+pub fn ask() -> Option<Asked> needs { std.sys.Fs, std.sys.Tty } {
+    (try send_request()).ok()
+}
+
+priv fn send_request() -> Asked needs { std.sys.Fs, std.sys.Tty } fails { std.sys.IoError } {
     let output = std.sys.Fs.open("/dev/tty", .WriteOnly)?
     defer close(move output)
+    // Reads that never block: macOS cannot tell whether /dev/tty has input.
+    let input = std.sys.Fs.open("/dev/tty", .ReadNonBlock)?
     // Raw mode, so the replies are neither shown nor held back until a newline.
     let mode = (try std.sys.Tty.raw_mode(input)).ok()
-    let reply = exchange(input, output)
+    // When this fails no reply comes, and `answers` stops at its time limit.
+    let _ = try std.sys.Fs.write_all(output, std.bytes.of_str(REQUEST))
+    Asked { input, mode }
+}
+
+/// Reads the replies, waits at most 0.4 seconds for them, and leaves raw mode.
+pub fn Asked.answers(move a: Asked) -> TermColors needs { std.sys.Fs, std.sys.Tty, std.sys.Clock } {
+    let Asked { input, mode } = move a
+    let reply = read_replies(input)
     if mode is .Some(before) { let _ = try std.sys.Tty.restore(input, before) }
+    close(move input)
     parse(reply)
 }
 
 priv fn close(move fd: std.os.Fd) needs { std.sys.Fs } { let _ = try std.sys.Fs.close(move fd) }
 
-/// Sends the questions and reads until the last answer or the time limit.
-priv fn exchange(input: std.os.Fd, output: std.os.Fd) -> str needs { std.sys.Fs, std.sys.Clock } {
+/// Reads until the last answer or the time limit.
+priv fn read_replies(input: std.os.Fd) -> str needs { std.sys.Fs, std.sys.Clock } {
     let reply = std.bytes.Bytes.new()
     let deadline = std.sys.Clock.now() + TIMEOUT_NS
-    if (try std.sys.Fs.write_all(output, std.bytes.of_str(REQUEST))).is_err() { return "" }
     while !has_device_attributes(reply) && std.sys.Clock.now() < deadline {
         match try std.sys.Fs.read_some(input, mut reply) {
             .Ok(n) => if n == 0 { break },

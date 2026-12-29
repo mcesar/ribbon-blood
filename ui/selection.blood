@@ -276,6 +276,12 @@ pub fn App.apply_search_key(mut a: App, key: Key) {
         return
     }
     let origin = search.origin
+    if key.is_tab() {
+        // The same text in the whole repository.
+        a.position = origin.position
+        a.hscroll = origin.hscroll
+        return a.open_find(search.query)
+    }
     if key.cancels() || (key.code == ui.tokens.KEY_BACKSPACE && search.query.is_empty()) {
         a.position = origin.position
         a.hscroll = origin.hscroll
@@ -292,7 +298,7 @@ pub fn App.apply_search_key(mut a: App, key: Key) {
 
 /// The screen area of one side.
 pub fn App.side_area(a: App, side: ribbon.model.Side) -> Rect {
-    let parts = layout(a.screen, a.panes)
+    let parts = layout(a.screen, a.panes, !a.tabs.is_empty())
     if side is .Old { parts.left } else { parts.right }
 }
 
@@ -324,7 +330,7 @@ priv fn App.on_line_number(a: App, side: ribbon.model.Side, x: u64) -> bool {
 }
 
 /// Starts, extends, or finishes a selection with the mouse button. True when the event was used.
-pub fn App.select_with_mouse(mut a: App, mouse: Mouse) -> bool needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+pub fn App.select_with_mouse(mut a: App, mouse: Mouse) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
     match mouse.kind {
         .Press => a.press(mouse),
         .Drag if a.dragging => a.drag(mouse),
@@ -385,7 +391,7 @@ priv fn App.drag(mut a: App, mouse: Mouse) {
     }
 }
 
-priv fn App.release(mut a: App) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+priv fn App.release(mut a: App) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
     a.dragging = false
     if a.visual { return }
     let .Some(s) = a.selection else { return }
@@ -397,6 +403,7 @@ priv fn App.release(mut a: App) needs { std.sys.Env, std.sys.Process, std.sys.St
     if a.stream.row(s.side, row) is .Some(.Fold { file, start, .. }) {
         return a.open_fold(file, start)
     }
+    if a.stream.row(s.side, row) is .Some(.Note { note, .. }) && a.toggle_note(note) { return }
     a.highlight_clicked_word()
 }
 

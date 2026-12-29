@@ -1,0 +1,70 @@
+namespace ribbon.ui.key_tests
+
+fn scoped_app() -> ribbon.ui.App {
+    let settings = ribbon.ui.tests.test_settings()
+    let launch = ribbon.source.Options { kind: .Git }
+    settings.tabs = ribbon.scope.tabs(launch, "", false, true)
+    settings.source = .Some(launch)
+    app_with([long_file("src/a.ts")], settings)
+}
+
+fn scoped(move files: Vec<ribbon.ui.FileDiff>) -> Result<ribbon.ui.Scoped, str> {
+    .Ok(ribbon.ui.Scoped { source: ribbon.source.Options { kind: .Git, args: ["abc"] }, compared: "main → working tree", files, signature: "s", old_revision: .Some("abc"), new_revision: .None })
+}
+
+test "the row at the top names the scopes, and a scope replaces the files" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = scoped_app()
+        let rows = ribbon.ui.tests.screen_of(mut a, 140, 24)
+        assert rows[0] == " uncommitted · branch · last turn · commits" && rows[1].contains("src/a.ts")
+        press_with(mut a, ui.tokens.KEY_TAB, terminal.MOD_SHIFT)
+        assert a.tasks.len() == 1 && a.tasks[0] is .Scope { job, tab, kind, .. } && job == 1 && tab == 1 && kind is .Branch
+        keys(mut a, "vj")
+        a.take(.Scope { job: 1, tab: 1, scoped: scoped([code_file()]) })
+        assert a.tab == 1 && a.files.len() == 1 && a.files[0].diff.new_name == "src/code.ts"
+        assert a.selection.is_none() && a.compared == .Some("main → working tree") && a.old_revision == .Some("abc")
+        assert a.next_read is .Some(.Watch { id, signature, .. }) && id == 1 && signature == "s"
+        // Files read for the first scope come too late.
+        a.take(.Reload { source: 0, files: [long_file("src/a.ts")], reports: [] })
+        assert a.files[0].diff.new_name == "src/code.ts"
+        a.take(.Reload { source: 1, files: [long_file("src/b.ts")], reports: [] })
+        assert a.files[0].diff.new_name == "src/b.ts"
+    }
+}
+
+test "a scope with nothing to show leaves the old one, and Shift-Tab goes past it" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = scoped_app()
+        keys(mut a, "2")
+        a.take(.Scope { job: 1, tab: 1, scoped: scoped([]) })
+        assert a.tab == 0 && notice(a) == "no changes: main → working tree" && a.next_read is .None
+        press_with(mut a, ui.tokens.KEY_TAB, terminal.MOD_SHIFT)
+        assert a.tasks[1] is .Scope { kind, .. } && kind is .Turn
+        a.take(.Scope { job: 2, tab: 2, scoped: .Err("no turn seen yet") })
+        assert failed(a) && notice(a) == "no turn seen yet"
+        // A click on a name does the same as its number.
+        click(mut a, 16, 0, 0)
+        assert a.tasks[2] is .Scope { tab, .. } && tab == 1
+        let plain = test_app([code_file()])
+        press_with(mut plain, ui.tokens.KEY_TAB, terminal.MOD_SHIFT)
+        assert notice(plain) == "this diff has no other scopes"
+    }
+}
+
+fn commit(id: str) -> ribbon.scope.Commit { ribbon.scope.Commit { id: id.clone(), author: "Ann", time: 0, summary: "does $id" } }
+
+test "picks one commit, or a range" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = scoped_app()
+        keys(mut a, "C")
+        assert a.tasks[0] is .ListCommits { .. }
+        a.take(.ListCommits { job: 1, commits: .Ok([commit("c3"), commit("c2"), commit("c1")]) })
+        keys(mut a, "jvj")
+        let rows = ribbon.ui.tests.screen_of(mut a, 140, 24)
+        assert rows.any({ r => r.contains("▌c2") }) && rows.any({ r => r.contains("▌c1") }) && !rows.any({ r => r.contains("▌c3") })
+        press(mut a, ui.tokens.KEY_ENTER)
+        assert a.tasks[1] is .Scope { kind, picked: .Some(p), .. } && kind is .Commits && p.oldest.id == "c1" && p.newest.id == "c2"
+        a.take(.ListCommits { job: 9, commits: .Ok([commit("c3")]) })
+        assert a.open is .Nothing
+    }
+}

@@ -134,3 +134,21 @@ test "is off outside Rex, without rex, or when told so" {
         assert !available_with([("PATH", "/nowhere"), ("REX_BLOCK", "b1")])?
     }
 }
+
+fn status_line(block: str, id: str, state: str) -> str {
+    "{\"payload\":{\"event\":{\"type\":\"block_event\",\"payload\":{\"block_id\":\"$block\",\"name\":\"program_status_changed\",\"payload\":{\"id\":\"$id\",\"record\":{\"state\":\"$state\"}}}}}}"
+}
+
+test "a turn begins when a program that rests starts to work" {
+    let resting: Set<str> = Set.new()
+    // It worked before ribbon looked: this is not the start.
+    assert ribbon.rexpane.begun(status_line("b1", "", "working"), mut resting) == .None
+    assert ribbon.rexpane.begun(status_line("b1", "", "idle"), mut resting) == .None
+    // A subagent is not the program.
+    assert ribbon.rexpane.begun(status_line("b1", "sub", "working"), mut resting) == .None
+    assert ribbon.rexpane.begun(status_line("b1", "", "working"), mut resting) == .Some("b1")
+    // The person answered a question: still the same turn.
+    assert ribbon.rexpane.begun(status_line("b1", "", "blocked"), mut resting) == .None
+    assert ribbon.rexpane.begun(status_line("b1", "", "working"), mut resting) == .None
+    assert ribbon.rexpane.begun("{\"type\":\"other\"}", mut resting) == .None && ribbon.rexpane.begun("not json", mut resting) == .None
+}

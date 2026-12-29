@@ -8,13 +8,17 @@ pub struct Layout {
     pub ribbons: Rect
     pub right: Rect
     pub status: Rect
+    /// The row at the top, empty when there are no scopes.
+    pub tabs: Rect
 }
 
 const RIBBON_COLUMNS: u64 = 6
 
 /// Splits the screen. One side alone takes the whole width, with no ribbon column.
-pub fn layout(area: Rect, panes: Panes) -> Layout {
-    let height = area.height.saturating_sub(1)
+pub fn layout(area: Rect, panes: Panes, has_tabs: bool) -> Layout {
+    // A tiny screen keeps its rows for the code.
+    let y: u64 = if has_tabs && area.height > 5 { 1 } else { 0 }
+    let height = area.height.saturating_sub(1 + y)
     let (left, middle): (u64, u64) = match panes {
         .Both => {
             let side = area.width.saturating_sub(RIBBON_COLUMNS) / 2
@@ -24,10 +28,11 @@ pub fn layout(area: Rect, panes: Panes) -> Layout {
         .New => (0, 0),
     }
     Layout {
-        left: Rect { x: 0, y: 0, width: left, height },
-        ribbons: Rect { x: left, y: 0, width: middle, height },
-        right: Rect { x: left + middle, y: 0, width: area.width - left - middle, height },
-        status: Rect { x: 0, y: height, width: area.width, height: std.num.min(area.height, 1) },
+        left: Rect { x: 0, y, width: left, height },
+        ribbons: Rect { x: left, y, width: middle, height },
+        right: Rect { x: left + middle, y, width: area.width - left - middle, height },
+        status: Rect { x: 0, y: y + height, width: area.width, height: std.num.min(area.height, 1) },
+        tabs: Rect { x: 0, y: 0, width: area.width, height: y },
     }
 }
 
@@ -163,6 +168,19 @@ priv fn draw_line(mut buf: Buffer, a: App, pane: Pane, row_area: Rect, at: u64, 
         buf.put(pane.code_x - 1, y, "┃", 1, row_style.with_fg(TOUR_COLOR))
     }
     let place = Painted { x: pane.code_x, y, width: pane.code_width, skip }
+    // The step of the tour: its line on a warm tint, with its name after the text.
+    if a.step_label(state.diff.name(l.side), l.side, l.line) is .Some(label) {
+        for x in pane.code_x..pane.code_x + pane.code_width {
+            buf.edit(x, y) { mut cell =>
+                if theme.selection is .Some(s) { cell.bg = rgb(mix(CLICKED_COLOR, under_color(cell, s), STEP_TINT)) }
+            }
+        }
+        if pane.code_x > row_area.x { buf.put(pane.code_x - 1, y, "▶", 1, row_style.with_fg(TOUR_COLOR)) }
+        let after = ribbon.select.line_width(line).saturating_sub(skip) + 2
+        if !label.is_empty() && after < pane.code_width {
+            buf.put(pane.code_x + after, y, "← $label", pane.code_width - after, Style {}.with_fg(TOUR_COLOR).with(BOLD))
+        }
+    }
     if a.search is .Some(found) {
         for bytes in ribbon.search.find_all(line, found.query) {
             let current = found.matches.get_view(found.current) is .Some(m)
@@ -282,6 +300,9 @@ pub fn skip_columns(move spans: Vec<Span>, columns: u64) -> Vec<Span> {
     kept
 }
 
+/// How much of a warm color goes into the line of the tour's step.
+const STEP_TINT: f32 = 0.2
+
 /// Frames the tour stop on screen.
 const TOUR_COLOR: terminal.Color = YELLOW
 pub const ORANGE: terminal.Color = terminal.Color.Palette { idx: 214 }
@@ -313,6 +334,12 @@ priv fn draw_note_row(mut buf: Buffer, a: App, area: Rect, code_x: u64, index: u
         _ => panel.with_fg(GREEN),
     }
     let bar = if a.picked_note == .Some(index) { "█ " } else { "▌ " }
+    if note.folded {
+        let folded: Vec<Span> = [styled(bar, panel.with_fg(accent))]
+        folded.append_move(a.folded_row(note, panel))
+        buf.put_line(code_x, area.y, folded, area.right().saturating_sub(code_x))
+        return
+    }
     let spans: Vec<Span> = [styled(bar, panel.with_fg(accent)), styled(rows[part].text, style)]
     // An open note Claude has (a question, an explain request, or a note sent with `S`) shows a
     // spinner; an open question Claude doesn't have says so.
@@ -341,6 +368,8 @@ priv fn draw_tour_row(mut buf: Buffer, a: App, area: Rect, code_x: u64, below: b
     let style = match row.part {
         .Title => panel.with_fg(TOUR_COLOR).with(BOLD),
         .Rationale => panel.with_fg(a.theme.muted()).with(ITALIC),
+        .Step => panel.with_fg(TOUR_COLOR),
+        .OtherStep => panel.with_fg(a.theme.muted()),
         _ => panel,
     }
     buf.put_line(gutter, area.y, [styled("┃ ", panel.with_fg(TOUR_COLOR)), styled(row.text, style)], width)

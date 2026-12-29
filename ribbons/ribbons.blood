@@ -94,8 +94,8 @@ pub fn rasterize(blocks: [ribbon.model.Block], emphasis: [Emphasis], v: View, co
     let width = v.columns * v.cell_width
     let height = v.rows * v.cell_height
     if width == 0 || height == 0 { return .None }
-    let empty: [u8; 4] = if colors.background is .Some(bg) { [bg.r, bg.g, bg.b, 255] } else { [0, 0, 0, 0] }
-    let canvas = Canvas { width, height, pixels: [empty[i % 4] for i in 0..width * height * 4] }
+    let empty = if colors.background is .Some(bg) { Pixel { r: bg.r, g: bg.g, b: bg.b, a: 255 } } else { Pixel { r: 0, g: 0, b: 0, a: 0 } }
+    let canvas = Canvas.new(width, height, empty)
     let steps = curve(width)
     let cell = v.cell_height.to_f32()
     let thin = std.f32.max(cell / 16.0, 1.0)
@@ -126,12 +126,15 @@ pub fn rasterize(blocks: [ribbon.model.Block], emphasis: [Emphasis], v: View, co
 /// The most payload bytes in one Kitty graphics command.
 priv const CHUNK: u64 = 4096
 
-/// The Kitty graphics command that sends the image and places it over the ribbon column. PNG keeps
-/// each frame small (the ribbon column is mostly flat color). The same image id is used again, so
-/// each frame replaces the last one. Empty when the image cannot be encoded.
+/// The Kitty graphics command that sends the image and places it over the ribbon column. The pixels go
+/// packed, which keeps each frame small (the ribbon column is mostly flat color). The same image id
+/// is used again, so each frame replaces the last one.
 pub fn kitty_place(canvas: Canvas, column: u64, row: u64, v: View) -> str {
-    let .Some(png) = (try canvas.encode_png()).ok() else { return "" }
-    let data = std.enc.base64_str(png, .Standard)
+    // Without alpha the image is a quarter smaller.
+    let opaque = (canvas.pixels.get(3) ?? 0) == 255
+    let packed = if opaque { pack(without_alpha(canvas.pixels), canvas.width * 3, 3) } else { pack(canvas.pixels, canvas.width * 4, 4) }
+    let format: u64 = if opaque { 24 } else { 32 }
+    let data = std.enc.base64_str(packed, .Standard)
     let out = "\x1b[${row + 1};${column + 1}H"
     let start: u64 = 0
     while start < data.len() {
@@ -140,7 +143,7 @@ pub fn kitty_place(canvas: Canvas, column: u64, row: u64, v: View) -> str {
         // Every chunk says q=2: some terminals reply to each chunk, and replies nobody reads can
         // stall us.
         if start == 0 {
-            out.push("\x1b_Ga=T,f=100,i=$IMAGE_ID,p=1,c=${v.columns},r=${v.rows},C=1,q=2,m=$more;")
+            out.push("\x1b_Ga=T,f=$format,s=${canvas.width},v=${canvas.height},o=z,i=$IMAGE_ID,p=1,c=${v.columns},r=${v.rows},C=1,q=2,m=$more;")
         } else {
             out.push("\x1b_Gm=$more,q=2;")
         }

@@ -32,6 +32,10 @@ pub fn App.new(move diffs: Vec<FileDiff>, settings: Settings, reported: ribbon.t
         compared: settings.compared.clone(),
         watching: settings.watch_ms is .Some(_),
         restartable: settings.source is .Some(_),
+        partial: settings.partial,
+        tabs: settings.tabs.clone(),
+        launch: settings.source.clone(),
+        me: settings.me.clone(),
         now,
         updated: now,
     }
@@ -44,7 +48,6 @@ pub fn App.new(move diffs: Vec<FileDiff>, settings: Settings, reported: ribbon.t
 
 /// Reads what is kept on disk beside the files, and starts on the first change.
 pub fn App.open(mut a: App) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
-    a.me = user_name()
     a.remember_build()
     a.reviewed = ribbon.reviewed.load(a.reviewed_file)
     a.answering = ribbon.notes.taken(a.notes_file)
@@ -61,7 +64,7 @@ pub fn App.open(mut a: App) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
 pub fn App.fit(mut a: App, area: Rect) -> Layout {
     let narrow = area.width < AUTO_UNIFIED_BELOW
     a.set_unified(a.layout_mode is .Unified || (a.layout_mode is .Auto && narrow))
-    let parts = layout(area, a.panes)
+    let parts = layout(area, a.panes, !a.tabs.is_empty())
     // Wrapping follows the width of the code on screen. Both sides have the same width, so they
     // wrap at the same width.
     let shown = if a.panes is .New { parts.right } else { parts.left }
@@ -94,5 +97,6 @@ pub fn App.draw(a: App, mut buf: Buffer, parts: Layout) {
             draw_file_title(mut buf, a, Rect { height: 1, ..column }, file, side, a.is_selected(side, a.header_row(file, side)))
         }
     }
+    draw_tabs(mut buf, a, parts.tabs)
     draw_status(mut buf, a, parts.status, a.current_file())
 }

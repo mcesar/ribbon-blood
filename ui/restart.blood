@@ -33,6 +33,9 @@ priv struct SavedState {
     opened: Vec<SavedFold> = []
     @std.Json(omit_empty)
     tour_stop: Option<u64> = .None
+    tour_step: u64 = 0
+    /// The tab of the scope on screen.
+    tab: u64 = 0
     @std.Json(omit_empty)
     picked_note: str = ""
     @std.Json(omit_empty)
@@ -84,6 +87,9 @@ priv fn App.saved_state(a: App) -> SavedState {
         whole_file: a.whole_file,
         context: a.context,
         tour_stop: a.tour_stop,
+        tour_step: a.tour_step,
+        // Picked commits are not kept.
+        tab: if a.tabs.get_view(a.tab) is .Some(t) && t.kind is .Commits { 0 } else { a.tab },
         agent_pane: a.agent_pane.clone(),
     }
     // The first line at the top of the screen, on the side that shows.
@@ -124,6 +130,7 @@ pub fn App.restore_state(mut a: App, path: str) needs { std.sys.Fs } {
     a.agent_pane = state.agent_pane.clone()
     if state.tour_stop is .Some(stop) && a.tour is .Some(tour) && stop < tour.stops.len() {
         a.tour_stop = .Some(stop)
+        a.tour_step = std.num.min(state.tour_step, tour.stops[stop].steps.len().saturating_sub(1))
         a.add_labels()
     }
     a.rebuild_rows()
@@ -140,11 +147,16 @@ pub fn App.restore_state(mut a: App, path: str) needs { std.sys.Fs } {
         })
     }
     a.say("restarted")
+    if state.tab > 0 && state.tab < a.tabs.len() {
+        a.restoring = true
+        a.choose_tab(state.tab)
+    }
 }
 
 /// Scrolls the saved line back to the top of the screen. The event loop calls it on each frame, after
 /// it set the wrap width.
 pub fn App.place_restored_top(mut a: App) {
+    if a.restoring { return }
     let .Some(top) = std.mem.take(mut a.restore_top) else { return }
     let .Ok(file) = try a.file_named(top.path, top.side) else { return }
     let side = a.side_in_browse(top.side)

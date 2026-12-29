@@ -339,6 +339,8 @@ pub fn App.reload(mut a: App, move diffs: Vec<FileDiff>) -> bool needs { std.sys
         return false
     }
     a.updated = a.now
+    // The rest of the files comes without a word.
+    let rest = std.mem.replace(mut a.partial, false)
     let top = a.top_row()
     let name = ""
     let text = ""
@@ -346,13 +348,7 @@ pub fn App.reload(mut a: App, move diffs: Vec<FileDiff>) -> bool needs { std.sys
         name = a.files[file].diff.new_name.clone()
     }
     if top is .Some((.Line { file, line }, _)) { text = a.files[file].diff.model.new[line].clone() }
-    a.set_files(move diffs)
-    a.add_labels()
-    a.mark_reviewed()
-    a.ask_blame()
-    a.mark_coverage()
-    let wrap = a.stream.wrap
-    a.replace_stream(wrap)
+    a.show_files(move diffs)
     a.dragging = false
     a.picked_change = .None
     if a.open is .Repeats(_) { a.open = .Nothing }
@@ -370,8 +366,20 @@ pub fn App.reload(mut a: App, move diffs: Vec<FileDiff>) -> bool needs { std.sys
         a.put_row(at, offset)
     }
     a.refresh_search()
-    a.say("reloaded")
+    if !rest { a.say("reloaded") }
     true
+}
+
+/// Puts other files on screen, with all that is marked in them.
+pub fn App.show_files(mut a: App, move diffs: Vec<FileDiff>) needs { std.sys.Fs } {
+    a.set_files(move diffs)
+    a.fold_notes()
+    a.add_labels()
+    a.mark_reviewed()
+    a.ask_blame()
+    a.mark_coverage()
+    let wrap = a.stream.wrap
+    a.replace_stream(wrap)
 }
 
 /// The line with this text nearest to `from`, or `from` itself when no line has it.
@@ -613,7 +621,7 @@ pub fn App.toggle_whole_file(mut a: App) {
 
 /// Whether something on screen moves: a job runs, or Claude answers a note.
 pub fn App.spinning(a: App) -> bool {
-    a.job.is_some() || (a.definition is .Some(v) && !a.definition_ages.contains(v.age_key()))
+    a.job.is_some() || a.is_finding() || (a.definition is .Some(v) && !a.definition_ages.contains(v.age_key()))
         || a.notes.any { n => n.is_open() && a.is_answering(n) }
 }
 

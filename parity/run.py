@@ -367,7 +367,18 @@ class Emulator:
         self.kitty_partial = None
         try:
             png = base64.b64decode(image.pop("data"))
-            image["image"] = decode_png(png) if image["params"].get("f") == "100" else ("raw", len(png))
+            params = image["params"]
+            if params.get("f") in ("24", "32") and params.get("o") == "z":
+                # Packed pixels, the same picture as a PNG: compare them as one.
+                size = int(params.pop("s")), int(params.pop("v"))
+                del params["o"]
+                shown_format, params["f"] = params["f"], "100"
+                pixels = zlib.decompress(png)
+                if shown_format == "24":
+                    pixels = b"".join(pixels[i:i + 3] + b"\xff" for i in range(0, len(pixels), 3))
+                image["image"] = ("png", *size, pixels)
+            else:
+                image["image"] = decode_png(png) if params.get("f") == "100" else ("raw", len(png))
         except Exception as error:  # a broken payload is a difference to report, not a crash
             image["image"] = ("error", str(error))
         self.images.append(image)

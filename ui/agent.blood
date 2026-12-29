@@ -116,11 +116,14 @@ pub fn App.take_panes(mut a: App, waited: bool, move ids: Vec<str>, panes: [ribb
 
 /// How the paste of these requests went. A failure counts even when the person stopped waiting for
 /// it: the requests must not show as being answered.
-pub fn App.take_sent(mut a: App, waited: bool, pane: ribbon.rexpane.Pane, move ids: Vec<str>, sent: Result<ribbon.rexpane.Delivery, ribbon.rexpane.Error>) needs { std.sys.Fs } {
+pub fn App.take_sent(mut a: App, waited: bool, pane: ribbon.rexpane.Pane, move ids: Vec<str>, sent: Result<ribbon.rexpane.Delivery, ribbon.rexpane.Error>) needs { std.sys.Fs, std.sys.Env } {
     a.sending = false
     let was = std.mem.replace(mut a.not_ready, .None)
     match sent {
-        .Ok(.Sent) => { if waited { a.say("sent to Claude in ${pane.place}: the answer shows here") } }
+        .Ok(.Sent) => {
+            a.note_sent(ids)
+            if waited { a.say("sent to Claude in ${pane.place}: the answer shows here") }
+        }
         .Ok(.NotReady(state)) => {
             a.wait_again(move ids)
             a.not_ready = .Some(state)
@@ -133,7 +136,10 @@ pub fn App.take_sent(mut a: App, waited: bool, pane: ribbon.rexpane.Pane, move i
             }
         }
         // The text is there, so the person must know, also when they stopped waiting.
-        .Ok(.NoEnter(why)) => a.fail("pasted, so press Enter in ${pane.place}: $why"),
+        .Ok(.NoEnter(why)) => {
+            a.note_sent(ids)
+            a.fail("pasted, so press Enter in ${pane.place}: $why")
+        }
         .Err(e) => {
             // The pane may be gone: look again next time.
             a.agent_pane = .None

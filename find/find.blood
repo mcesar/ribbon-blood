@@ -1,0 +1,103 @@
+/// Finds files and lines anywhere in the repository, for the search box: git lists the files and
+/// `git grep` searches them, in the working tree or in a commit.
+namespace ribbon.find
+
+pub struct Error { pub message: str }
+
+/// A line that holds the text.
+@derive(Eq)
+pub struct Match {
+    /// Relative to the top of the repository.
+    pub path: str
+    /// 1-based.
+    pub line: u64
+    pub text: str
+}
+
+pub struct Matches {
+    pub found: Vec<Match>
+    /// There are more than these.
+    pub more: bool
+}
+
+/// The most output read from one search: more matches than anyone goes through. git is stopped
+/// there, so a common word does not take longer.
+const MOST_BYTES: u64 = 60_000
+
+/// The most matches taken from one file.
+const MOST_IN_FILE: u64 = 20
+
+/// The fewest characters to search for.
+pub const LEAST: u64 = 2
+
+/// Every file git knows, and the new ones that are not ignored.
+pub fn files(top: str, revision: Option<str>) -> Vec<str> needs { std.sys.Process } fails { Error } {
+    let args: Vec<str> = match revision {
+        .Some(r) => ["ls-tree", "-r", "-z", "--name-only", "--full-tree", r.clone()],
+        .None => ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"],
+    }
+    let output = run(top, args, 0)?
+    [name.clone() for name in std.text.from_utf8_lossy(output.stdout).split("\0") if !name.is_empty()]
+}
+
+/// The files whose path has every word, best first: the last word in the file's own name before a
+/// match only in its folders, then short paths before long ones.
+pub fn matching(files: [str], text: str) -> Vec<str> {
+    let words = text.lower().split_whitespace()
+    let found: Vec<(bool, u64, str)> = []
+    for path in files {
+        let low = path.lower()
+        if !words.all({ w => low.contains(w) }) { continue }
+        let name = low[(std.text.rfind(low, "/") ?? 0)..]
+        let in_name = words.is_empty() || name.contains(words[words.len() - 1])
+        found.push((!in_name, path.len(), path.clone()))
+    }
+    found.sort()
+    [f.2.clone() for f in found]
+}
+
+/// The lines that hold `text`, in the order of their files. Capital letters count only when the text
+/// has one.
+pub fn code(top: str, revision: Option<str>, text: str) -> Matches needs { std.sys.Process } fails { Error } {
+    let args: Vec<str> = ["grep", "-n", "-I", "-F", "-z", "--no-color", "--full-name", "-m", "$MOST_IN_FILE"]
+    if text == text.lower() { args.push("-i") }
+    if revision.is_none() { args.push("--untracked") }
+    args.append_move(["-e", text.clone()])
+    if revision is .Some(r) { args.push(r.clone()) }
+    let output = run(top, args, MOST_BYTES)?
+    let lines = ribbon.model.split_lines(std.text.from_utf8_lossy(output.stdout))
+    // The last line can be cut.
+    if output.truncated { let _ = try lines.pop() }
+    let prefix = if revision is .Some(r) { "$r:" } else { "" }
+    Matches { found: [m for line in lines if parse(line, prefix) is .Some(m)], more: output.truncated }
+}
+
+/// Reads `path NUL line NUL text`.
+priv fn parse(line: str, prefix: str) -> Option<Match> {
+    let parts = line.split("\0")
+    if parts.len() < 3 { return .None }
+    let number: Option<u64> = try std.num.parse_u64(parts[1])
+    let path = parts[0].strip_prefix(prefix) ?? parts[0].clone()
+    .Some(Match { path, line: number?, text: parts[2].clone() })
+}
+
+/// A file's lines. A file that cannot be read has none.
+pub fn lines(top: str, revision: Option<str>, path: str) -> Vec<str> needs { std.sys.Process, std.sys.Fs } {
+    let bytes = if revision is .Some(r) {
+        (try run(top, ["show", "$r:$path"], 0)).ok().map({ move o => o.stdout }) ?? []
+    } else {
+        std.sys.Fs.read(std.path.join(top, path)) ?? []
+    }
+    if bytes.contains(0) { return ["(a binary file)"] }
+    ribbon.model.split_lines(std.text.from_utf8_lossy(bytes))
+}
+
+/// Runs git in `top`. A search that finds nothing exits with 1 and says nothing.
+priv fn run(top: str, args: [str], limit: u64) -> std.sys.BytesOutput needs { std.sys.Process } fails { Error } {
+    let output = std.sys.run_bytes(ribbon.git.command(top, args), limit) catch {
+        e => fail Error { message: "cannot run git: $e" }
+    }
+    let fine = output.truncated || output.status is .Code(0) || (output.status is .Code(1) && output.stderr.is_empty())
+    if !fine { fail Error { message: std.text.from_utf8_lossy(output.stderr).trim() } }
+    output
+}

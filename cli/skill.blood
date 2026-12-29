@@ -257,14 +257,21 @@ calls. Keep it to the stops that matter, usually 3 to 10.
   "title": "How uploads retry",
   "stops": [
     { "path": "src/retry.rs", "newRange": [1, 30], "text": "Start here: the retry policy, three tries with backoff." },
-    { "path": "src/upload.rs", "newRange": [40, 52], "text": "The upload calls the policy around the request." },
+    {
+      "path": "src/upload.rs", "newRange": [40, 52], "text": "The upload calls the policy around the request.",
+      "steps": [
+        { "line": 42, "label": "Limit", "text": "The policy comes from the config, so tests use one try." },
+        { "line": 48, "label": "Give up", "text": "After the last try the error goes to the caller." }
+      ]
+    },
     { "path": "src/upload.rs", "oldRange": [60, 75], "text": "The old loop that retried forever is gone." }
   ]
 }
 ```
 
-Ranges work as in notes (1-based, inclusive; `oldRange` for removed lines). In ribbon, `t` goes
-to the next stop and `T` back; the stop's text shows under its lines. Writing the file again
+Ranges work as in notes (1-based, inclusive; `oldRange` for removed lines). `steps` are optional:
+use them when a stop has more than one thing to see. Each has a `line` in the stop's range, one
+sentence, and a `label` of one or two words. In ribbon, `t` goes to the next step or stop and `T` back; the stop's text shows under its lines. Writing the file again
 starts a new tour. Tours and notes also work in `ribbon browse [PATHS]`, which shows files with
 no changes, so a tour can walk through existing code.
 

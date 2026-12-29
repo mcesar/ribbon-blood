@@ -198,6 +198,9 @@ priv fn pick_pull_request(why: Option<str>) -> Option<ribbon.github.PullRequest>
     }
 }
 
+/// The changed rows to read before the first screen shows: more than a tall terminal has.
+const FIRST_ROWS: u64 = 150
+
 /// Shows the request: in the viewer, or as a plain diff when stdout is not a terminal.
 priv fn show(move request: Request, flags: Flags, parsed: Parsed, arguments: [str]) -> u8 needs {
     std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Tty, std.tasks.Tasks,
@@ -218,21 +221,42 @@ priv fn show(move request: Request, flags: Flags, parsed: Parsed, arguments: [st
         ignore_comments: flags.ignore_comments,
         ignore_imports: flags.ignore_imports,
         exclude: flags.exclude.clone(),
+        // The editor opens the working-tree file: only when it is the pull request's version.
+        elsewhere: pull_request is .Some(pr) && !is_checked_out(pr),
     }
     let on_terminal = std.sys.Stdio.is_tty(STDOUT)
     // A patch or git's temporary files can't be read again.
     let once = kind is .External | .Patch
     let watch_ms: Option<u64> = if on_terminal && !once { parsed.watch_ms } else { .None }
     // The git commands of the settings do not need the files, so they run beside the reading.
-    let (first, top, old_revision, new_revision) = all {
-        try ribbon.source.load(options, highlighter, true),
+    // The first screen does not wait for all the files: the viewer reads them while it shows.
+    let in_steps = on_terminal && kind is .Git
+    let asked: Option<ribbon.termcolors.Asked> = if on_terminal { ribbon.termcolors.ask() } else { .None }
+    let has_scopes = in_steps && flags.scopes && pull_request.is_none()
+    let plain = ribbon.source.before_dashes(options.args).is_empty()
+    let (first, me, top, old_revision, new_revision, staged) = all {
+        try {
+            if in_steps { ribbon.source.load_first(options, highlighter, FIRST_ROWS)? } else { ribbon.source.load(options, highlighter, true)? }
+        },
+        if on_terminal { ribbon.ui.user_name() } else { "" },
         top_or_dot(),
         ribbon.source.old_revision(options),
         ribbon.source.new_revision(options),
+        has_scopes && plain && ribbon.git.has_staged(""),
+    }
+    let reported = match move asked {
+        .Some(q) => q.answers(),
+        .None => ribbon.termcolors.TermColors {},
     }
     let loaded = match move first {
         .Ok(l) => l,
         .Err(e) => fail Error { message: e.message },
+    }
+    if loaded.partial && loaded.files.is_empty() {
+        // What is left can be untracked files, or nothing.
+        loaded = ribbon.source.load(options, highlighter, true) catch {
+            ribbon.source.Error { message } => fail Error { message }
+        }
     }
     for line in loaded.reports { print("$line\n")? }
     if watch_ms is .Some(interval) && loaded.files.is_empty() && kind != .Browse {
@@ -253,6 +277,8 @@ priv fn show(move request: Request, flags: Flags, parsed: Parsed, arguments: [st
         plain_diffs(loaded.pairs)?
         return 0
     }
+    let label = compared ?? ribbon.source.compared_label(options) ?? ""
+    let tabs = if has_scopes { ribbon.scope.tabs(options, label, staged, ribbon.rexpane.available()) } else { [] }
     let coverage = Option.Some(flags.coverage.clone()).filter { file => !file.is_empty() }
     let settings = ribbon.ui.Settings {
         graphics: if parsed.graphics.is_some() { parsed.graphics } else { auto_graphics() },
@@ -279,16 +305,14 @@ priv fn show(move request: Request, flags: Flags, parsed: Parsed, arguments: [st
         source: if once { .None } else { .Some(options.clone()) },
         watch_ms,
         signature: loaded.signature.clone(),
+        partial: loaded.partial,
+        tabs,
+        reported,
+        me,
     }
     let ribbon.source.Loaded { files, .. } = move loaded
-    // The editor opens the working-tree file: only when it is the pull request's version.
-    if pull_request is .Some(pr) && !is_checked_out(pr) {
-        for file in mut files { file.path = .None }
-    }
     // The viewer ends the process itself, with its exit status.
-    ribbon.ui.run(move files, move settings, arguments) catch {
-        ribbon.ui.Error { message } => fail Error { message }
-    }
+    ribbon.ui.run(move files, move settings, arguments)
     0
 }
 

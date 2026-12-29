@@ -1,0 +1,61 @@
+namespace ribbon.ui.tests
+
+fn drawn(a: ribbon.ui.App) -> ribbon.ui.Buffer {
+    let buf = ribbon.ui.Buffer.new(160, 21)
+    a.draw(mut buf, ribbon.ui.layout(buf.area(), a.panes, false))
+    a.dim_behind(mut buf)
+    buf
+}
+
+test "a box dims the diff behind it, but a note being typed does not" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = two_files()
+        let normal = drawn(a)
+        a.apply(.Key(key('f')))
+        let behind = drawn(a)
+        assert behind.cells[1].fg != normal.cells[1].fg && behind.cells[1].symbol == normal.cells[1].symbol
+        // The status line stays.
+        assert behind.cells[20 * 160 + 1].fg == normal.cells[20 * 160 + 1].fg
+        a.open = .Nothing
+        a.apply(.Key(key('a')))
+        assert a.open is .Draft(_) && drawn(a).cells[1].fg == normal.cells[1].fg
+    }
+}
+
+test "the file list counts the notes" {
+    let a = two_files()
+    a.notes = [ribbon.notes.Note { path: "a.ts", first: 1, last: 1, summary: "x", author: "you", status: "open" }, ribbon.notes.Note { path: "a.ts", first: 2, last: 2, summary: "y", author: "claude" }]
+    a.label_start = 2
+    a.open = .Files { selected: 0, filter: "" }
+    let rows = screen_of(mut a, 160, 21)
+    assert rows.any({ r => r.contains("●2") && r.contains("a.ts") })
+    a.label_start = 0
+    assert !screen_of(mut a, 160, 21).any({ r => r.contains("●") })
+}
+
+test "a sent note folds to one row that says what became of its lines" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = two_files()
+        std.sys.Fs.make_dir_all("/repo/.ribbon")?
+        std.sys.Fs.write_atomic(a.notes_file, "{\"files\":[{\"path\":\"a.ts\",\"annotations\":[${note_json("n1", 20, ",\"author\":\"you\",\"status\":\"open\"")}]}]}")?
+        a.load_notes()
+        let text = std.text.join(a.files[0].diff.model.new, "\n")
+        std.sys.Fs.write_atomic("/repo/a.ts", text)?
+        a.note_sent(["n1"])
+        assert a.notes[0].folded && a.notes[0].fate == "no change"
+        a.go_to_change(0)
+        assert screen_of(mut a, 160, 21).any({ r => r.contains("→ sent just now · no change  sum n1") })
+        std.sys.Fs.write_atomic("/repo/a.ts", text.replace("twenty", "TWENTY"))?
+        a.fold_notes()
+        assert a.notes[0].fate == "lines changed"
+        std.sys.Fs.write_atomic("/repo/a.ts", "above\n$text")?
+        a.fold_notes()
+        assert a.notes[0].fate == "file changed"
+        assert a.toggle_note(0) && !a.notes[0].folded
+        assert a.toggle_note(0) && a.notes[0].folded
+        // The person's own open note that did not go yet stays whole.
+        a.notes[0].sent = .None
+        a.fold_notes()
+        assert !a.notes[0].folded && !a.toggle_note(0)
+    }
+}

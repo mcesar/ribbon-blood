@@ -187,24 +187,24 @@ test "a reload reads the coverage and the history again" {
         a.old_revision = .Some("HEAD")
         a.mark_coverage()
         a.tasks.clear()
-        a.take(.Reload { files: [long_file("a.ts")] })
+        a.take(.Reload { source: 0, files: [long_file("a.ts")], reports: [] })
         assert a.tasks.any({ t => t is .Blame { load, .. } && load == a.load })
         keys(mut a, "U")
         assert selected(a) == "new 10-10"
         // The tests ran again, and now the line is covered.
         std.sys.write_text("/lcov.info", "SF:a.ts\nDA:10,1\nend_of_record\n")?
         a.coverage_stale = true
-        a.take(.Reload { files: [long_file("a.ts")] })
+        a.take(.Reload { source: 0, files: [long_file("a.ts")], reports: [] })
         press(mut a, terminal.KEY_ESCAPE)
         keys(mut a, "U")
         assert notice(a) == "every changed line ran in the tests"
         assert !a.coverage_stale
         // A coverage file that is gone, then back.
         std.sys.Fs.remove("/lcov.info")?
-        a.take(.Reload { files: [long_file("a.ts")] })
+        a.take(.Reload { source: 0, files: [long_file("a.ts")], reports: [] })
         assert a.coverage_error.is_some()
         std.sys.write_text("/lcov.info", "SF:a.ts\nDA:10,0\nend_of_record\n")?
-        a.take(.Reload { files: [long_file("a.ts")] })
+        a.take(.Reload { source: 0, files: [long_file("a.ts")], reports: [] })
         assert a.coverage_error.is_none()
     }
 }

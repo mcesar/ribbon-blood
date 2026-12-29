@@ -1,0 +1,113 @@
+/// Packs the ribbon image as zlib data, for the Kitty graphics format `o=z`. Every scroll step sends
+/// a new image, so speed counts: most pixels are the same as the one above, and that is the only
+/// repeat this looks for.
+namespace ribbon.ribbons
+
+/// Deflate output: values go in from the lowest bit on.
+struct Bits {
+    out: std.bytes.Bytes
+    held: u64
+    count: u64
+}
+
+fn Bits.put(mut b: Bits, value: u64, width: u64) {
+    b.held = b.held | (value << b.count)
+    b.count += width
+    while b.count >= 8 {
+        b.out.push_byte((b.held & 0xff).to_u8())
+        b.held = b.held >> 8
+        b.count -= 8
+    }
+}
+
+/// Some bits to write, the first one lowest.
+@derive(Copy)
+struct Code {
+    bits: u64
+    width: u64
+}
+
+fn Code.then(c: Code, value: u64, width: u64) -> Code { Code { bits: c.bits | (value << c.width), width: c.width + width } }
+
+/// A Huffman code, which goes out with its highest bit first.
+fn huffman(value: u64, width: u64) -> Code {
+    let bits: u64 = 0
+    for i in 0..width { bits = bits | (((value >> i) & 1) << (width - 1 - i)) }
+    Code { bits, width }
+}
+
+/// The fixed code of a byte, or of a length symbol from 256 on.
+fn symbol(n: u64) -> Code {
+    if n < 144 { return huffman(0x30 + n, 8) }
+    if n < 256 { return huffman(0x190 + n - 144, 9) }
+    if n < 280 { return huffman(n - 256, 7) }
+    huffman(0xc0 + n - 280, 8)
+}
+
+fn log2(n: u64) -> u64 { 63 - n.leading_zeros() }
+
+const MIN_REPEAT: u64 = 3
+const MAX_REPEAT: u64 = 258
+
+/// "The next `length` bytes are the ones `distance` back."
+fn repeat_code(length: u64, distance: u64) -> Code {
+    let over = length - MIN_REPEAT
+    let code = if length == MAX_REPEAT { symbol(285) } else if over < 8 { symbol(257 + over) } else {
+        let extra = log2(over) - 2
+        symbol(257 + 4 * extra + (over >> extra)).then(over & ((1 << extra) - 1), extra)
+    }
+    let back = distance - 1
+    if back < 4 { return code.then(huffman(back, 5).bits, 5) }
+    let extra = log2(back) - 1
+    code.then(huffman(2 * extra + (back >> extra), 5).bits, 5).then(back & ((1 << extra) - 1), extra)
+}
+
+/// The pixels without their fourth byte, for an image with nothing to see through.
+fn without_alpha(pixels: [u8]) -> Vec<u8> {
+    let count = pixels.len() / 4
+    let out: Vec<u8> = Vec.filled(count * 3, 0)
+    for i in 0..count {
+        out[i * 3] = pixels[i * 4]
+        out[i * 3 + 1] = pixels[i * 4 + 1]
+        out[i * 3 + 2] = pixels[i * 4 + 2]
+    }
+    out
+}
+
+/// The pixels as zlib data. `row` is the bytes of one row, and `size` those of one pixel.
+pub fn pack(pixels: [u8], row: u64, size: u64) -> std.bytes.Bytes requires row >= size && size > 0 {
+    let b = Bits { out: std.bytes.Bytes.with_capacity(pixels.len() / 64 + row * 2), held: 0, count: 0 }
+    b.out.push_bytes(b"\x78\x01")
+    // One last block with the fixed codes.
+    b.put(3, 3)
+    let bytes = [symbol(n) for n in 0..256]
+    let full = repeat_code(MAX_REPEAT, row)
+    let at: u64 = 0
+    while at < pixels.len() {
+        let same = if at < row { 0 } else { std.bytes.common_prefix_len(pixels[at..], pixels[at - row..pixels.len() - row]) }
+        if same < MIN_REPEAT {
+            // One pixel, then look again.
+            let end = std.num.min(at + size, pixels.len())
+            for i in at..end { b.put(bytes[pixels[i].to_u64()].bits, bytes[pixels[i].to_u64()].width) }
+            at = end
+            continue
+        }
+        at += same
+        while same >= MAX_REPEAT {
+            b.put(full.bits, full.width)
+            same -= MAX_REPEAT
+        }
+        if same >= MIN_REPEAT {
+            let rest = repeat_code(same, row)
+            b.put(rest.bits, rest.width)
+        } else {
+            at -= same
+        }
+    }
+    let end = symbol(256)
+    b.put(end.bits, end.width)
+    if b.count > 0 { b.put(0, 8 - b.count) }
+    let sum = std.compress.deflate.adler32(pixels)
+    for shift in [24u64, 16, 8, 0] { b.out.push_byte(((sum.to_u64() >> shift) & 0xff).to_u8()) }
+    b.out
+}

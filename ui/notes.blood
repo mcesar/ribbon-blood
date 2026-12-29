@@ -51,6 +51,7 @@ pub fn App.load_notes(mut a: App) needs { std.sys.Fs, std.sys.Env } {
     }
     a.notes = move loaded
     a.label_start = a.notes.len()
+    a.fold_notes()
     a.open_answered()
     a.load_tour()
     a.add_labels()
@@ -76,6 +77,7 @@ priv fn App.load_tour(mut a: App) needs { std.sys.Fs } {
             a.say("a tour with ${new.stops.len()} stops: t starts it")
         }
         a.tour_stop = .None
+        a.tour_step = 0
     }
     a.tour = move found
 }
@@ -86,7 +88,10 @@ priv fn same_stops(x: ribbon.tour.Tour, y: ribbon.tour.Tour) -> bool {
     for i in 0..x.stops.len() {
         let a = x.stops[i]
         let b = y.stops[i]
-        if a.path != b.path || a.side != b.side || a.text != b.text { return false }
+        if a.path != b.path || a.side != b.side || a.text != b.text || a.steps.len() != b.steps.len() { return false }
+        for s in 0..a.steps.len() {
+            if a.steps[s].label != b.steps[s].label || a.steps[s].text != b.steps[s].text { return false }
+        }
     }
     true
 }
@@ -98,12 +103,65 @@ priv fn App.current_stop(a: App) -> Option<(ribbon.tour.Stop, u64, u64)> {
     .Some((tour.stops.get_cloned(index)?, index, tour.stops.len()))
 }
 
-/// `t` and `T`: the next or previous stop of the tour, its lines and its text framed in yellow.
+/// The step of the tour on screen.
+priv fn App.current_step(a: App) -> Option<ribbon.tour.Step> {
+    let (stop, _, _) = a.current_stop()?
+    stop.steps.get_cloned(a.tour_step)
+}
+
+/// The label of a line (zero-based) when it is the tour's step on screen.
+pub fn App.step_label(a: App, path: str, side: ribbon.model.Side, line: u64) -> Option<str> {
+    let step = a.current_step()?
+    if step.line == line + 1 && a.in_tour_stop(path, side, line) { .Some(step.label) } else { .None }
+}
+
+/// The next or previous step inside the stop on screen. False at its end, or when it has none.
+priv fn App.step_inside(mut a: App, direction: Direction) -> bool {
+    let .Some((stop, index, count)) = a.current_stop() else { return false }
+    let next = if direction is .Next { a.tour_step + 1 } else { a.tour_step.wrapping_sub(1) }
+    if next >= stop.steps.len() { return false }
+    a.tour_step = next
+    a.add_labels()
+    a.rebuild_rows()
+    a.show_step(stop)
+    a.say("stop ${index + 1}/$count, step ${next + 1}/${stop.steps.len()}  (t next, T back)")
+    true
+}
+
+/// Scrolls so the step's line is on screen.
+priv fn App.show_step(mut a: App, stop: ribbon.tour.Stop) {
+    let .Some(step) = stop.steps.get_cloned(a.tour_step) else { return }
+    let .Ok(file) = try a.file_named(stop.path, stop.side) else { return }
+    if a.line_row(file, a.side_in_browse(stop.side), step.line - 1) is .Some(at) { a.follow_row(at.side, at.row) }
+}
+
+/// The steps of a stop as rows under its text: those before in gray, the one on screen in full, and
+/// the names of those to come.
+priv fn step_rows(stop: ribbon.tour.Stop, here: u64) -> Vec<ribbon.notes.StepRow> {
+    let numbers = std.text.decimal_len(stop.last)
+    let labels: u64 = 0
+    for s in stop.steps { labels = std.num.max(labels, s.label.str_width()) }
+    let rows: Vec<ribbon.notes.StepRow> = []
+    for i in 0..stop.steps.len() {
+        let s = stop.steps[i]
+        let mark = if i < here { "✓" } else if i == here { "▶" } else { "·" }
+        rows.push(ribbon.notes.StepRow {
+            part: if i == here { .Step } else { .OtherStep },
+            start: "$mark ${pad_left("${s.line}", numbers)}  ${pad_right(s.label, labels)}  ",
+            text: if i <= here { s.text.clone() } else { "" },
+        })
+    }
+    rows
+}
+
+/// `t` and `T`: the next or previous step of the tour's stop, or else the next or previous stop, its
+/// lines and its text framed in yellow.
 pub fn App.step_tour(mut a: App, direction: Direction) {
     let .Some(tour) = a.tour.clone() else {
         a.say("no tour: ask Claude for one (it writes .ribbon/tour.json)")
         return
     }
+    if a.step_inside(direction) { return }
     let count = tour.stops.len()
     let index = match a.tour_stop {
         .None => 0,
@@ -115,11 +173,13 @@ pub fn App.step_tour(mut a: App, direction: Direction) {
     }
     let stop = tour.stops[index].clone()
     a.tour_stop = .Some(index)
+    a.tour_step = if direction is .Next { 0 } else { stop.steps.len().saturating_sub(1) }
     a.add_labels()
     a.rebuild_rows()
     try {
         let (file, last) = a.stop_lines(stop, index)?
         a.show_lines(file, stop.side, stop.first, last)?
+        a.show_step(stop)
         let title = if tour.title is .Some(t) { "$t: " } else { "" }
         a.say("${title}stop ${index + 1}/$count  (t next, T back)")
     } catch {
@@ -160,7 +220,8 @@ pub fn App.add_labels(mut a: App) {
             first: stop.first,
             last: stop.last,
             summary: if stop.text.is_empty() { "(no text)" } else { stop.text.clone() },
-            author: "tour ${index + 1}/$count",
+            author: "tour ${index + 1}/$count ${ribbon.status.bar(index + 1, count, std.num.min(count, 12))}",
+            steps: step_rows(stop, a.tour_step),
             kind: ribbon.notes.KIND_TOUR,
         })
     }
@@ -305,7 +366,7 @@ priv fn App.edit_notes(mut a: App, edit: NotesEdit) -> bool needs { std.sys.Fs }
 }
 
 /// Shows the notes as the notes files have them now.
-priv fn App.show_notes(mut a: App) needs { std.sys.Fs, std.sys.Env } {
+pub fn App.show_notes(mut a: App) needs { std.sys.Fs, std.sys.Env } {
     a.load_notes()
     a.rebuild_rows()
 }

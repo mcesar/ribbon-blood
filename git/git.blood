@@ -30,6 +30,12 @@ pub fn command(dir: str, args: [str]) -> std.sys.Command {
     std.sys.Command { args: args.to_vec(), cwd: dir.clone(), ..std.sys.command("git") }
 }
 
+/// Whether the index differs from the last commit.
+pub fn has_staged(dir: str) -> bool needs { std.sys.Process } {
+    let run = (try std.sys.run_bytes(command(dir, ["diff", "--cached", "--quiet"]), 0)).ok()
+    run is .Some(r) && r.status is .Code(1)
+}
+
 /// Runs git and gives what it wrote.
 priv fn git(dir: str, args: [str]) -> Vec<u8> needs { std.sys.Process } fails { Failed } {
     let run = std.sys.run_bytes(command(dir, args), std.u64.MAX) catch {
@@ -220,10 +226,15 @@ pub fn is_file(path: str) -> bool needs { std.sys.Fs } {
     stat(path) is .Some(info) && info.kind is .File
 }
 
-/// The changed files, with both versions read into memory.
-pub fn Listing.changes(l: Listing) -> Vec<Change> needs { std.sys.Process, std.sys.Fs } fails { Failed } {
+/// The changed files git listed, without submodules.
+pub fn Listing.entries(l: Listing) -> Vec<Entry> {
     let entries = parse_raw(l.raw)
     entries.retain { e => e.old_mode != SUBMODULE_MODE && e.new_mode != SUBMODULE_MODE }
+    entries
+}
+
+/// Listed files, with both versions read into memory.
+pub fn Listing.read(l: Listing, entries: [Entry]) -> Vec<Change> needs { std.sys.Process, std.sys.Fs } fails { Failed } {
     let ids: Vec<str> = []
     for e in entries {
         if e.old_id != ZERO { ids.push(e.old_id.clone()) }
