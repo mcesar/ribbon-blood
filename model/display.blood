@@ -108,14 +108,81 @@ priv fn quiet_region(mut d: Display, m: Model, s: Block, before: bool, after: bo
         let head = if before { n } else { 0 }
         let tail = if after { n } else { 0 }
         if head + tail + MIN_FOLD <= std.num.min(s.a1 - s.a0, s.b1 - s.b0) {
+            let hidden = hidden_part(m, s, head, tail)
             pad_last_change(mut d)
-            push_level(mut d, s.a0, s.b0, head)
-            fold_with_context(mut d, m, Block { a0: s.a0 + head, a1: s.a1 - tail, b0: s.b0 + head, b1: s.b1 - tail }, keep)
-            push_level(mut d, s.a1 - tail, s.b1 - tail, tail)
+            push_context(mut d, m, Block { a0: s.a0, a1: hidden.a0, b0: s.b0, b1: hidden.b0 })
+            fold_with_context(mut d, m, hidden, keep)
+            push_context(mut d, m, Block { a0: hidden.a1, a1: s.a1, b0: hidden.b1, b1: s.b1 })
             return
         }
     }
     unfolded(mut d, m, s)
+}
+
+/// What a fold hides of a stretch that has `head` lines of context before the fold and `tail` after
+/// it. The lines at both edges pair up. For that, a quiet change with uneven sides is all in the
+/// context, when it fits, or all in the fold.
+priv fn hidden_part(m: Model, s: Block, head: u64, tail: u64) -> Block {
+    let uneven = uneven_changes(m, s)
+    let hidden = s
+    let left = head
+    for q in uneven {
+        let (before, rows) = (q.a0 - hidden.a0, std.num.max(q.a1 - q.a0, q.b1 - q.b0))
+        if before >= left { break }
+        left -= before
+        if rows > left {
+            hidden.a0 = q.a0
+            hidden.b0 = q.b0
+            left = 0
+            break
+        }
+        hidden.a0 = q.a1
+        hidden.b0 = q.b1
+        left -= rows
+    }
+    hidden.a0 += left
+    hidden.b0 += left
+    left = tail
+    for i in 0..uneven.len() {
+        let q = uneven[uneven.len() - 1 - i]
+        let (after, rows) = (hidden.a1 - q.a1, std.num.max(q.a1 - q.a0, q.b1 - q.b0))
+        if after >= left { break }
+        left -= after
+        if rows > left {
+            hidden.a1 = q.a1
+            hidden.b1 = q.b1
+            left = 0
+            break
+        }
+        hidden.a1 = q.a0
+        hidden.b1 = q.b0
+        left -= rows
+    }
+    hidden.a1 -= left
+    hidden.b1 -= left
+    hidden
+}
+
+/// Adds the context beside a fold. A quiet change in it gets padding, so the fold sits level.
+priv fn push_context(mut d: Display, m: Model, s: Block) {
+    let a = s.a0
+    let b = s.b0
+    for q in uneven_changes(m, s) {
+        push_level(mut d, a, b, q.a0 - a)
+        push_uneven(mut d, q)
+        pad_last_change(mut d)
+        a = q.a1
+        b = q.b1
+    }
+    push_level(mut d, a, b, s.a1 - a)
+}
+
+/// The quiet changes inside a stretch whose sides differ in length.
+priv fn uneven_changes(m: Model, s: Block) -> Vec<Block> {
+    [
+        q for q in m.quiet
+        if q.a1 - q.a0 != q.b1 - q.b0 && q.a0 >= s.a0 && q.a1 <= s.a1 && q.b0 >= s.b0 && q.b1 <= s.b1
+    ]
 }
 
 /// Adds every line of an unchanged stretch, with each quiet change in it as a scroll block so the
@@ -230,7 +297,7 @@ priv fn fold_around(mut d: Display, m: Model, s: Block, keep: Keep) {
 priv fn old_line(m: Model, a0: u64, b0: u64, b: u64) -> Option<u64> {
     let line = b.to_i64() + a0.to_i64() - b0.to_i64()
     for q in m.quiet {
-        if q.b0 < b0 || q.b0 > b { continue }
+        if q.a0 < a0 || q.b0 < b0 || q.b0 > b { continue }
         if b < q.b1 { return .None }
         line += (q.a1 - q.a0).to_i64() - (q.b1 - q.b0).to_i64()
     }

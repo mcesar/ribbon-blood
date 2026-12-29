@@ -194,6 +194,9 @@ fn run_cases(text: str) -> Tally fails { std.Malformed, std.Overflow } {
                 continue
             }
         }
+        // The Rust version lost lines, or put lines that do not pair side by side, when an ignored
+        // change was next to a fold.
+        if (name == "172" || name == "247") && (head is "LEFT" | "RIGHT" | "DBLOCKS" | "SBLOCKS" | "FOLDS" | "TOPS" | "POS") { continue }
         if got != line {
             match head {
                 "BLOCKS" | "QUIET" | "OI" | "NI" | "NEAR" => {
@@ -249,6 +252,25 @@ test "a fold after an ignored change does not pair lines from outside it" {
     assert d.folds.len() > 0
 }
 
+test "no line is lost when an ignored change is next to an opened fold" {
+    let old = [text_line(i) for i in 0..10]
+    let new = old.clone()
+    new[0] = "changed"
+    new.insert(2, "// c")?
+    let keys = ribbon.model.Keys { old: old.clone(), new: keys_without_comments(new) }
+    let m = ribbon.model.from_lines(old.clone(), new.clone(), .Some(keys))
+    let keep = ribbon.model.Keep.new()
+    let d = ribbon.model.Display.new(m, .Some(2), keep)
+    assert d.folds.len() == 1
+    keep.folds.insert(d.folds[0].new_line)
+    let opened = ribbon.model.Display.new(m, .Some(2), keep)
+    assert covers(opened.left, old.len())
+    assert covers(opened.right, new.len())
+    assert pairs_up(m, opened)
+}
+
+fn text_line(i: u64) -> str { "line $i" }
+
 /// Whether the rows of one side stand for each of its lines once, in order: shown, or in a fold.
 fn covers(rows: [ribbon.model.Item], lines: u64) -> bool {
     let next: u64 = 0
@@ -263,6 +285,30 @@ fn covers(rows: [ribbon.model.Item], lines: u64) -> bool {
         }
     }
     next == lines
+}
+
+/// Whether the rows that scroll together hold lines that pair up.
+fn pairs_up(m: ribbon.model.Model, d: ribbon.model.Display) -> bool {
+    let blocks = d.scroll_blocks.clone()
+    blocks.push(ribbon.model.Block { a0: d.left.len(), a1: d.left.len(), b0: d.right.len(), b1: d.right.len() })
+    let a: u64 = 0
+    let b: u64 = 0
+    for block in blocks {
+        if block.a0 - a != block.b0 - b { return false }
+        for i in 0..block.a0 - a {
+            match (d.left[a + i], d.right[b + i]) {
+                (.Line(x), .Line(y)) => {
+                    let ignored = m.quiet.any({ q => x >= q.a0 && x < q.a1 && y >= q.b0 && y < q.b1 && x - q.a0 == y - q.b0 })
+                    if !ignored && m.new_line_outside_changes(x) != .Some(y) { return false }
+                }
+                (.Fold(_), .Fold(_)) => (),
+                _ => return false,
+            }
+        }
+        a = block.a1
+        b = block.b1
+    }
+    true
 }
 
 fn draw_line(mut t: std.Tape) -> str { ["fn a() {", "  x5", "  x6", "  x7", "// c"][t.pick(5)].clone() }
@@ -280,7 +326,7 @@ fn edited(mut t: std.Tape, lines: [str]) -> Vec<str> {
 
 fn keys_without_comments(lines: [str]) -> Vec<str> { [if l.starts_with("//") { "" } else { l.clone() } for l in lines] }
 
-test "the rows of a side stand for each of its lines once" {
+test "each line shows once or is in a fold, beside the line it pairs with" {
     verify.property(seed: 4, trials: 5000) { mut t =>
         let old = [draw_line(mut t) for _ in 0..t.pick(20)]
         let new = edited(mut t, old)
@@ -293,9 +339,12 @@ test "the rows of a side stand for each of its lines once" {
         let m = ribbon.model.from_lines(old.clone(), new.clone(), keys)
         let keep = ribbon.model.Keep.new()
         if !new.is_empty() && t.pick(3) == 0 { keep.new.insert(t.pick(new.len())) }
-        let d = ribbon.model.Display.new(m, .Some(t.pick(3)), keep)
-        // With ignored changes this only checks that the rows can be built: in rare cases a line at
-        // the edge of an opened fold is lost, as in the Rust version.
-        ignore || (covers(d.left, old.len()) && covers(d.right, new.len()))
+        let context = t.pick(4)
+        let d = ribbon.model.Display.new(m, .Some(context), keep)
+        let good = covers(d.left, old.len()) && covers(d.right, new.len()) && pairs_up(m, d)
+        if d.folds.is_empty() { return good }
+        keep.folds.insert(d.folds[t.pick(d.folds.len())].new_line)
+        let opened = ribbon.model.Display.new(m, .Some(context), keep)
+        good && covers(opened.left, old.len()) && covers(opened.right, new.len()) && pairs_up(m, opened)
     }
 }
