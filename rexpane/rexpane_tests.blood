@@ -35,21 +35,80 @@ test "knows a Claude by its program" {
     assert ribbon.rexpane.claude_folder("no json") is .None
 }
 
-test "knows when Claude waits for the person" {
-    assert ribbon.rexpane.says_blocked("{\"records\":[{\"id\":\"sub\",\"state\":\"idle\"},{\"id\":\"\",\"state\":\"blocked\"}]}")
-    assert !ribbon.rexpane.says_blocked("{\"records\":[{\"id\":\"sub\",\"state\":\"blocked\"},{\"state\":\"working\"}]}")
-    assert !ribbon.rexpane.says_blocked("{}")
+test "knows what Claude does" {
+    let state_of: fn(str) -> ribbon.rexpane.State = { reply: str => ribbon.rexpane.state_of(reply) }
+    assert state_of("{\"records\":[{\"id\":\"sub\",\"state\":\"idle\"},{\"id\":\"\",\"state\":\"blocked\"}]}") == .Blocked
+    assert state_of("{\"records\":[{\"id\":\"sub\",\"state\":\"blocked\"},{\"state\":\"working\"}]}") == .Works
+    assert state_of("{\"records\":[{\"state\":\"done\"}]}") == .Rests
+    assert state_of("{\"records\":[{\"state\":\"failed\"}]}") == .Other
+    assert state_of("{}") == .Rests
+    assert state_of("no json") == .Other
+}
+
+/// A screen of Claude's, with what is in the prompt after its mark, and the column of the cursor.
+fn screen(prompt: str, column: u64) -> str {
+    let gray = "\u{1b}[0m\u{1b}[38;2;136;136;136m"
+    let dashes = std.text.repeat("─", 40)
+    "⏺ Done.\r\n\r\n$gray$dashes my test ─\u{1b}[0m\r\n❯\u{a0}$prompt\r\n$gray$dashes───────────\u{1b}[0m\r\n\u{1b}[2C-- INSERT --\u{1b}[4;${column}H"
+}
+
+test "reads Claude's prompt off its screen" {
+    let read: fn(str) -> ribbon.rexpane.Prompt = { s: str => ribbon.rexpane.read_prompt(s) }
+    assert read(screen("", 3)) == .Empty
+    assert read(screen("\u{1b}[0m\u{1b}[2mTry \"run the tests\"\u{1b}[0m", 3)) == .Empty
+    assert read(screen("\u{1b}[7m \u{1b}[0m", 3)) == .Empty
+    assert read(screen("half a mess", 14)) == .Text("half a mess")
+    // Also with the cursor put back at the start, and in a color with a 2 in it.
+    assert read(screen("half\u{1b}[1Ca", 3)) == .Text("half a")
+    assert read(screen("\u{1b}[38;5;2mhalf\u{1b}[0m", 3)) == .Text("half")
+    // Blanks before the cursor were typed.
+    assert read(screen("", 5)) == .Text("")
+}
+
+test "does not guess at a screen it does not know" {
+    let known = screen("", 3)
+    let read: fn(str) -> ribbon.rexpane.Prompt = { s: str => ribbon.rexpane.read_prompt(s) }
+    assert read(known) == .Empty
+    let changes = [
+        // Claude works.
+        ("❯", "\u{1b}[38;2;168;168;168m❯"),
+        // A list of sessions, a shell command.
+        ("❯\u{a0}", "❯ "),
+        ("❯", "!"),
+        // A draft from the history, and one with rows out of sight.
+        ("m────", "m─── History 2/2 ─"),
+        ("❯\u{a0}\r\n", "❯\u{a0}\r\n  second row\r\n"),
+        // The cursor is elsewhere, or nowhere.
+        ("[4;3H", "[1;3H"),
+        ("[4;3H", "[99;3H"),
+        ("[4;3H", "[0;0H"),
+        ("\u{1b}[4;3H", ""),
+    ]
+    for (old, new) in changes { assert read(known.replace(old, new)) == .Unknown }
+    // A rule without a name is a rule too.
+    assert read(known.replace(" my test ─", "───────────")) == .Empty
+    assert read("") == .Unknown
+}
+
+test "knows a paste by its mark" {
+    let pasted = "a\nb\nc\nd"
+    assert ribbon.rexpane.is_paste_of("[Pasted text #1 +3 lines]", pasted)
+    assert ribbon.rexpane.is_paste_of("[Pasted text #12 +3 lines]", pasted)
+    for other in ["", "a", "[Pasted text #1 +4 lines]", "x[Pasted text #1 +3 lines]", "[Pasted text #1 +3 lines] x", "[Pasted text #x +3 lines]", "[Pasted text #1 +3 lines][Pasted text #2 +3 lines]"] {
+        assert !ribbon.rexpane.is_paste_of(other, pasted)
+    }
 }
 
 test "writes the arguments of the methods" {
     assert pane().block_call() == "{\"session_id\":\"s1\",\"block_id\":\"b2\",\"args\":{}}"
+    assert pane().format_call() == "{\"session_id\":\"s1\",\"block_id\":\"b2\",\"args\":{\"format\":\"vt\",\"extra_cursor\":true}}"
     assert pane().paste_event("a \"b\"\nc") == "{\"session_id\":\"s1\",\"block_id\":\"b2\",\"event\":{\"type\":\"paste\",\"payload\":{\"text\":\"a \\\"b\\\"\\nc\"}}}"
     assert pane().enter_event("press") == "{\"session_id\":\"s1\",\"block_id\":\"b2\",\"event\":{\"type\":\"key\",\"payload\":{\"key\":\"enter\",\"mods\":\"\",\"consumed_mods\":\"\",\"text\":\"\",\"unshifted_codepoint\":0,\"composing\":false,\"action\":\"press\"}}}"
 }
 
 test "keeps a pane in JSON" {
     let text = std.json.encode(pane())
-    assert text == "{\"session\":\"s1\",\"block\":\"b2\",\"where\":\"tab / claude\"}"
+    assert text == "{\"session\":\"s1\",\"block\":\"b2\",\"where\":\"tab / claude\",\"here\":false}"
     assert std.json.decode<ribbon.rexpane.Pane>(text)? == pane()
 }
 

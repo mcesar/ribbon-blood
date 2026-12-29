@@ -18,9 +18,9 @@ pub enum Task {
     /// Posts one note as a comment, not in a review. The person waits for it.
     PostComment { job: u64, pull_request: ribbon.github.PullRequest, note: ribbon.notes.Note }
     /// Finds Claude's panes in Rex, for the requests with these ids. The person waits. `no_pane` is
-    /// what to say when there is none.
-    FindPanes { job: u64, ids: Vec<str>, no_pane: Notice }
-    /// Pastes text into Claude's pane. The person waits for it.
+    /// what to say when there is none, and `top` is the top folder of the worktree on screen.
+    FindPanes { job: u64, ids: Vec<str>, no_pane: Notice, top: str }
+    /// Pastes text into Claude's pane. The person waits for it, unless `job` is `NO_JOB`.
     Send { job: u64, pane: ribbon.rexpane.Pane, text: str, ids: Vec<str> }
     /// Writes pseudo code with a Claude that has no screen.
     Explain { id: str, notes_file: str }
@@ -28,6 +28,9 @@ pub enum Task {
     /// cells; `pixels` is its size in pixels, or zeros.
     OpenFile { job: u64, path: str, screen: Rect, pixels: Pixels }
 }
+
+/// The job of a task that runs without a word on the status line.
+pub const NO_JOB: u64 = 0
 
 pub enum Answer {
     Highlight { load: u64, file: u64, side: ribbon.model.Side, tokens: Vec<Vec<ribbon.highlight.Token>> }
@@ -37,7 +40,7 @@ pub enum Answer {
     /// What was posted to the pull request, or the error.
     Posted { job: u64, posted: Result<Posted, str>, note_ids: Vec<str> }
     FindPanes { job: u64, ids: Vec<str>, panes: Vec<ribbon.rexpane.Pane>, no_pane: Notice }
-    Send { job: u64, pane: ribbon.rexpane.Pane, ids: Vec<str>, sent: Sent }
+    Send { job: u64, pane: ribbon.rexpane.Pane, ids: Vec<str>, sent: Result<ribbon.rexpane.Delivery, ribbon.rexpane.Error> }
     OpenFile { job: u64, error: Option<str> }
     /// The Claude without a screen did not write the file for this request.
     ExplainFailed { id: str }
@@ -51,14 +54,6 @@ pub enum Answer {
 pub struct Posted {
     pub url: str
     pub text: str
-}
-
-/// What happened to a paste into Claude's pane.
-pub enum Sent {
-    Done
-    /// Claude shows a dialog, and an Enter would answer it: nothing was pasted.
-    Blocked
-    Failed(ribbon.rexpane.Error)
 }
 
 /// A search for a definition, and what to do with the result.

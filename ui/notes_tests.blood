@@ -348,7 +348,11 @@ test "a question stays in the notes file outside Rex" {
     }
 }
 
-fn pane(name: str) -> ribbon.rexpane.Pane { ribbon.rexpane.Pane { session: "s1", block: name.clone(), place: "tab / $name" } }
+/// A Claude in this worktree.
+fn pane(name: str) -> ribbon.rexpane.Pane { ribbon.rexpane.Pane { session: "s1", block: name.clone(), place: "tab / $name", here: true } }
+
+/// A Claude that works in another folder.
+fn pane_elsewhere(name: str) -> ribbon.rexpane.Pane { ribbon.rexpane.Pane { cwd: "/other", here: false, ..pane(name) } }
 
 /// An app in Rex that asked a question, and the search for a pane it started.
 fn ask_in_rex() -> ribbon.ui.App needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
@@ -365,13 +369,14 @@ fn ask_in_rex() -> ribbon.ui.App needs { std.sys.Fs, std.sys.Env, std.sys.Proces
 fn find_panes(mut a: ribbon.ui.App, found: Vec<ribbon.rexpane.Pane>) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.NotFound } {
     let task = only_task(mut a)?
     assert task is .FindPanes { .. }
-    if task is .FindPanes { job, ids, no_pane } {
+    if task is .FindPanes { job, ids, no_pane, top } {
+        assert top == "/repo"
         a.take(.FindPanes { job, ids: ids.clone(), panes: found.clone(), no_pane: no_pane.clone() })
     }
 }
 
 /// Answers the paste of the app's only task, and gives its text.
-fn paste(mut a: ribbon.ui.App, sent: ribbon.ui.Sent) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.NotFound } {
+fn paste(mut a: ribbon.ui.App, sent: Result<ribbon.rexpane.Delivery, ribbon.rexpane.Error>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.NotFound } {
     let task = only_task(mut a)?
     assert task is .Send { .. }
     if task is .Send { job, pane, text, ids } {
@@ -393,11 +398,25 @@ test "a question goes to Claude's pane" {
         find_panes(mut a, [pane("claude")])?
         assert a.agent_pane == .Some(pane("claude")) && a.to_send.is_empty()
         // While Claude shows a dialog the request waits, and goes again on the next check.
-        let _ = paste(mut a, .Blocked)?
+        let _ = paste(mut a, .Ok(.NotReady(.Blocked)))?
         assert said(a) == "Claude's pane shows a dialog: the request goes when it closes" && a.to_send.len() == 1
+        // The next tries say nothing, until Claude does something else.
+        a.notice = .None
         a.send_requests()
-        let text = paste(mut a, .Done)?
-        assert text == "question n1700000000000 on a.ts:20: Why?\nribbon sent this from its pane in Rex. Handle each in /repo/.ribbon/notes.json as the ribbon-notes skill says: do what it asks or answer it, then set the reply and \"status\": \"done\"."
+        assert a.job is .None && a.sending
+        let _ = paste(mut a, .Ok(.NotReady(.Blocked)))?
+        assert a.notice is .None
+        a.send_requests()
+        let _ = paste(mut a, .Ok(.NotReady(.Works)))?
+        assert said(a) == "Claude is working: the request goes when it is done"
+        a.send_requests()
+        // One paste at a time.
+        a.to_send.push("n2")
+        a.send_requests()
+        assert a.tasks.len() == 1
+        a.to_send = []
+        let text = paste(mut a, .Ok(.Sent))?
+        assert text == "question n1700000000000 on a.ts:20: Why?\n\nribbon sent this from its pane in Rex.\nHandle each in /repo/.ribbon/notes.json as the ribbon-notes skill says: do what it asks or answer it, then set the reply and \"status\": \"done\"."
         assert said(a) == "sent to Claude in tab / claude: the answer shows here"
         assert a.to_send.is_empty() && a.job is .None
         assert ribbon.notes.taken(a.notes_file).len() == 1
@@ -418,7 +437,7 @@ test "a request that cannot go stays open" {
         // The pane went away.
         a.agent_pane = .Some(pane("claude"))
         a.send_notes()
-        let _ = paste(mut a, .Failed(ribbon.rexpane.Error.Gone("rex: no block")))?
+        let _ = paste(mut a, .Err(ribbon.rexpane.Error.Gone("rex: no block")))?
         assert failed(a) && said(a) == "Claude's pane is gone: rex: no block: the request stays open, so ask Claude to answer it"
         assert a.agent_pane is .None && ribbon.notes.taken(a.notes_file).is_empty()
         // The person stopped waiting: a late answer says nothing, and nothing is sent.
@@ -427,6 +446,34 @@ test "a request that cannot go stays open" {
         a.job = .None
         find_panes(mut a, [pane("claude")])?
         assert a.tasks.is_empty() && a.agent_pane is .None && ribbon.notes.taken(a.notes_file).is_empty()
+    }
+}
+
+test "the text stays in the prompt when Enter is not safe" {
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Fixed(environment([("PATH", "/bin"), ("REX_BLOCK", "b1")])?) } {
+        let a = ask_in_rex()?
+        find_panes(mut a, [pane("claude")])?
+        let _ = paste(mut a, .Ok(.NoEnter("there was text in the prompt")))?
+        assert failed(a) && said(a) == "pasted, so press Enter in tab / claude: there was text in the prompt"
+        // It is not pasted a second time.
+        a.send_requests()
+        a.send_notes()
+        assert a.tasks.is_empty() && !a.sending
+    }
+}
+
+test "only a Claude in this worktree gets requests unasked" {
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Fixed(environment([("PATH", "/bin"), ("REX_BLOCK", "b1")])?) } {
+        let a = ask_in_rex()?
+        find_panes(mut a, [pane_elsewhere("one"), pane("two")])?
+        assert a.agent_pane == .Some(pane("two")) && a.pane_choice is .None
+        let b = ask_in_rex()?
+        find_panes(mut b, [pane_elsewhere("one")])?
+        assert b.agent_pane is .None && b.pane_choice is .Some(c) && c.panes == [pane_elsewhere("one")]
+        // Those in this worktree come first.
+        let d = ask_in_rex()?
+        find_panes(mut d, [pane("two"), pane_elsewhere("one"), pane("three")])?
+        assert d.pane_choice is .Some(c) && c.panes == [pane("two"), pane("three"), pane_elsewhere("one")]
     }
 }
 
@@ -692,10 +739,10 @@ test "a worker answers every task, also when the command cannot run" {
         assert review.len() == 1 && review[0] is .Posted { job, posted, note_ids } && job == 6 && posted.is_err() && note_ids == ["n1"]
         let comment = answers(.PostComment { job: 7, pull_request: pull_request(), note: ribbon.notes.Note { path: "a.ts", first: 1, last: 1, summary: "s" } })
         assert comment.len() == 1 && comment[0] is .Posted { job, posted, note_ids } && job == 7 && posted.is_err() && note_ids.is_empty()
-        let found_panes = answers(.FindPanes { job: 8, ids: ["n1"], no_pane: ribbon.ui.Notice { text: "none", failed: false } })
+        let found_panes = answers(.FindPanes { job: 8, ids: ["n1"], no_pane: ribbon.ui.Notice { text: "none", failed: false }, top: "/repo" })
         assert found_panes.len() == 1 && found_panes[0] is .FindPanes { job, ids, panes, no_pane } && job == 8 && ids == ["n1"] && panes.is_empty() && no_pane.text == "none"
         let sent = answers(.Send { job: 9, pane: pane("claude"), text: "hi", ids: ["n1"] })
-        assert sent.len() == 1 && sent[0] is .Send { job, sent: result, .. } && job == 9 && result is .Failed(_)
+        assert sent.len() == 1 && sent[0] is .Send { job, sent: result, .. } && job == 9 && result is .Err(_)
         let explained = answers(.Explain { id: "n1", notes_file: "/repo/.ribbon/notes.json" })
         assert explained.len() == 1 && explained[0] is .ExplainFailed { id } && id == "n1"
     }

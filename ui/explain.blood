@@ -75,7 +75,8 @@ pub fn App.open_answered(mut a: App) needs { std.sys.Fs, std.sys.Env } {
 /// A path relative to the top of the repository, the folder of `.ribbon`.
 pub fn App.repo_path(a: App, relative: str) -> str { std.path.join(repo_of(a.notes_file), relative) }
 
-priv fn repo_of(notes_file: str) -> str { ribbon.notes.dir_of(ribbon.notes.dir_of(notes_file)) }
+/// The top of the repository of a notes file.
+pub fn repo_of(notes_file: str) -> str { ribbon.notes.dir_of(ribbon.notes.dir_of(notes_file)) }
 
 /// Opens an explain request's file in a Rex popup, or outside Rex says how to see it.
 priv fn App.show_artifact(mut a: App, relative: str) needs { std.sys.Fs, std.sys.Env } {

@@ -9,9 +9,9 @@ pub const OFF_ENV: str = "RIBBON_AGENT_PANE"
 /// The Rex block this ribbon runs in.
 const BLOCK_ENV: str = "REX_BLOCK"
 
-/// The time between the paste and Enter: an Enter that arrives in the same read as the paste can
-/// be taken as part of it.
-const PAUSE_BEFORE_ENTER_MS: i64 = 150
+/// How long Claude may take to show a pasted text, and the time between two looks at its screen.
+const PASTE_SHOWS_MS: i64 = 3000
+const LOOK_EVERY_MS: i64 = 100
 
 const TERMINAL: str = "com.superlogical.terminal"
 
@@ -25,6 +25,31 @@ pub struct Pane {
     pub place: str = ""
     @std.Json(omit_empty)
     pub cwd: str = ""
+    /// Claude works in the worktree that ribbon shows.
+    pub here: bool = false
+}
+
+/// What Claude does, by the status it reports to Rex.
+@derive(Copy, Eq, Show)
+pub enum State {
+    /// It waits for a message.
+    Rests
+    Works
+    /// It waits for the person in a dialog, such as a permission question: an Enter there would
+    /// answer it.
+    Blocked
+    /// It reports something else, such as an error.
+    Other
+}
+
+/// What happened to a text for Claude.
+@derive(Eq, Show)
+pub enum Delivery {
+    Sent
+    /// Claude is not ready for a message, so nothing was pasted.
+    NotReady(State)
+    /// The text is in Claude's prompt, but Enter was not pressed, for this reason.
+    NoEnter(str)
 }
 
 pub enum Error {
@@ -131,30 +156,67 @@ pub fn Pane.block_call(p: Pane) -> str {
     std.json.encode(BlockCall { session_id: p.session.clone(), block_id: p.block.clone(), args: Map.new() })
 }
 
-/// The panes in this ribbon's Rex session whose foreground program is Claude.
-pub fn claudes() -> Vec<Pane> needs { std.sys.Env, std.sys.Process } fails { Error } {
+/// The panes in this ribbon's Rex session whose foreground program is Claude. `top` is the top
+/// folder of the worktree that ribbon shows.
+pub fn claudes(top: str) -> Vec<Pane> needs { std.sys.Env, std.sys.Process } fails { Error } {
     let view = call("session.view", "{}")?
     let out: Vec<Pane> = []
     for pane in shells(view, std.sys.Env.var(BLOCK_ENV) ?? "")? {
         let .Ok(reply) = try call("$TERMINAL.process", pane.block_call()) else { continue }
-        if claude_folder(reply) is .Some(cwd) { out.push(Pane { cwd, ..pane.clone() }) }
+        let .Some(cwd) = claude_folder(reply) else { continue }
+        let here = (try ribbon.git.top_level(cwd)) is .Ok(found) && found == top
+        out.push(Pane { cwd, here, ..pane.clone() })
     }
     out
 }
 
-/// True when a `program_status` reply says that Claude waits for the person.
-pub fn says_blocked(reply: str) -> bool {
-    let .Ok(status) = try std.json.decode<ProgramStatus>(reply) else { return false }
+/// What Claude does, from a `program_status` reply. A Claude that reports nothing seems to rest: its
+/// screen tells the rest.
+pub fn state_of(reply: str) -> State {
+    let .Ok(status) = try std.json.decode<ProgramStatus>(reply) else { return .Other }
     for r in status.records ?? [] {
-        if (r.id ?? "").is_empty() { return (r.state ?? "") == "blocked" }
+        if !(r.id ?? "").is_empty() { continue }
+        return match r.state ?? "" {
+            "" | "idle" | "done" => .Rests,
+            "working" => .Works,
+            "blocked" => .Blocked,
+            _ => .Other,
+        }
     }
-    false
+    .Rests
 }
 
-/// True when Claude waits for the person in a dialog, such as a permission question: an Enter
-/// there would answer it.
-pub fn Pane.blocked(p: Pane) -> bool needs { std.sys.Env, std.sys.Process } {
-    (try call("$TERMINAL.program_status", p.block_call())) is .Ok(reply) && says_blocked(reply)
+priv fn Pane.state(p: Pane) -> State needs { std.sys.Env, std.sys.Process } {
+    match try call("$TERMINAL.program_status", p.block_call()) {
+        .Ok(reply) => state_of(reply),
+        .Err(_) => .Other,
+    }
+}
+
+@derive(std.Json)
+struct FormatArgs { format: str, extra_cursor: bool }
+
+@derive(std.Json)
+struct FormatCall { session_id: str, block_id: str, args: FormatArgs }
+
+/// The part of a terminal's `format` reply this module reads. With an id there is more than this
+/// part of the screen.
+@derive(std.Json)
+struct Format { content: str = "", id: Option<u64> }
+
+/// The arguments of the terminal's `format`, in JSON: the screen with its styles, then the cursor.
+pub fn Pane.format_call(p: Pane) -> str {
+    let args = FormatArgs { format: "vt", extra_cursor: true }
+    std.json.encode(FormatCall { session_id: p.session.clone(), block_id: p.block.clone(), args })
+}
+
+/// What is in Claude's prompt.
+priv fn Pane.prompt(p: Pane) -> Prompt needs { std.sys.Env, std.sys.Process } {
+    let .Ok(reply) = try call("$TERMINAL.format", p.format_call()) else { return .Unknown }
+    match try std.json.decode<Format>(reply) {
+        .Ok(Format { content, id: .None }) => read_prompt(content),
+        _ => .Unknown,
+    }
 }
 
 @derive(std.Json)
@@ -192,14 +254,38 @@ pub fn Pane.enter_event(p: Pane, action: str) -> str {
     event_call(p, "key", KeyPress { key: "enter", action: action.clone() })
 }
 
-/// Pastes text into the pane's prompt and presses Enter, so Claude gets it as a message. One
-/// paste, so the newlines in it don't submit it partway.
-pub fn Pane.send(p: Pane, text: str) needs { std.sys.Env, std.sys.Process, std.sys.Clock } fails { Error } {
+/// Pastes text into the pane's prompt as one paste, so the newlines in it don't submit it partway,
+/// and presses Enter, so Claude gets it as a message.
+///
+/// An Enter at the wrong moment answers a dialog, or sends what the person was typing. So it is
+/// pressed only when the prompt was empty before the paste, and Claude rests and shows this text
+/// and nothing else after it.
+pub fn Pane.send(p: Pane, text: str) -> Delivery needs { std.sys.Env, std.sys.Process, std.sys.Clock } fails { Error } {
+    let program = call("$TERMINAL.process", p.block_call()) catch {
+        e => fail .Gone("$e")
+    }
+    // A paste into the shell that Claude left would run there.
+    if claude_folder(program) is .None { fail .Gone("another program runs there") }
+    let state = p.state()
+    if state is .Works | .Blocked { return .NotReady(state) }
+    let before = p.prompt()
     let _ = call("block.event", p.paste_event(text)) catch {
         e => fail .Gone("$e")
     }
-    std.sys.Clock.sleep(std.time.millis(PAUSE_BEFORE_ENTER_MS))
-    for action in ["press", "release"] {
-        let _ = call("block.event", p.enter_event(action))?
+    match before {
+        .Text(_) => return .NoEnter("there was text in the prompt"),
+        .Unknown => return .NoEnter("ribbon could not read the prompt"),
+        .Empty => {}
     }
+    for _ in 0..PASTE_SHOWS_MS / LOOK_EVERY_MS {
+        std.sys.Clock.sleep(std.time.millis(LOOK_EVERY_MS))
+        let shown = p.prompt() is .Text(found) && is_paste_of(found, text)
+        if p.state() != .Rests { return .NoEnter("Claude is busy") }
+        if !shown { continue }
+        for action in ["press", "release"] {
+            let _ = call("block.event", p.enter_event(action))?
+        }
+        return .Sent
+    }
+    .NoEnter("the prompt does not show the text alone")
 }

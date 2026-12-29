@@ -59,7 +59,7 @@ pub fn App.send_notes(mut a: App) needs { std.sys.Env, std.sys.Fs, std.sys.Proce
     a.send_waiting(Notice { text: no_pane, failed: false })
 }
 
-/// Sends the requests that wait for other work to end, or for Claude's dialog to close. The event
+/// Sends the requests that wait for other work to end, or for Claude to be ready. The event
 /// loop calls it every second.
 pub fn App.send_requests(mut a: App) needs { std.sys.Fs } {
     if a.job is .None { a.send_waiting(Notice { text: "$NO_PANE$STAYS_OPEN", failed: true }) }
@@ -68,16 +68,18 @@ pub fn App.send_requests(mut a: App) needs { std.sys.Fs } {
 /// Starts to paste the waiting requests, or first the search for a pane. While other work runs they
 /// keep waiting.
 priv fn App.send_waiting(mut a: App, move no_pane: Notice) needs { std.sys.Fs } {
-    if a.to_send.is_empty() || a.pane_choice is .Some(_) { return }
+    if a.to_send.is_empty() || a.pane_choice is .Some(_) || a.sending { return }
     if a.agent_pane.clone() is .Some(pane) {
-        let .Some(job) = a.start_job("sending to Claude in ${pane.place}") else { return }
+        let started = if a.not_ready is .Some(_) { Option.Some(NO_JOB) } else { a.start_job("sending to Claude in ${pane.place}") }
+        let .Some(job) = started else { return }
+        a.sending = true
         let ids = std.mem.take(mut a.to_send)
         let text = a.requests_text(ids)
         a.tasks.push(.Send { job, pane: pane.clone(), text, ids: move ids })
         return
     }
     let .Some(job) = a.start_job("looking for Claude's pane") else { return }
-    a.tasks.push(.FindPanes { job, ids: std.mem.take(mut a.to_send), no_pane: move no_pane })
+    a.tasks.push(.FindPanes { job, ids: std.mem.take(mut a.to_send), no_pane: move no_pane, top: repo_of(a.notes_file) })
 }
 
 /// Puts requests back in front of the waiting ones.
@@ -101,24 +103,38 @@ pub fn App.take_panes(mut a: App, waited: bool, move ids: Vec<str>, panes: [ribb
         return
     }
     a.wait_again(move ids)
-    if panes.len() == 1 {
-        a.agent_pane = .Some(panes[0].clone())
+    // Only a Claude in this worktree gets the requests unasked.
+    let here = [p.clone() for p in panes if p.here]
+    if here.len() == 1 {
+        a.agent_pane = .Some(here[0].clone())
         a.send_requests()
     } else {
-        a.pane_choice = .Some(PaneChoice { panes: panes.to_vec(), selected: 0 })
+        here.append_move([p.clone() for p in panes if !p.here])
+        a.pane_choice = .Some(PaneChoice { panes: move here, selected: 0 })
     }
 }
 
 /// How the paste of these requests went. A failure counts even when the person stopped waiting for
 /// it: the requests must not show as being answered.
-pub fn App.take_sent(mut a: App, waited: bool, pane: ribbon.rexpane.Pane, move ids: Vec<str>, sent: Sent) needs { std.sys.Fs } {
+pub fn App.take_sent(mut a: App, waited: bool, pane: ribbon.rexpane.Pane, move ids: Vec<str>, sent: Result<ribbon.rexpane.Delivery, ribbon.rexpane.Error>) needs { std.sys.Fs } {
+    a.sending = false
+    let was = std.mem.replace(mut a.not_ready, .None)
     match sent {
-        .Done => { if waited { a.say("sent to Claude in ${pane.place}: the answer shows here") } }
-        .Blocked => {
+        .Ok(.Sent) => { if waited { a.say("sent to Claude in ${pane.place}: the answer shows here") } }
+        .Ok(.NotReady(state)) => {
             a.wait_again(move ids)
-            if waited { a.say("Claude's pane shows a dialog: the request goes when it closes") }
+            a.not_ready = .Some(state)
+            if waited && was != .Some(state) {
+                a.say(if state is .Blocked {
+                    "Claude's pane shows a dialog: the request goes when it closes"
+                } else {
+                    "Claude is working: the request goes when it is done"
+                })
+            }
         }
-        .Failed(e) => {
+        // The text is there, so the person must know, also when they stopped waiting.
+        .Ok(.NoEnter(why)) => a.fail("pasted, so press Enter in ${pane.place}: $why"),
+        .Err(e) => {
             // The pane may be gone: look again next time.
             a.agent_pane = .None
             a.wait_again(move ids)
@@ -136,7 +152,8 @@ pub fn App.requests_text(a: App, ids: [str]) -> str needs { std.sys.Fs } {
             if n.id == id { out.push(ribbon.notes.request(n, top)) }
         }
     }
-    out.push("ribbon sent this from its pane in Rex. Handle each in ${a.notes_file} as the ribbon-notes skill says: do what it asks or answer it, then set the reply and \"status\": \"done\".")
+    // Claude shows a paste of more than three lines as one mark, which ribbon looks for before Enter.
+    out.push("\nribbon sent this from its pane in Rex.\nHandle each in ${a.notes_file} as the ribbon-notes skill says: do what it asks or answer it, then set the reply and \"status\": \"done\".")
     out
 }
 
@@ -154,14 +171,5 @@ pub fn App.apply_pane_choice(mut a: App, key: Key) needs { std.sys.Fs } {
     } else if key.closes_list('q') {
         a.pane_choice = .None
         a.drop_requests("not sent")
-    }
-}
-
-/// Pastes text into Claude's pane, on a worker.
-priv fn send_text(pane: ribbon.rexpane.Pane, text: str) -> Sent needs { std.sys.Env, std.sys.Process, std.sys.Clock } {
-    if pane.blocked() { return .Blocked }
-    match try pane.send(text) {
-        .Ok(_) => .Done,
-        .Err(e) => .Failed(e.clone()),
     }
 }

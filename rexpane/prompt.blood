@@ -1,0 +1,103 @@
+/// Reads Claude Code's prompt off its screen. How it looks can change with every version, so
+/// anything that is not as known here is `.Unknown`, and ribbon then does not press Enter. The idea
+/// is from rexiew (https://github.com/babarot/rexiew).
+namespace ribbon.rexpane
+
+@derive(Eq, Show)
+pub enum Prompt {
+    /// The screen shows no prompt of one row, such as with a menu, or with a draft of more rows.
+    Unknown
+    Empty
+    Text(str)
+}
+
+/// The prompt is the row of the cursor, between two rules:
+///
+///     ──────────────────────────────── the session's name ─
+///     ❯ Try "refactor cart.go"
+///     ─────────────────────────────────────────────────────
+///
+/// While Claude works or asks something, the `❯` has a color.
+const MARK: str = "❯\u{a0}"
+const RESET: str = "\u{1b}[0m"
+
+/// The fewest dashes of a rule, before the session's name.
+const RULE_DASHES: u64 = 20
+
+/// A row of the screen without its styles.
+struct Row {
+    text: str = ""
+    /// Some of the text is not dim. Claude's hint of what to ask is all dim, and nothing typed is.
+    typed: bool = false
+}
+
+priv fn number_of(text: str) -> Option<u64> {
+    let n: Option<u64> = try std.num.parse_u64(text)
+    n
+}
+
+/// Reads a row with its styles; `.None` when it has an escape sequence not known here.
+priv fn read_row(raw: str) -> Option<Row> {
+    let parts = raw.split("\u{1b}[")
+    let row = Row {}
+    let dim = false
+    for i in 0..parts.len() {
+        let part = parts[i].clone()
+        let start: u64 = 0
+        if i > 0 {
+            let end = std.text.find_byte_from(part, 0, { b => b >= '@' && b <= '~' })?
+            let numbers = part[..end]
+            start = end + 1
+            match part.byte(end) {
+                // The numbers of a color can have a 2 too, but not as the first one.
+                'm' => { dim = numbers == "2" || numbers.starts_with("2;") }
+                // Cells nothing was written to.
+                'C' => {
+                    let n = if numbers.is_empty() { 1 } else { number_of(numbers)? }
+                    row.text.push(std.text.repeat(" ", std.num.min(n, 1000)))
+                }
+                _ => return .None,
+            }
+        }
+        if !dim && !part[start..].trim().is_empty() { row.typed = true }
+        row.text.push(part[start..])
+    }
+    .Some(row)
+}
+
+/// Whether a row is a rule. A name may stand at its right end, before one more dash. Words at its
+/// left end tell of a draft from the history, or of rows out of sight.
+priv fn is_rule(raw: str) -> bool {
+    let .Some(row) = read_row(raw) else { return false }
+    let text = row.text.trim_end()
+    let .Ok(rest) = try text.strip_prefix(std.text.repeat("─", RULE_DASHES)) else { return false }
+    rest.replace("─", "").is_empty() || rest.ends_with(" ─")
+}
+
+/// Reads the prompt off a screen: its rows with their styles, then the place of the cursor.
+pub fn read_prompt(screen: str) -> Prompt { find_prompt(screen) ?? .Unknown }
+
+priv fn find_prompt(screen: str) -> Option<Prompt> {
+    let at = (try std.text.rfind(screen, "\u{1b}[")).ok()?
+    let place = (try screen[at + 2..].strip_suffix("H")).ok()?
+    let cursor = (try place.split_once(";")).ok()?
+    let y = number_of(cursor.before)?
+    let x = number_of(cursor.after)?
+    let rows = screen[..at].clone().split("\r\n")
+    // The cursor counts from 1.
+    if y < 2 || y >= rows.len() || !is_rule(rows[y - 2]) || !is_rule(rows[y]) { return .None }
+    let raw = rows[y - 1].clone()
+    while (try raw.strip_prefix(RESET)).ok() is .Some(rest) { raw = rest }
+    let row = read_row((try raw.strip_prefix(MARK)).ok()?)?
+    let first = 3
+    if x == first && !row.typed { return .Some(.Empty) }
+    .Some(.Text(row.text.trim_end()))
+}
+
+/// Whether the text in the prompt stands for this paste and nothing else. Claude shows a paste of
+/// more than three lines as "[Pasted text #1 +4 lines]", with the number of its newlines.
+pub fn is_paste_of(shown: str, pasted: str) -> bool {
+    let .Ok(rest) = try shown.strip_prefix("[Pasted text #") else { return false }
+    let .Ok(parts) = try rest.split_once(" +") else { return false }
+    number_of(parts.before) is .Some(_) && parts.after == "${std.text.count(pasted, "\n")} lines]"
+}

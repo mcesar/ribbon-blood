@@ -38,12 +38,12 @@ pub fn work(task: Task, highlighter: ribbon.highlight.Highlighter, send: (move A
             let posted = (try post_comment(pull_request, note)).map_err { move e => e.message }
             send(.Posted { job, posted, note_ids: ids_of([note.clone()]) })
         }
-        .FindPanes { job, ids, no_pane } => {
+        .FindPanes { job, ids, no_pane, top } => {
             // A search that fails finds no pane.
-            let panes = ribbon.rexpane.claudes() ?? []
+            let panes = ribbon.rexpane.claudes(top) ?? []
             send(.FindPanes { job, ids: ids.clone(), panes, no_pane: no_pane.clone() })
         }
-        .Send { job, pane, text, ids } => send(.Send { job, pane: pane.clone(), ids: ids.clone(), sent: send_text(pane, text) }),
+        .Send { job, pane, text, ids } => send(.Send { job, pane: pane.clone(), ids: ids.clone(), sent: try pane.send(text) }),
         .Explain { id, notes_file } => {
             if !run_explain(id, notes_file) { send(.ExplainFailed { id: id.clone() }) }
         }
@@ -82,7 +82,7 @@ pub fn App.take(mut a: App, move answer: Answer) needs { std.sys.Fs, std.sys.Env
         }
         .Send { job, pane, ids, sent } => {
             let waited = a.finish_job(job)
-            a.take_sent(waited, pane, move ids, sent)
+            a.take_sent(waited || job == NO_JOB, pane, move ids, sent)
         }
         .OpenFile { job, error } => {
             if a.finish_job(job) && error is .Some(e) { a.fail(e.clone()) }

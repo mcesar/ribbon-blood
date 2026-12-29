@@ -103,14 +103,18 @@ With the skill, Claude:
 
 ### Claude in Rex
 
-When ribbon runs in Rex, it finds the Claude Code pane in the same Rex session. If there is more
-than one, ribbon asks which to use.
+When ribbon runs in Rex, it finds the Claude Code pane in the same Rex session. It uses the Claude
+that works in the same worktree. If there is none, or more than one, ribbon asks which to use.
 
 - `?` asks a question about the selected lines. ribbon pastes it into the Claude pane, and the
   answer shows under the lines.
 - `E` asks for pseudo code or a diagram of the selected lines. A headless `claude` writes pseudo
   code when the `claude` command is installed. Diagrams go to the Claude pane.
 - `S` sends all the open notes to the Claude pane.
+
+While Claude works or shows a dialog, the request waits. ribbon presses Enter for you only when
+Claude's prompt was empty and then shows the pasted text alone. If not, the text stays in the prompt,
+and ribbon tells you to press Enter there.
 
 Set `RIBBON_AGENT_PANE=off` to stop ribbon from using the Claude pane.
 

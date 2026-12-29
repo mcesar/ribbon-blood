@@ -235,8 +235,13 @@ pub struct App {
 
     /// Claude's pane in Rex that requests are pasted into.
     pub agent_pane: Option<ribbon.rexpane.Pane> = .None
-    /// The requests waiting to be pasted: for a pick, or for Claude's dialog to close.
+    /// The requests waiting to be pasted: for a pick, or for Claude to be ready.
     pub to_send: Vec<str> = []
+    /// A paste is on its way. One at a time, or two would mix in the prompt.
+    pub sending: bool = false
+    /// What Claude did when the waiting requests last could not go. They are tried again without a
+    /// word.
+    pub not_ready: Option<ribbon.rexpane.State> = .None
     /// The requests handed to Claude and not answered yet.
     pub answering: Set<str> = Set.new()
     /// The explain requests made in this ribbon whose files have not opened yet.
