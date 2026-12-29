@@ -249,8 +249,11 @@ pub struct App {
     pub agent_pane: Option<ribbon.rexpane.Pane> = .None
     /// The requests waiting to be pasted: for a pick, or for Claude to be ready.
     pub to_send: Vec<str> = []
-    /// A paste is on its way. One at a time, or two would mix in the prompt.
-    pub sending: bool = false
+    /// The requests a worker pastes now, or looks for a pane for. One paste at a time, or two would mix
+    /// in the prompt.
+    pub sending: Vec<str> = []
+    /// `Ctrl-R` waits for the requests in `sending`: the new ribbon could not know how that went.
+    pub restarting: bool = false
     /// What Claude did when the waiting requests last could not go. They are tried again without a
     /// word.
     pub not_ready: Option<ribbon.rexpane.State> = .None

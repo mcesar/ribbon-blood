@@ -18,7 +18,7 @@ pub fn App.take_for_pane(a: App, id: str) needs { std.sys.Fs, std.sys.Process } 
     let _ = try ribbon.notes.mark_taken(a.notes_file, id, std.sys.Process.pid().to_u64())
 }
 
-priv fn App.untake_all(a: App, ids: [str]) needs { std.sys.Fs } {
+pub fn App.untake_all(a: App, ids: [str]) needs { std.sys.Fs } {
     for id in ids { ribbon.notes.untake(a.notes_file, id) }
 }
 
@@ -68,18 +68,20 @@ pub fn App.send_requests(mut a: App) needs { std.sys.Fs } {
 /// Starts to paste the waiting requests, or first the search for a pane. While other work runs they
 /// keep waiting.
 priv fn App.send_waiting(mut a: App, move no_pane: Notice) needs { std.sys.Fs } {
-    if a.to_send.is_empty() || a.pane_choice is .Some(_) || a.sending { return }
+    if a.to_send.is_empty() || a.pane_choice is .Some(_) || !a.sending.is_empty() { return }
     if a.agent_pane.clone() is .Some(pane) {
         let started = if a.not_ready is .Some(_) { Option.Some(NO_JOB) } else { a.start_job("sending to Claude in ${pane.place}") }
         let .Some(job) = started else { return }
-        a.sending = true
         let ids = std.mem.take(mut a.to_send)
+        a.sending = ids.clone()
         let text = a.requests_text(ids)
         a.tasks.push(.Send { job, pane: pane.clone(), text, ids: move ids })
         return
     }
     let .Some(job) = a.start_job("looking for Claude's pane") else { return }
-    a.tasks.push(.FindPanes { job, ids: std.mem.take(mut a.to_send), no_pane: move no_pane, top: repo_of(a.notes_file) })
+    let ids = std.mem.take(mut a.to_send)
+    a.sending = ids.clone()
+    a.tasks.push(.FindPanes { job, ids: move ids, no_pane: move no_pane, top: repo_of(a.notes_file) })
 }
 
 /// Puts requests back in front of the waiting ones.
@@ -97,6 +99,7 @@ priv fn App.drop_requests(mut a: App, why: str) needs { std.sys.Fs } {
 
 /// The panes found for these requests.
 pub fn App.take_panes(mut a: App, waited: bool, move ids: Vec<str>, panes: [ribbon.rexpane.Pane], move no_pane: Notice) needs { std.sys.Fs } {
+    a.sending = []
     if !waited || panes.is_empty() {
         a.untake_all(ids)
         if waited { a.notice = .Some(move no_pane) }
@@ -117,7 +120,7 @@ pub fn App.take_panes(mut a: App, waited: bool, move ids: Vec<str>, panes: [ribb
 /// How the paste of these requests went. A failure counts even when the person stopped waiting for
 /// it: the requests must not show as being answered.
 pub fn App.take_sent(mut a: App, waited: bool, pane: ribbon.rexpane.Pane, move ids: Vec<str>, sent: Result<ribbon.rexpane.Delivery, ribbon.rexpane.Error>) needs { std.sys.Fs, std.sys.Env } {
-    a.sending = false
+    a.sending = []
     let was = std.mem.replace(mut a.not_ready, .None)
     match sent {
         .Ok(.Sent) => {

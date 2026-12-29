@@ -173,6 +173,7 @@ priv fn Viewer.show_until_quit(mut v: Viewer, mut h: terminal.Host, wake: termin
         if v.wait(mut h, wake) is .None { return .Quit }
         v.tick()
         while answers.try_recv() is .Ok(answer) { v.app.take(move answer) }
+        if v.app.restart_due() is .Some(outcome) { return outcome }
         if v.handle_events(mut h, again) is .Some(outcome) { return outcome }
         if std.mem.replace(mut v.app.next_read, .None) is .Some(read) { let _ = again.send(move read) }
     }

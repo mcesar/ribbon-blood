@@ -403,7 +403,7 @@ test "a question goes to Claude's pane" {
         // The next tries say nothing, until Claude does something else.
         a.notice = .None
         a.send_requests()
-        assert a.job is .None && a.sending
+        assert a.job is .None && !a.sending.is_empty()
         let _ = paste(mut a, .Ok(.NotReady(.Blocked)))?
         assert a.notice is .None
         a.send_requests()
@@ -458,7 +458,7 @@ test "the text stays in the prompt when Enter is not safe" {
         // It is not pasted a second time.
         a.send_requests()
         a.send_notes()
-        assert a.tasks.is_empty() && !a.sending
+        assert a.tasks.is_empty() && a.sending.is_empty()
     }
 }
 
@@ -678,6 +678,57 @@ test "a restart brings the view back" {
         let c = two_files()
         c.restore_state(file)
         assert c.notice is .None && c.context == 3
+    }
+}
+
+/// The app after a restart, from the state in the file.
+fn restarted(a: ribbon.ui.App, outcome: Option<ribbon.ui.Outcome>) -> ribbon.ui.App needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.NotFound } {
+    let .Some(.Restart { file }) = outcome else { fail std.NotFound {} }
+    let b = two_files()
+    b.notes_file = a.notes_file.clone()
+    b.restartable = true
+    b.load_notes()
+    b.restore_state(file)
+    b
+}
+
+test "a restart keeps the requests that wait for Claude" {
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Fixed(environment([("PATH", "/bin"), ("REX_BLOCK", "b1")])?) } {
+        let a = ask_in_rex()?
+        a.restartable = true
+        // The restart waits for the search and then the paste, which finds Claude at work.
+        assert a.restart() is .None && a.restart_due() is .None
+        find_panes(mut a, [pane("claude")])?
+        assert a.restart_due() is .None
+        let _ = paste(mut a, .Ok(.NotReady(.Works)))?
+        let b = restarted(a, a.restart_due())?
+        assert b.to_send == ["n1700000000000"] && ribbon.notes.taken(b.notes_file).len() == 1
+        b.send_requests()
+        assert paste(mut b, .Ok(.Sent))?.starts_with("question n1700000000000")
+        // Once sent, it is not sent again.
+        let c = restarted(b, b.restart())?
+        assert c.to_send.is_empty() && ribbon.notes.taken(c.notes_file).len() == 1
+    }
+}
+
+test "a restart during a paste waits, and a second Ctrl-R leaves the request open" {
+    provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Fixed(environment([("PATH", "/bin"), ("REX_BLOCK", "b1")])?) } {
+        let a = ask_in_rex()?
+        a.restartable = true
+        find_panes(mut a, [pane("claude")])?
+        assert a.restart() is .None
+        // The person must see that Enter is missing.
+        let _ = paste(mut a, .Ok(.NoEnter("Claude is busy")))?
+        assert a.restart_due() is .None && failed(a) && !a.restarting
+
+        let b = ask_in_rex()?
+        b.restartable = true
+        find_panes(mut b, [pane("claude")])?
+        assert b.restart() is .None
+        let c = restarted(b, b.restart())?
+        assert c.to_send.is_empty() && ribbon.notes.taken(c.notes_file).is_empty()
+        c.send_notes()
+        assert !c.sending.is_empty()
     }
 }
 
