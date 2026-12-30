@@ -4,6 +4,11 @@ A side-by-side terminal diff viewer in the style of IntelliJ. Curved ribbons joi
 blocks on the two sides. The two sides scroll together, so unchanged lines always sit on the
 same row.
 
+![Scrolling through a diff in ribbon, with curved ribbons between the two sides](docs/ribbons.gif)
+
+The ribbons were inspired by [Akshay Oppiliappan's plugin](https://x.com/oppili/status/2125347395818950756)
+for [Hunk](https://github.com/modem-dev/hunk), which lines up changes like IntelliJ does.
+
 The ribbons use the Kitty graphics protocol (Kitty, Ghostty, WezTerm, Rex). Other terminals and
 tmux get a half-block approximation.
 
