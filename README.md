@@ -85,13 +85,17 @@ When stdout is not a terminal, ribbon prints a plain unified diff.
 ### Scopes
 
 The row at the top says what ribbon compares, and changes it without a restart:
-`uncommitted · branch · last turn · commits`. Press `Shift-Tab` for the next one or its number, or
+`uncommitted · branch · turns · commits`. Press `Shift-Tab` for the next one or its number, or
 click it. Paths and options from the command line stay.
 
 - `branch` starts where the branch left the main branch, and goes up to the working tree.
-- `last turn` shows only what Claude or Codex changed in its last turn, with new files. It needs Rex,
-  which tells ribbon when a turn begins. ribbon then keeps the state of the files in git's object store.
-  Your index and branches do not change. A turn that begins while no ribbon is open is not seen.
+- `turns` shows only what Claude or Codex changed in its last turn, with new files. Press its number
+  again for a list of the earlier turns: `Enter` for one turn, or `v` first for a range. What you
+  change yourself before the next turn is part of the turn.
+
+  It needs Rex, which tells ribbon when a turn begins. ribbon then keeps the state of the files in
+  git's object store, for two weeks and up to 100 turns. Your index and branches do not change. A turn
+  that begins while no ribbon is open is not seen.
 - `commits` (also `C`) opens a list. Press `Enter` for one commit, or `v` first for a range.
 
 If a scope has no changes, the old one stays on screen.

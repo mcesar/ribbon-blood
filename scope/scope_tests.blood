@@ -9,7 +9,7 @@ fn names(move args: Vec<str>, staged: bool, in_rex: bool) -> str {
 }
 
 test "names what ribbon was started with only when no scope is the same" {
-    assert names([], false, true) == "uncommitted, branch, last turn, commits"
+    assert names([], false, true) == "uncommitted, branch, turns, commits"
     assert names(["HEAD", "--", "src"], false, false) == "uncommitted, branch, commits"
     // With something staged, a plain ribbon leaves it out.
     assert names([], true, false) == "unstaged, uncommitted, branch, commits"
@@ -46,7 +46,7 @@ test "scopes and turns of a real repository" {
         let own = ribbon.scope.commits()?
         assert own.len() == 1 && own[0].summary == "second" && own[0].author == "T"
         let head = own[0].clone()
-        assert revisions(.Commits, launch, top, .Some(ribbon.scope.Picked { oldest: head.clone(), newest: head.clone() })) == "$first ${head.id} -- a.txt | commit ${head.short_id()} second"
+        assert revisions(.Commits, launch, top, .Some(.Commits { oldest: head.clone(), newest: head.clone() })) == "$first ${head.id} -- a.txt | commit ${head.short_id()} second"
         assert revisions(.Turn, launch, top, .None).starts_with("error no turn seen yet")
 
         // A turn starts from the files on disk: a new file from before it is not part of it.
@@ -61,14 +61,45 @@ test "scopes and turns of a real repository" {
         assert std.text.join([f.new_name.clone() for f in loaded.files], " ") == "a.txt made.txt"
         assert loaded.files[1].path == .Some(std.path.join(top, "made.txt"))
         assert loaded.files[0].model.blocks.len() == 1
+
+        // The next turn makes the first one an earlier turn, with its own files.
+        ribbon.turns.begin_at(top, std.sys.Clock.wall().ns / 1_000_000 + 60_000)?
+        assert ribbon.turns.list(top)?.len() == 1
+        sh(top, "echo more >> made.txt; rm new.txt; echo é > 'é ü.txt'")?
+        let turns = ribbon.turns.list(top)?
+        assert std.text.join([std.text.join(t.files, " ") for t in turns], " | ") == "made.txt new.txt é ü.txt | a.txt made.txt"
+        assert turns[0].to is .None && turns[1].to == .Some(turns[0].from.clone())
+        let pick: fn(ribbon.turns.Turn, ribbon.turns.Turn) -> Option<ribbon.scope.Picked> = { oldest, newest => .Some(.Turns { oldest: oldest.clone(), newest: newest.clone() }) }
+        let (earlier, name) = ribbon.scope.options(.Turn, whole, top, pick(turns[1], turns[1]))?
+        assert !earlier.turn && name == "an earlier turn of the agent"
+        let then = ribbon.source.load(earlier, ribbon.highlight.Highlighter.terminal(), false)?
+        assert std.text.join([f.new_name.clone() for f in then.files], " ") == "a.txt made.txt"
+        assert std.text.from_utf8_lossy(then.pairs[1].new) == "made\n"
+        // A range that ends with the newest turn goes up to the files on disk.
+        let (all, _) = ribbon.scope.options(.Turn, whole, top, pick(turns[1], turns[0]))?
+        assert all.turn && all.since == .Some(turns[1].from.clone())
+        let both = ribbon.source.load_turn(all, ribbon.highlight.Highlighter.terminal())?
+        assert both.files.len() == 4
         assert !sh(top, "ls .git")?.contains("ribbon-1")
     }
 }
 
-test "a turn that changed nothing keeps the one before it" {
+fn kept(turns: ribbon.turns.Turns) -> str { std.text.join(["${s.tree}@${s.began}" for s in turns.states], " ") }
+
+test "keeps where each turn began, except turns that changed nothing and old ones" {
     let one = ribbon.turns.next_turns(ribbon.turns.Turns {}, "t1", 10)
     let two = ribbon.turns.next_turns(one, "t2", 20)
-    assert two.last == "t1" && two.pending == "t2" && two.began == 20
-    let same = ribbon.turns.next_turns(two, "t2", 30)
-    assert same.last == "t1" && same.pending == "t2" && same.began == 30
+    assert kept(two) == "t1@10 t2@20"
+    assert kept(ribbon.turns.next_turns(two, "t2", 30)) == "t1@10 t2@30"
+    let two_weeks: i64 = 14 * 86_400_000
+    assert kept(ribbon.turns.next_turns(two, "t3", two_weeks + 15)) == "t2@20 t3@${two_weeks + 15}"
+    let many = two
+    for i in 0..150 { many = ribbon.turns.next_turns(many, "m$i", 40) }
+    assert many.states.len() == 100 && many.states[99].tree == "m149"
+}
+
+test "a turn whose trees git deleted has no files" {
+    let pairs = [("a", "b"), ("b", "c"), ("c", "d")]
+    let found = ribbon.turns.split_changed("a b\nx.ts\ny z.ts\nc d\nw.ts\n", pairs)
+    assert std.text.join([std.text.join(f, ",") for f in found], "|") == "x.ts,y z.ts||w.ts"
 }

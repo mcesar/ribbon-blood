@@ -18,9 +18,9 @@ pub fn draw_boxes(mut buf: Buffer, a: App, area: Rect) {
         .Files { selected, filter } => draw_picker(mut buf, a, area, selected, filter),
         .Find => draw_find(mut buf, a),
         .Commits(list) => {
-            let title = if list.from.is_some() { " commits  (↑/↓ how far, Enter show them, v start again, Esc close)" } else { " commits  (Enter show one, v start a range, Esc close)" }
-            draw_list(mut buf, a, area, title, a.commit_rows(list), list.selected)
+            draw_list(mut buf, a, area, list.rows.title("commits"), a.commit_rows(list), list.rows.selected)
         }
+        .Turns(list) => draw_list(mut buf, a, area, list.rows.title("turns that changed files"), a.turn_rows(list), list.rows.selected),
         _ => (),
     }
     if a.pane_choice is .Some(choice) {
@@ -32,10 +32,15 @@ pub fn draw_boxes(mut buf: Buffer, a: App, area: Rect) {
     if a.open is .Help { first, filter } { draw_help(mut buf, a, area, first, filter) }
 }
 
+/// The title of a list of `what`, with its keys.
+priv fn PickedRows.title(p: PickedRows, what: str) -> str {
+    " $what  (${if p.from.is_some() { "↑/↓ how far, Enter show them, v start again" } else { "Enter show one, v start a range" }}, Esc close)"
+}
+
 /// Whether a box covers the ribbon column, so its image must come down.
 pub fn App.covers_ribbons(a: App) -> bool {
     a.definition.is_some() || a.pane_choice.is_some() || match a.open {
-        .Files { .. } | .Find | .Commits(_) | .Help { .. } | .Repeats(_) | .History(_) | .Notes(_) | .Draft(_) => true,
+        .Files { .. } | .Find | .Commits(_) | .Turns(_) | .Help { .. } | .Repeats(_) | .History(_) | .Notes(_) | .Draft(_) => true,
         .Nothing | .CopyMenu | .ExplainMenu | .Goto(_) | .Review(_) => false,
     }
 }

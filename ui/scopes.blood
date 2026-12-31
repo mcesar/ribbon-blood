@@ -10,14 +10,48 @@ pub struct Scoped {
     pub signature: str
     pub old_revision: Option<str>
     pub new_revision: Option<str>
+    /// When the picked turns began, in seconds since 1970.
+    pub began: Option<i64> = .None
 }
 
 /// The commits to pick from.
 pub struct CommitList {
     pub commits: Vec<ribbon.scope.Commit>
+    pub rows: PickedRows = PickedRows {}
+}
+
+/// The agent's turns to pick from.
+pub struct TurnList {
+    pub turns: Vec<ribbon.turns.Turn>
+    pub rows: PickedRows = PickedRows {}
+}
+
+/// The rows picked in a list, the newest first: the selected one, or all from where `v` was pressed.
+pub struct PickedRows {
     pub selected: u64 = 0
     /// Where a range started, after `v`.
     pub from: Option<u64> = .None
+}
+
+/// The first and the last row picked.
+fn PickedRows.ends(p: PickedRows) -> (u64, u64) {
+    let from = p.from ?? p.selected
+    (std.num.min(from, p.selected), std.num.max(from, p.selected))
+}
+
+/// A key that moves in a list of `count` rows, or starts a range.
+fn PickedRows.apply(mut p: PickedRows, key: Key, count: u64) {
+    if key.code == 'v' {
+        p.from = if p.from.is_some() { .None } else { .Some(p.selected) }
+    } else {
+        p.selected = list_move(key, p.selected, count, false) ?? p.selected
+    }
+}
+
+/// What stands before a row: a bar when a range holds it.
+fn PickedRows.mark(p: PickedRows, row: u64) -> str {
+    let (first, last) = p.ends()
+    if p.from.is_some() && row >= first && row <= last { "▌" } else { " " }
 }
 
 /// What the thread that reads the files must do next.
@@ -36,10 +70,11 @@ pub fn read_scope(kind: ribbon.scope.Kind, launch: ribbon.source.Options, top: s
         ribbon.scope.Error { message } => fail Error { message }
     }
     let loaded = read_source(source, highlighter, false) catch { ribbon.source.Error { message } => fail Error { message } }
-    // git blames commits, not the bare trees of a turn.
-    let old_revision: Option<str> = if source.turn { .None } else { ribbon.source.old_revision(source) }
-    let new_revision: Option<str> = if source.turn { .None } else { ribbon.source.new_revision(source) }
-    Scoped { compared, files: loaded.files.clone(), signature: loaded.signature.clone(), old_revision, new_revision, source }
+    // git blames commits, not the bare trees of a turn. A turn that is over has its files in its tree.
+    let old_revision: Option<str> = if kind is .Turn { .None } else { ribbon.source.old_revision(source) }
+    let new_revision: Option<str> = if picked is .Some(.Turns { newest, .. }) { newest.to.clone() } else if kind is .Turn { .None } else { ribbon.source.new_revision(source) }
+    let began: Option<i64> = if picked is .Some(.Turns { oldest, .. }) { .Some(oldest.began) } else { .None }
+    Scoped { compared, files: loaded.files.clone(), signature: loaded.signature.clone(), old_revision, new_revision, began, source }
 }
 
 /// Reads the files of any source.
@@ -49,13 +84,17 @@ pub fn read_source(source: ribbon.source.Options, highlighter: ribbon.highlight.
     if source.turn { ribbon.source.load_turn(source, highlighter)? } else { ribbon.source.load(source, highlighter, report)? }
 }
 
-/// Goes to a tab of the row at the top. The commits open their list first.
+/// Goes to a tab of the row at the top. The commits open their list first, and the turns open theirs
+/// when the tab is chosen again.
 pub fn App.choose_tab(mut a: App, tab: u64) {
     let .Some(chosen) = a.tabs.get_view(tab) else { return }
+    let again = a.tab_tried == tab
     a.tab_tried = tab
     if chosen.kind is .Commits {
         if a.start_job("listing the commits") is .Some(job) { a.tasks.push(.ListCommits { job }) }
-    } else if tab == a.tab {
+    } else if chosen.kind is .Turn && again {
+        if a.start_job("listing the turns") is .Some(job) { a.tasks.push(.ListTurns { job, top: a.top.clone() }) }
+    } else if tab == a.tab && a.turns_began.is_none() {
         a.say("this is ${a.compared ?? chosen.label.clone()}")
     } else {
         a.ask_scope(tab, .None)
@@ -84,7 +123,7 @@ pub fn App.take_scope(mut a: App, tab: u64, move scoped: Result<Scoped, str>) ne
         .Err(message) => return a.fail(message),
     }
     if next.files.is_empty() { return a.say("no changes: ${next.compared}") }
-    let Scoped { source, compared, files, signature, old_revision, new_revision } = move next
+    let Scoped { source, compared, files, signature, old_revision, new_revision, began } = move next
     a.tab = tab
     a.source_id += 1
     a.next_read = .Some(.Watch { id: a.source_id, source, signature })
@@ -92,6 +131,7 @@ pub fn App.take_scope(mut a: App, tab: u64, move scoped: Result<Scoped, str>) ne
     a.compared = .Some(compared)
     a.old_revision = old_revision
     a.new_revision = new_revision
+    a.turns_began = began
     // Rows, folds and marks belong to the files that go.
     a.opened = []
     a.selection = .None
@@ -121,33 +161,71 @@ pub fn App.take_commits(mut a: App, move commits: Result<Vec<ribbon.scope.Commit
 pub fn App.apply_commit_list(mut a: App, key: Key) {
     let .Commits(list) = a.take_open() else { return }
     if key.code == ui.tokens.KEY_ENTER {
-        // The newest commit is the first.
-        let from = list.from ?? list.selected
-        let (first, last) = (std.num.min(from, list.selected), std.num.max(from, list.selected))
-        let picked = ribbon.scope.Picked { newest: list.commits[first].clone(), oldest: list.commits[last].clone() }
+        let (first, last) = list.rows.ends()
+        let picked = ribbon.scope.Picked.Commits { newest: list.commits[first].clone(), oldest: list.commits[last].clone() }
         if a.tabs.find_index({ t => t.kind is .Commits }) is .Some(tab) { a.ask_scope(tab, .Some(picked)) }
         return
     }
     if key.closes_list('C') { return }
-    if key.code == 'v' {
-        list.from = if list.from.is_some() { .None } else { .Some(list.selected) }
-    } else {
-        list.selected = list_move(key, list.selected, list.commits.len(), false) ?? list.selected
-    }
+    list.rows.apply(key, list.commits.len())
     a.open = .Commits(move list)
+}
+
+pub fn App.take_turns(mut a: App, move turns: Result<Vec<ribbon.turns.Turn>, str>) {
+    match move turns {
+        .Ok(list) => { if list.is_empty() { a.say("no turn that changed something") } else { a.open = .Turns(TurnList { turns: list }) } }
+        .Err(message) => a.fail(message.clone()),
+    }
+}
+
+/// A key in the list of turns.
+pub fn App.apply_turn_list(mut a: App, key: Key) {
+    let .Turns(list) = a.take_open() else { return }
+    if key.code == ui.tokens.KEY_ENTER {
+        let .Some(tab) = a.tabs.find_index({ t => t.kind is .Turn }) else { return }
+        let (first, last) = list.rows.ends()
+        let newest = list.turns[first].clone()
+        // The newest one alone is the last turn, which follows the agent.
+        let picked: Option<ribbon.scope.Picked> = if last == first && newest.to.is_none() { .None } else { .Some(.Turns { oldest: list.turns[last].clone(), newest }) }
+        return a.ask_scope(tab, move picked)
+    }
+    // The number of the tab that opened it.
+    if key.closes_list('1' + a.tab_tried.to_u32()) { return }
+    list.rows.apply(key, list.turns.len())
+    a.open = .Turns(move list)
+}
+
+/// How long ago a time was, in seconds since 1970.
+pub fn App.age(a: App, time: i64) -> str {
+    let seconds = std.num.max(a.now - time, 0)
+    if seconds < 86_400 { ribbon.status.ago(seconds.to_u64()) } else { ribbon.history.age(time, a.now) }
+}
+
+/// The turns, for the box.
+fn App.turn_rows(a: App, list: TurnList) -> Vec<Vec<Span>> {
+    let muted = Style {}.with_fg(a.theme.muted())
+    [
+        {
+            let t: view ribbon.turns.Turn = list.turns[i]
+            let count = t.files.len()
+            [
+                styled("${list.rows.mark(i)}${pad_right(a.age(t.began), 15)}", Style {}.with_fg(YELLOW)),
+                styled(pad_right("$count ${plural(count, "file")}", 11), muted),
+                styled(std.text.join([(std.path.file_name(f) ?? f.clone()) for f in t.files], ", "), Style {}),
+            ]
+        }
+        for i in 0..list.turns.len()
+    ]
 }
 
 /// The commits, for the box.
 fn App.commit_rows(a: App, list: CommitList) -> Vec<Vec<Span>> {
     let muted = Style {}.with_fg(a.theme.muted())
-    let from = list.from ?? list.selected
-    let (first, last) = (std.num.min(from, list.selected), std.num.max(from, list.selected))
     [
         {
             let c: view ribbon.scope.Commit = list.commits[i]
-            let mark = if list.from.is_some() && i >= first && i <= last { "▌" } else { " " }
             [
-                styled("$mark${c.short_id()}  ", Style {}.with_fg(YELLOW)),
+                styled("${list.rows.mark(i)}${c.short_id()}  ", Style {}.with_fg(YELLOW)),
                 styled(pad_right(ribbon.history.age(c.time, a.now), 14), muted),
                 styled("${pad_right(ribbon.select.slice_columns(c.author, 0, 18), 18)} ", muted),
                 styled(c.summary, Style {}),

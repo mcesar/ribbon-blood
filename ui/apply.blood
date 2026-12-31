@@ -107,6 +107,7 @@ priv fn App.apply_key(mut a: App, key: Key) -> Option<Outcome> needs { std.sys.C
         _ if a.pane_choice.is_some() => a.apply_pane_choice(key),
         .Repeats(_) => a.apply_repeat_list(key),
         .Commits(_) => a.apply_commit_list(key),
+        .Turns(_) => a.apply_turn_list(key),
         .Notes(_) => a.apply_note_list(key),
         .Draft(_) => a.apply_draft_key(key),
         .Goto(_) => a.apply_goto_key(key),

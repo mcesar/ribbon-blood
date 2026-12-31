@@ -23,7 +23,7 @@ priv fn App.status_message(a: App, panel: Style) -> Option<(Style, str)> {
         .CopyMenu => return .Some((asking, " copy:  p path  a absolute path  f file name  l path:line  c change   Esc cancel")),
         .Draft(_) if a.notice is .None => return .Some((panel, " typing a note")),
         .Goto(text) => return .Some((panel, " :$text█   line: 42  lines: 40-52  old side: o42  other file: main.rs:42   Enter go  Esc cancel")),
-        .Nothing | .Files { .. } | .Find | .Commits(_) | .Help { .. } | .Repeats(_) | .History(_) | .Notes(_) | .Draft(_) => (),
+        .Nothing | .Files { .. } | .Find | .Commits(_) | .Turns(_) | .Help { .. } | .Repeats(_) | .History(_) | .Notes(_) | .Draft(_) => (),
     }
     if a.job is .Some(job) { return .Some((panel, " ${a.spinner()} ${job.label}…   Esc stop waiting")) }
     if a.notice is .Some(n) {
@@ -88,7 +88,10 @@ priv fn App.status_pieces(a: App, file: u64, style: Style) -> Vec<ribbon.status.
     if a.focus() is .Some((f, line)) && f == file {
         out.push(text_piece(4, style, "line ${line + 1}"))
     }
-    if a.compared is .Some(text) { out.push(text_piece(5, style, text.clone())) }
+    if a.compared is .Some(text) {
+        let began = if a.turns_began is .Some(time) { ", began ${a.age(time)}" } else { "" }
+        out.push(text_piece(5, style, "$text$began"))
+    }
     let selected = a.selected_lines().len()
     if selected > 0 { out.push(text_piece(8, style, "$selected ${plural(selected, "line")} selected")) }
     if a.word is .Some(w) {

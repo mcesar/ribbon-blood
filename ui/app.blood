@@ -109,6 +109,8 @@ pub enum Open {
     Repeats { list: RepeatList }
     /// The commits to pick a scope from.
     Commits { list: CommitList }
+    /// The agent's turns to pick from.
+    Turns { list: TurnList }
     History { list: HistoryList }
     /// The selected row of the list of notes.
     Notes { selected: u64 }
@@ -236,6 +238,8 @@ pub struct App {
     pub reviewed_file: str
     pub old_revision: Option<str>
     pub new_revision: Option<str>
+    /// When the picked turns on screen began, in seconds since 1970; `.None` for the last turn.
+    pub turns_began: Option<i64> = .None
     pub recent_days: u64
     pub coverage_file: Option<str>
     /// The coverage file is older than a changed file: its marks may be wrong.

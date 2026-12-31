@@ -1,5 +1,5 @@
-/// Remembers the files as they were when an agent began a turn, so a review can show only what the
-/// last turn changed. Rex says when an agent goes from rest to work; then git writes the working
+/// Remembers the files as they were each time an agent began a turn, so a review can show only what
+/// one turn changed. Rex says when an agent goes from rest to work; then git writes the working
 /// tree, new files included, as a tree. No branch, commit or index of the person changes.
 namespace ribbon.turns
 
@@ -8,15 +8,39 @@ pub struct Error { pub message: str }
 /// Kept in git's own folder of the worktree. Every ribbon on the worktree writes it.
 @derive(std.Json)
 struct Turns {
-    /// The files when the last turn that changed something, before `pending`, began.
-    @std.Json(omit_empty)
-    last: str = ""
-    /// The files when the newest turn began.
-    @std.Json(omit_empty)
-    pending: str = ""
-    /// When that was, in milliseconds since 1970.
-    began: i64 = 0
+    /// The oldest first. Each one differs from the one before it.
+    states: Vec<State> = []
 }
+
+/// The files when a turn began.
+@derive(std.Json)
+struct State {
+    tree: str
+    /// In milliseconds since 1970.
+    began: i64
+}
+
+fn Turns.newest(t: Turns) -> Option<State> { t.states.get_cloned(t.states.len().wrapping_sub(1)) }
+
+/// A turn that changed something. What the person changed before the next turn is part of it.
+pub struct Turn {
+    /// The files when it began.
+    pub from: str
+    /// The files when the next one began; `.None` for the newest turn, which goes up to the files on
+    /// disk.
+    pub to: Option<str>
+    /// In seconds since 1970.
+    pub began: i64
+    pub files: Vec<str>
+}
+
+/// The most turns kept.
+const MOST_TURNS: u64 = 100
+
+/// git deletes objects that no branch holds after two weeks, so older turns cannot be shown.
+const KEPT_MS: i64 = 14 * 86_400_000
+
+const NONE_SEEN: str = "no turn seen yet: ribbon notes where a turn begins while it is open"
 
 /// Two ribbons see the same turn begin: the second one within this time does nothing.
 const SAME_TURN_MS: i64 = 3_000
@@ -63,27 +87,87 @@ priv fn load(file: str) -> Turns needs { std.sys.Fs } {
 
 /// Keeps the files as they are now: a turn begins.
 pub fn begin(top: str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Error } {
-    let now = std.sys.Clock.wall().ns / 1_000_000
+    begin_at(top, std.sys.Clock.wall().ns / 1_000_000)?
+}
+
+/// `now` is in milliseconds since 1970.
+fn begin_at(top: str, now: i64) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Error } {
     let file = git_path(top, "ribbon-turns.json")?
     let before = load(file)
-    if now - before.began < SAME_TURN_MS { return }
+    if before.newest() is .Some(newest) && now - newest.began < SAME_TURN_MS { return }
     let tree = snapshot(top)?
     let next = next_turns(before, tree, now)
     std.sys.Fs.write_atomic(file, std.json.encode_pretty(next)) catch { e => fail Error { message: "cannot write $file: $e" } }
 }
 
-/// A turn that changed nothing, such as an answer to a question, does not push out the one before it.
+/// Adds the files as they are now. A turn that changed nothing, such as an answer to a question, does
+/// not count: the next one takes its place.
 fn next_turns(before: Turns, tree: str, now: i64) -> Turns {
-    if tree == before.pending { return Turns { began: now, ..before.clone() } }
-    Turns { last: before.pending.clone(), pending: tree.clone(), began: now }
+    let same = before.newest() is .Some(newest) && newest.tree == tree
+    let count = before.states.len() - (if same { 1 } else { 0 })
+    let states = [s.clone() for s in before.states[..count] if now - s.began < KEPT_MS]
+    states.push(State { tree: tree.clone(), began: now })
+    let extra = states.len().saturating_sub(MOST_TURNS)
+    Turns { states: states.slice(extra, states.len()) }
 }
 
-/// The two trees to compare for the last turn that changed something.
-pub fn last_turn(top: str) -> Vec<str> needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Error } {
-    let turns = load(git_path(top, "ribbon-turns.json")?)
-    if turns.pending.is_empty() { fail Error { message: "no turn seen yet: ribbon notes where a turn begins while it is open" } }
+/// The two trees to compare for the last turn that changed something, or for all that changed since
+/// the tree `since`.
+pub fn last_turn(top: str, since: Option<str>) -> Vec<str> needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Error } {
+    if since is .Some(tree) { return [tree.clone(), snapshot(top)?] }
+    let states = load(git_path(top, "ribbon-turns.json")?).states
+    if states.is_empty() { fail Error { message: NONE_SEEN.clone() } }
     let now = snapshot(top)?
-    if now != turns.pending { return [turns.pending.clone(), now] }
-    if turns.last.is_empty() { fail Error { message: "the agent changed nothing yet in this turn" } }
-    [turns.last.clone(), now]
+    let newest = states.len() - 1
+    if now != states[newest].tree { return [states[newest].tree.clone(), now] }
+    if newest == 0 { fail Error { message: "the agent changed nothing yet in this turn" } }
+    [states[newest - 1].tree.clone(), now]
+}
+
+/// The turns that changed something, the newest first.
+pub fn list(top: str) -> Vec<Turn> needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Error } {
+    let states = load(git_path(top, "ribbon-turns.json")?).states
+    if states.is_empty() { fail Error { message: NONE_SEEN.clone() } }
+    let ends = [s.tree.clone() for s in states[1..]]
+    ends.push(snapshot(top)?)
+    let changed = changed_files(top, [(states[i].tree.clone(), ends[i].clone()) for i in 0..states.len()])?
+    let now = ends[ends.len() - 1].clone()
+    let turns: Vec<Turn> = []
+    for back in 1..=states.len() {
+        let i = states.len() - back
+        // A turn whose trees git deleted has no files here either.
+        if changed[i].is_empty() { continue }
+        let to: Option<str> = if turns.is_empty() && ends[i] == now { .None } else { .Some(ends[i].clone()) }
+        turns.push(Turn { from: states[i].tree.clone(), to, began: states[i].began / 1000, files: changed[i].clone() })
+    }
+    turns
+}
+
+/// The files that differ between the two trees of each pair, with one git for all of them.
+priv fn changed_files(top: str, pairs: [(str, str)]) -> Vec<Vec<str>> needs { std.sys.Process } fails { Error } {
+    let input = std.text.join(["${p.0} ${p.1}\n" for p in pairs], "")
+    let cmd = ribbon.git.command(top, ["-c", "core.quotePath=false", "diff-tree", "--stdin", "-r", "--name-only"])
+    let output = ribbon.git.run_with_input(cmd, std.bytes.of_str(input)) catch {
+        e => fail Error { message: "cannot run git: $e" }
+    }
+    split_changed(std.text.from_utf8_lossy(output.stdout), pairs)
+}
+
+/// git writes each pair as it was asked, then its files. It leaves out a pair with a tree it no longer
+/// has.
+fn split_changed(output: str, pairs: [(str, str)]) -> Vec<Vec<str>> {
+    let found: Vec<Vec<str>> = [[] for _ in pairs]
+    // The pair whose files come now, and where to look for the next one.
+    let current: u64 = 0
+    let next: u64 = 0
+    for line in ribbon.model.split_lines(output) {
+        let ahead = pairs[next..].find_index({ p => line == "${p.0} ${p.1}" })
+        if ahead is .Some(skipped) {
+            current = next + skipped
+            next = current + 1
+        } else {
+            found[current].push(line.clone())
+        }
+    }
+    found
 }

@@ -139,6 +139,7 @@ pub fn keys() -> Vec<KeyGroup> {
                 key("f, Tab", "file list (type to filter); ●2 is a file with 2 notes"),
                 key("o", "find a file or a line of code in the whole repository; Tab switches (also from /)"),
                 key("Shift-Tab, 1-5", "another scope: uncommitted, the branch, the agent's last turn, commits (or click its name)"),
+                key("3 again", "on the agent's last turn: pick an earlier turn, or a range with v"),
                 key("C", "pick a commit, or a range with v"),
                 key("m", "on moved code: go to the other end of the move"),
                 key("r", "on a repeated edit: list every place it is made"),

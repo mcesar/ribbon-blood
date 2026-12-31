@@ -1,5 +1,5 @@
 /// The scopes a review can switch between without a restart: what is not committed, the whole
-/// branch, the agent's last turn, or some commits.
+/// branch, turns of the agent, or some commits.
 namespace ribbon.scope
 
 @derive(Copy, Eq)
@@ -10,7 +10,7 @@ pub enum Kind {
     Uncommitted
     /// Where the branch left the main branch, against the working tree.
     Branch
-    /// Before the agent's last turn, against the working tree.
+    /// Before the agent's last turn, against the working tree, or earlier turns picked from a list.
     Turn
     /// Commits picked from a list.
     Commits
@@ -33,10 +33,10 @@ pub struct Commit {
     pub summary: str
 }
 
-/// Commits next to each other, picked from the list.
-pub struct Picked {
-    pub oldest: Commit
-    pub newest: Commit
+/// What was picked from a list: one row, or rows next to each other.
+pub enum Picked {
+    Commits { oldest: Commit, newest: Commit }
+    Turns { oldest: ribbon.turns.Turn, newest: ribbon.turns.Turn }
 }
 
 const EMPTY_TREE: str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -55,7 +55,7 @@ pub fn tabs(launch: ribbon.source.Options, label: str, staged: bool, in_rex: boo
     tabs.push(Tab { kind: .Uncommitted, label: "uncommitted" })
     tabs.push(Tab { kind: .Branch, label: "branch" })
     // Rex says when a turn begins.
-    if in_rex { tabs.push(Tab { kind: .Turn, label: "last turn" }) }
+    if in_rex { tabs.push(Tab { kind: .Turn, label: "turns" }) }
     tabs.push(Tab { kind: .Commits, label: "commits" })
     tabs
 }
@@ -63,6 +63,9 @@ pub fn tabs(launch: ribbon.source.Options, label: str, staged: bool, in_rex: boo
 /// What to read for a scope, and what the status line says it compares. Paths, patterns and what to
 /// ignore stay as ribbon was started with.
 pub fn options(kind: Kind, launch: ribbon.source.Options, top: str, picked: Option<Picked>) -> (ribbon.source.Options, str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Error } {
+    // The turns whose files are read again up to now, and the tree they start from.
+    let live = kind is .Turn
+    let since: Option<str> = .None
     let (revisions, compared): (Vec<str>, str) = match kind {
         .Launch => return (launch.clone(), ribbon.source.compared_label(launch) ?? ""),
         .Uncommitted => (["HEAD"], "HEAD → working tree"),
@@ -72,25 +75,37 @@ pub fn options(kind: Kind, launch: ribbon.source.Options, top: str, picked: Opti
             ([start], "$base → working tree")
         }
         .Turn => {
-            let trees = ribbon.turns.last_turn(top) catch { ribbon.turns.Error { message } => fail Error { message } }
-            // What the turn changed is told apart from what was there by the tree before it.
-            ([trees[0].clone()], "before the agent's last turn → now")
+            if picked is .Some(.Turns { oldest, newest }) {
+                let one = oldest.from == newest.from
+                if newest.to is .Some(to) {
+                    live = false
+                    ([oldest.from.clone(), to.clone()], if one { "an earlier turn of the agent" } else { "earlier turns of the agent" })
+                } else {
+                    since = .Some(oldest.from.clone())
+                    ([oldest.from.clone()], "the agent's last turns → now")
+                }
+            } else {
+                let trees = ribbon.turns.last_turn(top, .None) catch { ribbon.turns.Error { message } => fail Error { message } }
+                // What the turn changed is told apart from what was there by the tree before it.
+                ([trees[0].clone()], "before the agent's last turn → now")
+            }
         }
         .Commits => {
-            let .Some(p) = picked else { fail Error { message: "no commit picked" } }
+            let .Some(.Commits { oldest, newest }) = picked else { fail Error { message: "no commit picked" } }
             // A root commit has no parent: compare with the empty tree.
-            let before = git(["rev-parse", "--verify", "--quiet", "${p.oldest.id}^"]) ?? EMPTY_TREE.clone()
-            let name = if p.oldest.id == p.newest.id { "commit ${p.newest.short_id()} ${p.newest.summary}" } else {
-                "commits ${p.oldest.short_id()} to ${p.newest.short_id()}"
+            let before = git(["rev-parse", "--verify", "--quiet", "${oldest.id}^"]) ?? EMPTY_TREE.clone()
+            let name = if oldest.id == newest.id { "commit ${newest.short_id()} ${newest.summary}" } else {
+                "commits ${oldest.short_id()} to ${newest.short_id()}"
             }
-            ([before, p.newest.id.clone()], name)
+            ([before, newest.id.clone()], name)
         }
     }
     let args = revisions
     args.append_move(launch.args.slice(ribbon.source.before_dashes(launch.args).len(), launch.args.len()))
     let next = launch.clone()
     next.args = args
-    next.turn = kind is .Turn
+    next.turn = live
+    next.since = since
     // New files count when git is asked about a turn: the turn can have made them.
     if next.turn { next.untracked = true }
     (next, compared)

@@ -108,7 +108,7 @@ priv fn App.saved_state(a: App) -> SavedState {
         context: a.context,
         tour_stop: a.tour_stop,
         tour_step: a.tour_step,
-        // Picked commits are not kept.
+        // Picked commits are not kept, and picked turns come back as the last one.
         tab: if a.tabs.get_view(a.tab) is .Some(t) && t.kind is .Commits { 0 } else { a.tab },
         agent_pane: a.agent_pane.clone(),
     }

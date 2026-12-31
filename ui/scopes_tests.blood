@@ -16,7 +16,7 @@ test "the row at the top names the scopes, and a scope replaces the files" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
         let a = scoped_app()
         let rows = ribbon.ui.tests.screen_of(mut a, 140, 24)
-        assert rows[0] == " uncommitted · branch · last turn · commits" && rows[1].contains("src/a.ts")
+        assert rows[0] == " uncommitted · branch · turns · commits" && rows[1].contains("src/a.ts")
         press_with(mut a, ui.tokens.KEY_TAB, terminal.MOD_SHIFT)
         assert a.tasks.len() == 1 && a.tasks[0] is .Scope { job, tab, kind, .. } && job == 1 && tab == 1 && kind is .Branch
         keys(mut a, "vj")
@@ -63,8 +63,55 @@ test "picks one commit, or a range" {
         let rows = ribbon.ui.tests.screen_of(mut a, 140, 24)
         assert rows.any({ r => r.contains("▌c2") }) && rows.any({ r => r.contains("▌c1") }) && !rows.any({ r => r.contains("▌c3") })
         press(mut a, ui.tokens.KEY_ENTER)
-        assert a.tasks[1] is .Scope { kind, picked: .Some(p), .. } && kind is .Commits && p.oldest.id == "c1" && p.newest.id == "c2"
+        assert a.tasks[1] is .Scope { kind, picked: .Some(.Commits { oldest, newest }), .. } && kind is .Commits && oldest.id == "c1" && newest.id == "c2"
         a.take(.ListCommits { job: 9, commits: .Ok([commit("c3")]) })
+        assert a.open is .Nothing
+    }
+}
+
+fn turn(from: str, move to: Option<str>, began: i64) -> ribbon.turns.Turn { ribbon.turns.Turn { from: from.clone(), to, began, files: ["src/$from.ts", "b.ts"] } }
+
+/// Shows the list of three turns.
+fn list_turns(mut a: ribbon.ui.App) {
+    a.take_turns(.Ok([turn("t3", .None, 199_880), turn("t2", .Some("t3"), 190_000), turn("t1", .Some("t2"), 1_000)]))
+}
+
+test "the number of the turns again opens the list, to pick an earlier turn or a range" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture } {
+        let a = scoped_app()
+        a.now = 200_000
+        keys(mut a, "3")
+        assert a.tasks[0] is .Scope { kind, picked: .None, .. } && kind is .Turn
+        a.take(.Scope { job: 1, tab: 2, scoped: scoped([code_file()]) })
+        a.tasks = []
+        keys(mut a, "3")
+        assert a.tasks[0] is .ListTurns { job, .. } && job == 2
+        a.finish_job(2)
+        list_turns(mut a)
+        let rows = ribbon.ui.tests.screen_of(mut a, 140, 24)
+        assert rows.any({ r => r.contains(" 2 min ago      2 files    t3.ts, b.ts") }) && rows.any({ r => r.contains(" 2 days ago") })
+        // The newest turn is the last turn.
+        a.tasks = []
+        press(mut a, ui.tokens.KEY_ENTER)
+        assert a.tasks[0] is .Scope { picked: .None, .. }
+        a.finish_job(3)
+        list_turns(mut a)
+        keys(mut a, "j")
+        a.tasks = []
+        press(mut a, ui.tokens.KEY_ENTER)
+        assert a.tasks[0] is .Scope { tab, picked: .Some(.Turns { oldest, newest }), .. } && tab == 2 && oldest.from == "t2" && newest.from == "t2"
+        let .Ok(earlier) = scoped([code_file()]) else { return }
+        earlier.began = .Some(190_000)
+        a.take(.Scope { job: a.next_job, tab: 2, scoped: .Ok(earlier) })
+        assert ribbon.ui.tests.screen_of(mut a, 200, 24).any({ r => r.contains("began 2 h ago") })
+        list_turns(mut a)
+        keys(mut a, "jvj")
+        a.tasks = []
+        press(mut a, ui.tokens.KEY_ENTER)
+        assert a.tasks[0] is .Scope { picked: .Some(.Turns { oldest, newest }), .. } && oldest.from == "t1" && newest.from == "t2"
+        // The number that opened the list closes it.
+        list_turns(mut a)
+        keys(mut a, "3")
         assert a.open is .Nothing
     }
 }

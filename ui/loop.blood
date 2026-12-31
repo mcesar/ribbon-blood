@@ -162,7 +162,7 @@ priv fn Viewer.show_until_quit(mut v: Viewer, mut h: terminal.Host, wake: termin
         for task in move std.mem.take(mut v.app.tasks) {
             if task is .Highlight { .. } {
                 let _ = colors.send(move task)
-            } else if task is .ListFiles { .. } | .FindCode { .. } | .Preview { .. } | .Scope { .. } | .ListCommits { .. } {
+            } else if task is .ListFiles { .. } | .FindCode { .. } | .Preview { .. } | .Scope { .. } | .ListCommits { .. } | .ListTurns { .. } {
                 let _ = quick.send(move task)
             } else {
                 let _ = tasks.send(move task)
@@ -239,7 +239,7 @@ priv fn read_files(settings: Settings, wanted: std.sync.Channel<Read>, answers: 
 }
 
 /// Keeps the files as they are each time an agent on this worktree begins a turn, for the scope
-/// "last turn".
+/// "turns".
 priv fn follow_turns(settings: Settings, env: std.sys.EnvMap) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
     if !settings.tabs.any({ t => t.kind is .Turn }) { return }
     provide { std.sys.Env.Fixed(env.clone()) } {

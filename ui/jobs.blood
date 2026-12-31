@@ -32,6 +32,7 @@ pub enum Task {
     /// Reads the files of another scope. The person waits for it.
     Scope { job: u64, tab: u64, kind: ribbon.scope.Kind, launch: ribbon.source.Options, top: str, picked: Option<ribbon.scope.Picked> }
     ListCommits { job: u64 }
+    ListTurns { job: u64, top: str }
     ListFiles { top: str, revision: Option<str> }
     FindCode { top: str, revision: Option<str>, text: str }
     Preview { top: str, revision: Option<str>, path: str, line: u64 }
@@ -52,6 +53,7 @@ pub enum Answer {
     OpenFile { job: u64, error: Option<str> }
     Scope { job: u64, tab: u64, scoped: Result<Scoped, str> }
     ListCommits { job: u64, commits: Result<Vec<ribbon.scope.Commit>, str> }
+    ListTurns { job: u64, turns: Result<Vec<ribbon.turns.Turn>, str> }
     ListFiles { files: Result<Vec<str>, str> }
     FindCode { text: str, matches: Result<ribbon.find.Matches, str> }
     Preview { preview: Preview }

@@ -56,6 +56,7 @@ pub fn work(task: Task, highlighter: ribbon.highlight.Highlighter, send: (move A
             send(.Scope { job, tab, scoped })
         }
         .ListCommits { job } => send(.ListCommits { job, commits: (try ribbon.scope.commits()).map_err { move e => e.message } }),
+        .ListTurns { job, top } => send(.ListTurns { job, turns: (try ribbon.turns.list(top)).map_err { move e => e.message } }),
         .ListFiles { top, revision } => send(.ListFiles { files: (try ribbon.find.files(top, revision)).map_err { move e => e.message } }),
         .FindCode { top, revision, text } => {
             send(.FindCode { text: text.clone(), matches: (try ribbon.find.code(top, revision, text)).map_err { move e => e.message } })
@@ -102,6 +103,9 @@ pub fn App.take(mut a: App, move answer: Answer) needs { std.sys.Fs, std.sys.Env
         }
         .ListCommits { job, commits } => {
             if a.finish_job(job) { a.take_commits(move commits) }
+        }
+        .ListTurns { job, turns } => {
+            if a.finish_job(job) { a.take_turns(move turns) }
         }
         .ListFiles { files } => a.take_files(move files),
         .FindCode { text, matches } => a.take_found(text, move matches),
