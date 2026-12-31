@@ -89,8 +89,8 @@ The row at the top says what ribbon compares, and changes it without a restart:
 click it. Paths and options from the command line stay.
 
 - `branch` starts where the branch left the main branch, and goes up to the working tree.
-- `last turn` shows only what Claude changed in its last turn, with new files. It needs Rex, which
-  tells ribbon when a turn begins. ribbon then keeps the state of the files in git's object store.
+- `last turn` shows only what Claude or Codex changed in its last turn, with new files. It needs Rex,
+  which tells ribbon when a turn begins. ribbon then keeps the state of the files in git's object store.
   Your index and branches do not change. A turn that begins while no ribbon is open is not seen.
 - `commits` (also `C`) opens a list. Press `Enter` for one commit, or `v` first for a range.
 
@@ -117,50 +117,54 @@ Press `K` or `F1` in ribbon to see every key. Type to filter the list.
 | `B`, `U` | who wrote the removed lines, next lines no test ran |
 | `R` | mark the change reviewed |
 | `a`, `?`, `E` | note, question, explain (see below) |
-| `S` | send the open notes to Claude |
+| `S` | send the open notes to Claude or Codex |
 | `P` | in `ribbon pr`: post a review |
 | `Ctrl-R` | restart ribbon with a new build |
 | `Esc`, `q` | clear the selection, quit |
 
-## Notes for Claude
+## Notes for Claude and Codex
 
-Select lines and press `a` to write a note for Claude, such as "use a constant here". ribbon
+Select lines and press `a` to write a note for your agent, such as "use a constant here". ribbon
 keeps notes in `.ribbon/notes.json` at the top of the repository. It reads the file again every
-second, so replies from Claude show at once.
+second, so its replies show at once.
 
-After a note goes to Claude it folds to one row, such as `→ sent 2 min ago · lines changed`. Press
+After a note goes to the agent it folds to one row, such as `→ sent 2 min ago · lines changed`. Press
 `Enter` on it, or click it, to read it with the reply.
 
-`ribbon skill` prints a Claude Code skill that teaches Claude the file. Install it:
+`ribbon skill` prints a skill that teaches an agent the file. Install it for the one you use:
 
 ```sh
+# Claude Code
 mkdir -p ~/.claude/skills/ribbon-notes && ribbon skill > ~/.claude/skills/ribbon-notes/SKILL.md
+# Codex
+mkdir -p ~/.agents/skills/ribbon-notes && ribbon skill > ~/.agents/skills/ribbon-notes/SKILL.md
 ```
 
-With the skill, Claude:
+With the skill, the agent:
 
 - does what each note asks, then sets the note to `done` with a reply;
 - adds its own notes that tell why it changed the code;
-- writes code-review findings as notes. Press `F` to have Claude fix one, or `D` to dismiss it;
+- writes code-review findings as notes. Press `F` to have it fix one, or `D` to dismiss it;
 - writes guided tours in `.ribbon/tour.json`. `t` and `T` go through the stops,
   and through the steps in a stop.
 
-### Claude in Rex
+### Claude and Codex in Rex
 
-When ribbon runs in Rex, it finds the Claude Code pane in the same Rex session. It uses the Claude
-that works in the same worktree. If there is none, or more than one, ribbon asks which to use.
+When ribbon runs in Rex, it finds the pane of Claude Code or Codex in the same Rex session. It uses
+the one that works in the same worktree. If there is none, or more than one, ribbon asks which to use.
 
-- `?` asks a question about the selected lines. ribbon pastes it into the Claude pane, and the
+- `?` asks a question about the selected lines. ribbon pastes it into the agent's pane, and the
   answer shows under the lines.
-- `E` asks for pseudo code or a diagram of the selected lines. A headless `claude` writes pseudo
-  code when the `claude` command is installed. Diagrams go to the Claude pane.
-- `S` sends all the open notes to the Claude pane.
+- `E` asks for pseudo code or a diagram of the selected lines. A headless `claude` or
+  `codex` writes the pseudo code: the one in your Rex session, or else the one that is installed.
+  Diagrams go to the agent's pane.
+- `S` sends all the open notes to the agent's pane.
 
-While Claude works or shows a dialog, the request waits. ribbon presses Enter for you only when
-Claude's prompt was empty and then shows the pasted text alone. If not, the text stays in the prompt,
+While the agent works or shows a dialog, the request waits. ribbon presses Enter for you only when
+its prompt was empty and then shows the pasted text alone. If not, the text stays in the prompt,
 and ribbon tells you to press Enter there.
 
-Set `RIBBON_AGENT_PANE=off` to stop ribbon from using the Claude pane.
+Set `RIBBON_AGENT_PANE=off` to stop ribbon from using the agent's pane.
 
 ## Config file
 

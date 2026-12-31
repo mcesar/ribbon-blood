@@ -72,7 +72,7 @@ pub fn App.restart(mut a: App) -> Option<Outcome> needs { std.sys.Fs } {
     if !a.sending.is_empty() {
         if !a.restarting {
             a.restarting = true
-            a.say("restarting once the request to Claude is on its way (Ctrl-R again: now)")
+            a.say("restarting once the request to ${a.agent_name()} is on its way (Ctrl-R again: now)")
             return .None
         }
         // Nobody will know whether they arrived: they stay open, and `S` sends them again.

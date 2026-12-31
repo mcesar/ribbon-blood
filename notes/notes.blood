@@ -64,14 +64,14 @@ pub struct StepRow {
     pub text: str
 }
 
-/// One message of a note's thread: the author is "you" or "claude".
+/// One message of a note's thread: the author is "you" or the agent's name, such as "claude".
 @derive(Eq)
 pub struct Message {
     pub author: str
     pub text: str
 }
 
-pub fn Message.from_claude(m: Message) -> bool { m.author == "claude" }
+pub fn Message.from_agent(m: Message) -> bool { m.author != "you" }
 
 priv fn or(text: str, fallback: str) -> str {
     if text.is_empty() { fallback.clone() } else { text.clone() }
@@ -81,7 +81,7 @@ priv fn or(text: str, fallback: str) -> str {
 pub fn Note.waiting(n: Note) -> Option<str> {
     if n.thread.is_empty() { return .None }
     let last = n.thread[n.thread.len() - 1]
-    if last.from_claude() || last.text.is_empty() { .None } else { .Some(last.text.clone()) }
+    if last.from_agent() || last.text.is_empty() { .None } else { .Some(last.text.clone()) }
 }
 
 /// True for a note from the person that is not done yet, and for a finding the person chose to
@@ -106,7 +106,7 @@ pub fn Note.is_ask(n: Note) -> bool { n.is_question() || n.is_explain() }
 /// True for a note that a code review wrote.
 pub fn Note.is_finding(n: Note) -> bool { n.author == "review" }
 
-priv fn Note.is_from_person(n: Note) -> bool { n.author.is_empty() || n.author == "you" }
+pub fn Note.is_from_person(n: Note) -> bool { n.author.is_empty() || n.author == "you" }
 
 /// The status to show: the one written, or "open" for the person's notes without one, or "new" for
 /// a finding without one.
@@ -561,7 +561,7 @@ pub fn rows(note: Note, cols: u64) -> Vec<Row> {
     if !note.reply.is_empty() { push_answer(mut out, note.reply, cols) }
     // The thread: the person's follow-ups as plain rows, Claude's answers like the reply.
     for m in note.thread {
-        if m.from_claude() { push_answer(mut out, m.text, cols) } else { push_rows(mut out, .Summary, m.text, cols) }
+        if m.from_agent() { push_answer(mut out, m.text, cols) } else { push_rows(mut out, .Summary, m.text, cols) }
     }
     for s in note.steps {
         let start = s.start.clone()

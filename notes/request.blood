@@ -1,4 +1,4 @@
-/// What Claude is told about a note.
+/// What the agent is told about a note.
 namespace ribbon.notes
 
 /// A note's lines as "12" or "12-14", with " (old side)" for the old version.
@@ -31,21 +31,21 @@ pub fn write_template(top: str, artifact: str) needs { std.sys.Fs } {
     }
 }
 
-/// What Claude is told about an open note: its place and text, the conversation so far for a
+/// What the agent is told about an open note: its place and text, the conversation so far for a
 /// follow-up, and for an explain request what to write. `top` is the top of the repository; for
-/// pseudo code, the template is written there.
-pub fn request(note: Note, top: str) -> str needs { std.sys.Fs } {
+/// pseudo code, the template is written there. `author` is how the agent signs.
+pub fn request(note: Note, top: str, author: str) -> str needs { std.sys.Fs } {
     let what = if note.is_ask() { note.kind.clone() } else { "note" }
     let out = "$what ${or(note.id, "?")} on ${note.path}:${lines(note)}: ${note.summary}\n"
     if note.waiting() is .Some(follow_up) {
         // A conversation: what was said, then the follow-up to answer.
         out.push("  you answered: ${note.reply}\n")
         for m in note.thread[..note.thread.len() - 1] {
-            let said = if m.from_claude() { "you answered" } else { "they asked" }
+            let said = if m.from_agent() { "you answered" } else { "they asked" }
             out.push("  $said: ${m.text}\n")
         }
         out.push("  Follow-up: $follow_up\n")
-        out.push("  Answer it: add {\"author\": \"claude\", \"text\": \"...\"} to the note's \"thread\" and set \"status\": \"done\"; keep \"reply\" as it is.\n")
+        out.push("  Answer it: add {\"author\": \"$author\", \"text\": \"...\"} to the note's \"thread\" and set \"status\": \"done\"; keep \"reply\" as it is.\n")
     }
     if note.is_explain() && !note.artifact.is_empty() {
         write_template(top, note.artifact)

@@ -82,18 +82,18 @@ KEYS:
                         Enter go there, e edit)
     y (no selection)    copy: p path, a absolute path, f file name, l path:line, c change
     Y                   copy the change as a patch (one side alone: its lines)
-    a                   add a note for Claude on the selected or first changed line, in a box:
+    a                   add a note for the agent on the selected or first changed line, in a box:
                         Enter saves, Shift-Enter (or Alt-Enter, Ctrl-J) starts a new line;
                         Shift-arrows or a drag select, Ctrl-C copies, Ctrl-X cuts, Ctrl-V pastes
     P                   (ribbon pr) review: comment, approve, or request changes, with the
                         open notes as comments; Ctrl-P while typing a note posts it at once
-    ?                   ask the Claude session that wrote the code about the selected lines
+    ?                   ask the agent that wrote the code (Claude or Codex) about the selected lines
     t / T               next / previous stop of a guided tour (.ribbon/tour.json)
     R                   mark the change reviewed (all places of a repeated edit); n skips it
     B                   who wrote the lines the change removes
     U                   next changed lines no test ran (with a coverage file)
     } / {               next/prev note          A        all notes      x  delete note
-    F / D               on a review finding: fix it (Claude does) / dismiss it; then the next
+    F / D               on a review finding: fix it (the agent does) / dismiss it; then the next
 
 CONFIG:
     ~/.config/ribbon/config.toml sets defaults with the long option names, such as
@@ -103,5 +103,5 @@ CONFIG:
 
 NOTES:
     Notes are kept in .ribbon/notes.json at the top of the repository, and show again when
-    the file changes. `ribbon skill` prints instructions that teach Claude to act on them.
+    the file changes. `ribbon skill` prints instructions that teach an agent to act on them.
 "##

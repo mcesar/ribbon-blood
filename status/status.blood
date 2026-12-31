@@ -138,7 +138,7 @@ pub fn keys() -> Vec<KeyGroup> {
                 key("] / [", "next / previous file"),
                 key("f, Tab", "file list (type to filter); ●2 is a file with 2 notes"),
                 key("o", "find a file or a line of code in the whole repository; Tab switches (also from /)"),
-                key("Shift-Tab, 1-5", "another scope: uncommitted, the branch, Claude's last turn, commits (or click its name)"),
+                key("Shift-Tab, 1-5", "another scope: uncommitted, the branch, the agent's last turn, commits (or click its name)"),
                 key("C", "pick a commit, or a range with v"),
                 key("m", "on moved code: go to the other end of the move"),
                 key("r", "on a repeated edit: list every place it is made"),
@@ -171,18 +171,18 @@ pub fn keys() -> Vec<KeyGroup> {
             ]
         },
         KeyGroup {
-            title: "Notes and Claude"
+            title: "Notes and agents"
             keys: [
-                key("a", "add a note for Claude on the selected lines; with none, on the lines of the note picked with } / { (the last one saved)"),
-                key("?", "ask Claude about the selected lines"),
-                key("} then ?", "on an answered question or explain request: ask a follow-up, which the same Claude session answers in its thread"),
-                key("E", "pseudo code or a diagram of the selected lines, from Claude, in a Rex popup (a headless Claude writes pseudo code when the claude command is installed); with no selection, on a request picked with } / {, open it again"),
+                key("a", "add a note for the agent on the selected lines; with none, on the lines of the note picked with } / { (the last one saved)"),
+                key("?", "ask Claude or Codex about the selected lines"),
+                key("} then ?", "on an answered question or explain request: ask a follow-up, which the same session answers in its thread"),
+                key("E", "pseudo code or a diagram of the selected lines, from Claude or Codex, in a Rex popup (a headless one writes pseudo code); with no selection, on a request picked with } / {, open it again"),
                 key("} / {", "next / previous note"),
                 key("A", "list of all notes"),
                 key("Enter", "open or fold the note picked with } / {, once it is sent or done (or click it)"),
                 key("x", "delete the note picked with } / {"),
-                key("S", "send the open notes to Claude's pane in Rex (the same Rex session); questions and E requests go on their own"),
-                key("F / D", "on a finding: fix it (Claude does) / dismiss it"),
+                key("S", "send the open notes to the pane of Claude or Codex in Rex (the same Rex session); questions and E requests go on their own"),
+                key("F / D", "on a finding: fix it (the agent does) / dismiss it"),
             ]
         },
         KeyGroup {

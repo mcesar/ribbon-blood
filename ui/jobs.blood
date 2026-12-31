@@ -22,8 +22,9 @@ pub enum Task {
     FindPanes { job: u64, ids: Vec<str>, no_pane: Notice, top: str }
     /// Pastes text into Claude's pane. The person waits for it, unless `job` is `NO_JOB`.
     Send { job: u64, pane: ribbon.rexpane.Pane, text: str, ids: Vec<str> }
-    /// Writes pseudo code with a Claude that has no screen.
-    Explain { id: str, notes_file: str }
+    /// Writes pseudo code with an agent that has no screen: the one of the pane requests go to, if
+    /// one is known.
+    Explain { id: str, notes_file: str, agent: Option<ribbon.rexpane.Agent> }
     /// Shows the file of an explain request in a Rex popup. The person waits for it. `screen` is in
     /// cells; `pixels` is its size in pixels, or zeros.
     OpenFile { job: u64, path: str, screen: Rect, pixels: Pixels }
@@ -54,7 +55,7 @@ pub enum Answer {
     ListFiles { files: Result<Vec<str>, str> }
     FindCode { text: str, matches: Result<ribbon.find.Matches, str> }
     Preview { preview: Preview }
-    /// The Claude without a screen did not write the file for this request.
+    /// The agent without a screen did not write the file for this request.
     ExplainFailed { id: str }
     /// The files, read again: all of them after the first ones, after the editor, or, with `--watch`,
     /// when they change on disk. `source` is the scope they were read for.

@@ -238,7 +238,7 @@ priv fn read_files(settings: Settings, wanted: std.sync.Channel<Read>, answers: 
     }
 }
 
-/// Keeps the files as they are each time a Claude on this worktree begins a turn, for the scope
+/// Keeps the files as they are each time an agent on this worktree begins a turn, for the scope
 /// "last turn".
 priv fn follow_turns(settings: Settings, env: std.sys.EnvMap) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
     if !settings.tabs.any({ t => t.kind is .Turn }) { return }
@@ -384,7 +384,7 @@ priv fn Viewer.wait(mut v: Viewer, mut h: terminal.Host, wake: terminal.WakeChan
 /// Reads the notes and the status line's facts again, and says whether anything on screen changed.
 priv fn Viewer.facts_changed(mut v: Viewer) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     if v.app.refresh_notes() || v.app.check_new_build() { return true }
-    // Requests that waited for Claude's dialog to close.
+    // Requests that waited for the agent's dialog to close.
     if !v.app.to_send.is_empty() && v.app.pane_choice.is_none() && v.app.job.is_none() {
         v.app.send_requests()
         return true

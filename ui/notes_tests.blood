@@ -330,10 +330,10 @@ test "a question stays in the notes file outside Rex" {
         a.start_draft(true)
         type_text(mut a, "Why?")
         a.apply_draft_key(key(terminal.KEY_ENTER))
-        assert said(a) == "question saved: no Claude pane in this Rex session, so ask Claude to answer it"
+        assert said(a) == "question saved: no Claude or Codex pane in this Rex session, so ask your agent to answer it"
         assert a.tasks.is_empty() && a.notes[0].kind == "question" && ribbon.notes.taken(a.notes_file).is_empty()
         a.send_notes()
-        assert said(a) == "no Claude pane in this Rex session: ask Claude to handle the open notes"
+        assert said(a) == "no Claude or Codex pane in this Rex session: ask your agent to handle the open notes"
         // An answered question takes a follow-up.
         ribbon.notes.answer(a.notes_file, a.notes[0].id, "Because.")?
         assert a.refresh_notes()
@@ -343,7 +343,7 @@ test "a question stays in the notes file outside Rex" {
         assert a.open is .Draft(d) && d.kind is .FollowUp(id) && id == "n1700000000000"
         type_text(mut a, "And then?")
         a.apply_draft_key(key(terminal.KEY_ENTER))
-        assert said(a) == "follow-up saved: no Claude pane in this Rex session, so ask Claude to answer it"
+        assert said(a) == "follow-up saved: no Claude or Codex pane in this Rex session, so ask your agent to answer it"
         assert a.notes[0].waiting() == .Some("And then?") && a.notes[0].is_open()
     }
 }
@@ -390,7 +390,7 @@ test "a question goes to Claude's pane" {
     provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Fixed(environment([("PATH", "/bin"), ("REX_BLOCK", "b1")])?) } {
         let a = ask_in_rex()?
         assert ribbon.notes.taken(a.notes_file).items() == ["n1700000000000"]
-        assert a.job is .Some(job) && job.label == "looking for Claude's pane"
+        assert a.job is .Some(job) && job.label == "looking for the agent's pane"
         // The second search does not start while the first runs.
         a.send_requests()
         a.send_notes()
@@ -429,16 +429,16 @@ test "a request that cannot go stays open" {
     provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Fixed(environment([("PATH", "/bin"), ("REX_BLOCK", "b1")])?) } {
         let a = ask_in_rex()?
         find_panes(mut a, [])?
-        assert said(a) == "question saved: no Claude pane in this Rex session, so ask Claude to answer it" && !failed(a)
+        assert said(a) == "question saved: no Claude or Codex pane in this Rex session, so ask your agent to answer it" && !failed(a)
         assert ribbon.notes.taken(a.notes_file).is_empty() && a.to_send.is_empty()
         a.send_notes()
         find_panes(mut a, [])?
-        assert said(a) == "no Claude pane in this Rex session: ask Claude to handle the open notes"
+        assert said(a) == "no Claude or Codex pane in this Rex session: ask your agent to handle the open notes"
         // The pane went away.
         a.agent_pane = .Some(pane("claude"))
         a.send_notes()
         let _ = paste(mut a, .Err(ribbon.rexpane.Error.Gone("rex: no block")))?
-        assert failed(a) && said(a) == "Claude's pane is gone: rex: no block: the request stays open, so ask Claude to answer it"
+        assert failed(a) && said(a) == "the agent's pane is gone: rex: no block: the request stays open, so ask your agent to answer it"
         assert a.agent_pane is .None && ribbon.notes.taken(a.notes_file).is_empty()
         // The person stopped waiting: a late answer says nothing, and nothing is sent.
         a.notice = .None
@@ -486,7 +486,7 @@ test "the person picks one of Claude's panes" {
         a.send_requests()
         assert a.tasks.is_empty()
         a.apply_pane_choice(key(terminal.KEY_ESCAPE))
-        assert a.pane_choice is .None && failed(a) && said(a) == "not sent: the request stays open, so ask Claude to answer it"
+        assert a.pane_choice is .None && failed(a) && said(a) == "not sent: the request stays open, so ask your agent to answer it"
         assert ribbon.notes.taken(a.notes_file).is_empty()
         a.send_notes()
         find_panes(mut a, [pane("one"), pane("two")])?
@@ -507,7 +507,7 @@ test "asks for an explanation and opens it" {
         assert !(a.open is .ExplainMenu) && a.notes.is_empty()
         a.explain()
         a.apply_explain_menu(key('d'))
-        assert said(a) == "explain request saved: no Claude pane in this Rex session, so ask Claude to write it; it opens here"
+        assert said(a) == "explain request saved: no Claude or Codex pane in this Rex session, so ask your agent to write it; it opens here"
         let n = a.notes[0].clone()
         assert n.kind == "explain" && n.summary == "Show a diagram of these lines." && n.artifact == ".ribbon/explain/n1700000000000-diagram.png"
         assert a.asked.contains(n.id)
@@ -528,25 +528,25 @@ test "asks for an explanation and opens it" {
     }
 }
 
-test "a Claude without a screen writes pseudo code, or its pane does" {
+test "an agent without a screen writes pseudo code, or its pane does" {
     provide { std.sys.MemFs, std.sys.Process.Test, FakeProcess, std.sys.Env.Fixed(environment([("PATH", "/bin"), ("REX_BLOCK", "b1")])?) } {
         std.sys.Fs.make_dir_all("/bin")?
         std.sys.Fs.write_atomic("/bin/claude", "")?
         let a = two_files()
         a.explain()
         a.apply_explain_menu(key('p'))
-        assert said(a) == "explain request saved: Claude writes it now, and it opens here"
+        assert said(a) == "explain request saved: it is being written, and opens here"
         let id = a.notes[0].id.clone()
         assert ribbon.notes.taken(a.notes_file).contains(id)
-        assert only_task(mut a)? is .Explain { id: asked, notes_file } && asked == id && notes_file == a.notes_file
+        assert only_task(mut a)? is .Explain { id: asked, notes_file, agent: .None } && asked == id && notes_file == a.notes_file
         // No `rex` program yet, so no pane.
         a.take(.ExplainFailed { id: id.clone() })
-        assert failed(a) && said(a) == "the headless Claude could not write the pseudo code (see /repo/.ribbon/taken/$id.log): ask Claude to write it"
+        assert failed(a) && said(a) == "no pseudo code from the headless agent (see /repo/.ribbon/taken/$id.log): ask your agent to write it"
         assert ribbon.notes.taken(a.notes_file).is_empty()
         std.sys.Fs.write_atomic("/bin/rex", "")?
         a.take(.ExplainFailed { id: id.clone() })
         find_panes(mut a, [])?
-        assert failed(a) && said(a).starts_with("the headless Claude could not write")
+        assert failed(a) && said(a).starts_with("no pseudo code from the headless agent")
         // In Rex, the file opens in a popup, after the work that runs.
         std.sys.Fs.make_dir_all("/repo/.ribbon/explain")?
         std.sys.Fs.write_atomic("/repo/${a.notes[0].artifact}", "png")?
@@ -794,7 +794,7 @@ test "a worker answers every task, also when the command cannot run" {
         assert found_panes.len() == 1 && found_panes[0] is .FindPanes { job, ids, panes, no_pane } && job == 8 && ids == ["n1"] && panes.is_empty() && no_pane.text == "none"
         let sent = answers(.Send { job: 9, pane: pane("claude"), text: "hi", ids: ["n1"] })
         assert sent.len() == 1 && sent[0] is .Send { job, sent: result, .. } && job == 9 && result is .Err(_)
-        let explained = answers(.Explain { id: "n1", notes_file: "/repo/.ribbon/notes.json" })
+        let explained = answers(.Explain { id: "n1", notes_file: "/repo/.ribbon/notes.json", agent: .Some(.Codex) })
         assert explained.len() == 1 && explained[0] is .ExplainFailed { id } && id == "n1"
     }
 }

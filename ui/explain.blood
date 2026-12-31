@@ -34,27 +34,27 @@ pub fn App.apply_explain_menu(mut a: App, key: Key) needs { std.sys.Fs, std.sys.
     if !diagram && can_explain() {
         // `ribbon explain` marks it again with its own process id.
         a.take_for_pane(id)
-        a.tasks.push(.Explain { id, notes_file: a.notes_file.clone() })
-        a.say("explain request saved: Claude writes it now, and it opens here")
+        a.tasks.push(.Explain { id, notes_file: a.notes_file.clone(), agent: if a.agent_pane is .Some(pane) { .Some(pane.agent) } else { .None } })
+        a.say("explain request saved: it is being written, and opens here")
     } else {
-        let text = "explain request saved: $NO_PANE, so ask Claude to write it; it opens here"
+        let text = "explain request saved: $NO_PANE, so ask your agent to write it; it opens here"
         a.hand_off(id, Notice { text, failed: false })
     }
 }
 
-/// Whether `ribbon explain` can write pseudo code with a Claude that has no screen: the `claude`
-/// command is installed, and RIBBON_EXPLAIN_MODEL is not "off".
+/// Whether `ribbon explain` can write pseudo code with an agent that has no screen: `claude` or
+/// `codex` is installed, and RIBBON_EXPLAIN_MODEL is not "off".
 priv fn can_explain() -> bool needs { std.sys.Env, std.sys.Fs } {
-    (std.sys.Env.var("RIBBON_EXPLAIN_MODEL") ?? "") != "off" && std.sys.which("claude", .AllowScripts) is .Some(_)
+    (std.sys.Env.var("RIBBON_EXPLAIN_MODEL") ?? "") != "off" && (ribbon.rexpane.Agent.Claude.installed() || ribbon.rexpane.Agent.Codex.installed())
 }
 
-/// A pseudo code request that the Claude without a screen failed to write: it goes to Claude's pane,
-/// or stays open for the person to ask Claude.
+/// A pseudo code request that the agent without a screen failed to write: it goes to the agent's
+/// pane, or stays open for the person to ask.
 pub fn App.explain_fallback(mut a: App, id: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     ribbon.notes.untake(a.notes_file, id)
     if !a.notes.any({ n => n.id == id && n.is_open() }) { return }
     let log = std.path.join(ribbon.notes.taken_dir(a.notes_file), "$id.log")
-    let text = "the headless Claude could not write the pseudo code (see $log): ask Claude to write it"
+    let text = "no pseudo code from the headless agent (see $log): ask your agent to write it"
     a.hand_off(id, Notice { text, failed: true })
 }
 
@@ -97,13 +97,14 @@ priv fn App.show_artifact(mut a: App, relative: str) needs { std.sys.Fs, std.sys
 /// The Rex block this ribbon runs in.
 const REX_BLOCK: str = "REX_BLOCK"
 
-/// Runs `ribbon explain ID` in a session of its own, so it finishes even when this ribbon quits first,
+/// Runs `ribbon explain ID AGENT` in a session of its own, so it finishes even when this ribbon quits first,
 /// and waits for it. The answer comes back through the notes file. False when it failed.
-priv fn run_explain(id: str, notes_file: str) -> bool needs { std.sys.Process } {
+priv fn run_explain(id: str, notes_file: str, agent: Option<ribbon.rexpane.Agent>) -> bool needs { std.sys.Process } {
     let .Ok(program) = try std.sys.Process.self_path() else { return false }
     let cmd = std.sys.command(program)
     std.sys.arg(mut cmd, "explain")
     std.sys.arg(mut cmd, id)
+    if agent is .Some(a) { std.sys.arg(mut cmd, a.program()) }
     std.sys.in_dir(mut cmd, repo_of(notes_file))
     run_on_its_own(cmd)
 }

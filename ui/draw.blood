@@ -345,13 +345,13 @@ priv fn draw_note_row(mut buf: Buffer, a: App, area: Rect, code_x: u64, side: ri
         return
     }
     let spans: Vec<Span> = [styled(bar, panel.with_fg(accent)), styled(rows[part].text, style)]
-    // An open note Claude has (a question, an explain request, or a note sent with `S`) shows a
-    // spinner; an open question Claude doesn't have says so.
+    // An open note the agent has (a question, an explain request, or a note sent with `S`) shows a
+    // spinner; an open question it doesn't have says so.
     if rows[part].part is .Title && note.is_open() && index < a.label_start {
         if a.is_answering(note) {
-            spans.push(styled(" · ${a.spinner()} Claude is answering", panel.with_fg(GREEN)))
+            spans.push(styled(" · ${a.spinner()} being answered", panel.with_fg(GREEN)))
         } else if note.is_ask() {
-            spans.push(styled(" · not sent to Claude: ask it to answer the open notes", panel.with_fg(muted)))
+            spans.push(styled(" · not sent: ask your agent to answer the open notes", panel.with_fg(muted)))
         }
     }
     buf.put_line(code_x, area.y, spans, area.right().saturating_sub(code_x))

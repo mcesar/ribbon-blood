@@ -448,15 +448,15 @@ test "a request says what to answer and writes the template" {
         defer std.test.TempDir.close_quiet(move dir)
         let top = dir.path().clone()
         let note = ribbon.notes.Note { id: "q1", path: "a.go", side: .Old, first: 3, last: 3, summary: "Why?", kind: "question", reply: "Because." }
-        assert ribbon.notes.request(note, top) == "question q1 on a.go:3 (old side): Why?\n"
+        assert ribbon.notes.request(note, top, "claude") == "question q1 on a.go:3 (old side): Why?\n"
         note.thread = [
             ribbon.notes.Message { author: "you", text: "Sure?" },
             ribbon.notes.Message { author: "claude", text: "Yes." },
             ribbon.notes.Message { author: "you", text: "Then?" },
         ]
-        assert ribbon.notes.request(note, top) == "question q1 on a.go:3 (old side): Why?\n  you answered: Because.\n  they asked: Sure?\n  you answered: Yes.\n  Follow-up: Then?\n  Answer it: add {\"author\": \"claude\", \"text\": \"...\"} to the note's \"thread\" and set \"status\": \"done\"; keep \"reply\" as it is.\n"
+        assert ribbon.notes.request(note, top, "claude") == "question q1 on a.go:3 (old side): Why?\n  you answered: Because.\n  they asked: Sure?\n  you answered: Yes.\n  Follow-up: Then?\n  Answer it: add {\"author\": \"claude\", \"text\": \"...\"} to the note's \"thread\" and set \"status\": \"done\"; keep \"reply\" as it is.\n"
         let explain = ribbon.notes.Note { path: "a.go", first: 1, last: 2, summary: "Pseudo code", kind: "explain", artifact: ribbon.notes.explain_file("n1", false) }
-        let text = ribbon.notes.request(explain, top)
+        let text = ribbon.notes.request(explain, top, "claude")
         assert text.starts_with("explain ? on a.go:1-2: Pseudo code\n  First write $top/.ribbon/explain/n1-pseudo.png: high-level pseudo code")
         assert text.contains("imports $top/.ribbon/explain/clrs.typ (its first lines")
         // The template has the text of the original file.

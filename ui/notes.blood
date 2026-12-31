@@ -691,7 +691,7 @@ priv fn App.save_draft(mut a: App, post_now: bool) needs { std.sys.Fs, std.sys.E
     } else {
         // An explain request's file opens again once Claude writes it.
         if a.picked_note is .Some(n) && a.notes[n].is_explain() { a.asked.insert(id.clone()) }
-        let no_pane = "${draft.kind.name()} saved: $NO_PANE, so ask Claude to answer it"
+        let no_pane = "${draft.kind.name()} saved: $NO_PANE, so ask your agent to answer it"
         a.hand_off(id, Notice { text: no_pane, failed: false })
     }
     if post_now && a.picked_note is .Some(n) { a.post_now(n) }

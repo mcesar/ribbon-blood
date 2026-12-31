@@ -67,14 +67,25 @@ test "flags and settings match the cases" {
     }
 }
 
-/// These never start `claude`.
+/// These never start `claude` or `codex`.
 test "builds the headless Claude's command and reads its answer" {
     let cmd = ribbon.cli.claude_command("/top", "do it", "sonnet", "low")
     assert cmd.program == "claude" && cmd.cwd == "/top"
     assert std.text.join(cmd.args, "|") == "-p|do it|--model|sonnet|--effort|low|--no-session-persistence|--output-format|json|--allowedTools|Read|Write|Bash(typst compile:*)"
-    assert ribbon.cli.explain_answer("{\"result\":\" It sorts. \",\"other\":1}", "/a.png", true)? == "It sorts."
-    let refused = (try ribbon.cli.explain_answer("{\"result\":\"no\",\"is_error\":true}", "/a.png", true)).err()
-    assert refused is .Some(e) && e.message.starts_with("claude -p gave no answer:\n")
-    let missing = (try ribbon.cli.explain_answer("{\"result\":\"done\"}", "/a.png", false)).err()
-    assert missing is .Some(e) && e.message == "claude -p did not write /a.png:\ndone"
+    assert ribbon.cli.explain_answer(.Claude, "{\"result\":\" It sorts. \",\"other\":1}", "/a.png", true)? == "It sorts."
+    let refused = (try ribbon.cli.explain_answer(.Claude, "{\"result\":\"no\",\"is_error\":true}", "/a.png", true)).err()
+    assert refused is .Some(e) && e.message.starts_with("claude gave no answer:\n")
+    let missing = (try ribbon.cli.explain_answer(.Claude, "{\"result\":\"done\"}", "/a.png", false)).err()
+    assert missing is .Some(e) && e.message == "claude did not write /a.png:\ndone"
+}
+
+test "builds the headless Codex's command and reads its answer" {
+    let cmd = ribbon.cli.codex_command("/top", "do it", "", "low")
+    assert cmd.program == "codex" && cmd.cwd == "/top"
+    assert std.text.join(cmd.args, "|") == "exec|--ephemeral|--sandbox|workspace-write|--color|never|-c|model_reasoning_effort=low|do it"
+    assert std.text.join(ribbon.cli.codex_command("/top", "do it", "m1", "high").args, "|").ends_with("|model_reasoning_effort=high|--model|m1|do it")
+    assert ribbon.cli.explain_answer(.Codex, "It sorts.\n", "/a.png", true)? == "It sorts."
+    assert (try ribbon.cli.explain_answer(.Codex, "\n", "/a.png", true)).is_err()
+    let missing = (try ribbon.cli.explain_answer(.Codex, "done", "/a.png", false)).err()
+    assert missing is .Some(e) && e.message == "codex did not write /a.png:\ndone"
 }

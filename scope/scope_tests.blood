@@ -53,7 +53,7 @@ test "scopes and turns of a real repository" {
         let status = sh(top, "git status --porcelain")?
         ribbon.turns.begin(top)?
         assert sh(top, "git status --porcelain")? == status
-        assert revisions(.Turn, launch, top, .None) == "error Claude changed nothing yet in this turn"
+        assert revisions(.Turn, launch, top, .None) == "error the agent changed nothing yet in this turn"
         sh(top, "sed -i.bak s/a/A/ a.txt; rm a.txt.bak; echo made > made.txt")?
         let whole = ribbon.source.Options { kind: .Git }
         let (turn, _) = ribbon.scope.options(.Turn, whole, top, .None)?

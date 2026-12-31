@@ -27,15 +27,20 @@ test "finds the shells of a session, but not its own" {
     assert (try ribbon.rexpane.shells("nothing", "b1")).is_err()
 }
 
-test "knows a Claude by its program" {
-    let folder = ribbon.rexpane.claude_folder("{\"foreground\":{\"argv0\":\"/opt/bin/claude\",\"path\":\"/x\",\"cwd\":\"/work\"}}")
-    assert folder is .Some(cwd) && cwd == "/work"
-    assert ribbon.rexpane.claude_folder("{\"foreground\":{\"argv0\":\"zsh\",\"cwd\":\"/work\"}}") is .None
-    assert ribbon.rexpane.claude_folder("{\"foreground\":null}") is .None
-    assert ribbon.rexpane.claude_folder("no json") is .None
+test "knows an agent by its program" {
+    let found = ribbon.rexpane.agent_in("{\"foreground\":{\"argv0\":\"/opt/bin/claude\",\"path\":\"/x\",\"cwd\":\"/work\"}}")
+    assert found is .Some((agent, cwd)) && agent == .Claude && cwd == "/work"
+    // Codex from npm is a script, and else a program.
+    for start in ["\"argv0\":\"node\",\"script\":\"/v20/bin/codex\"", "\"argv0\":\"/x/bin/codex\""] {
+        assert ribbon.rexpane.agent_in("{\"foreground\":{$start,\"cwd\":\"/work\"}}") is .Some((agent, cwd)) && agent == .Codex && cwd == "/work"
+    }
+    assert ribbon.rexpane.agent_in("{\"foreground\":{\"argv0\":\"node\",\"script\":\"/x/server.js\",\"cwd\":\"/work\"}}") is .None
+    assert ribbon.rexpane.agent_in("{\"foreground\":{\"argv0\":\"zsh\",\"cwd\":\"/work\"}}") is .None
+    assert ribbon.rexpane.agent_in("{\"foreground\":null}") is .None
+    assert ribbon.rexpane.agent_in("no json") is .None
 }
 
-test "knows what Claude does" {
+test "knows what an agent does" {
     let state_of: fn(str) -> ribbon.rexpane.State = { reply: str => ribbon.rexpane.state_of(reply) }
     assert state_of("{\"records\":[{\"id\":\"sub\",\"state\":\"idle\"},{\"id\":\"\",\"state\":\"blocked\"}]}") == .Blocked
     assert state_of("{\"records\":[{\"id\":\"sub\",\"state\":\"blocked\"},{\"state\":\"working\"}]}") == .Works
@@ -53,7 +58,7 @@ fn screen(prompt: str, column: u64) -> str {
 }
 
 test "reads Claude's prompt off its screen" {
-    let read: fn(str) -> ribbon.rexpane.Prompt = { s: str => ribbon.rexpane.read_prompt(s) }
+    let read: fn(str) -> ribbon.rexpane.Prompt = { s: str => ribbon.rexpane.read_prompt(.Claude, s) }
     assert read(screen("", 3)) == .Empty
     assert read(screen("\u{1b}[0m\u{1b}[2mTry \"run the tests\"\u{1b}[0m", 3)) == .Empty
     assert read(screen("\u{1b}[7m \u{1b}[0m", 3)) == .Empty
@@ -67,7 +72,7 @@ test "reads Claude's prompt off its screen" {
 
 test "does not guess at a screen it does not know" {
     let known = screen("", 3)
-    let read: fn(str) -> ribbon.rexpane.Prompt = { s: str => ribbon.rexpane.read_prompt(s) }
+    let read: fn(str) -> ribbon.rexpane.Prompt = { s: str => ribbon.rexpane.read_prompt(.Claude, s) }
     assert read(known) == .Empty
     let changes = [
         // Claude works.
@@ -90,12 +95,44 @@ test "does not guess at a screen it does not know" {
     assert read("") == .Unknown
 }
 
-test "knows a paste by its mark" {
+test "knows a paste into Claude by its mark" {
     let pasted = "a\nb\nc\nd"
-    assert ribbon.rexpane.is_paste_of("[Pasted text #1 +3 lines]", pasted)
-    assert ribbon.rexpane.is_paste_of("[Pasted text #12 +3 lines]", pasted)
+    assert ribbon.rexpane.is_paste_of(.Claude, "[Pasted text #1 +3 lines]", pasted)
+    assert ribbon.rexpane.is_paste_of(.Claude, "[Pasted text #12 +3 lines]", pasted)
     for other in ["", "a", "[Pasted text #1 +4 lines]", "x[Pasted text #1 +3 lines]", "[Pasted text #1 +3 lines] x", "[Pasted text #x +3 lines]", "[Pasted text #1 +3 lines][Pasted text #2 +3 lines]"] {
-        assert !ribbon.rexpane.is_paste_of(other, pasted)
+        assert !ribbon.rexpane.is_paste_of(.Claude, other, pasted)
+    }
+}
+
+/// A screen of Codex's with these rows in its prompt, and the place of the cursor.
+fn codex_screen(rows: str, place: str) -> str {
+    let rule = "\u{1b}[0m\u{1b}[38;2;128;128;128m${std.text.repeat("─", 80)}\u{1b}[0m"
+    "• ok\r\n$rule\r\n\u{1b}[0m\u{1b}[1m›$rows\r\n$rule\r\n  gpt · ~/work\u{1b}[${place}H"
+}
+
+test "reads Codex's prompt off its screen" {
+    let read: fn(str, str) -> ribbon.rexpane.Prompt = { rows: str, place: str => ribbon.rexpane.read_prompt(.Codex, codex_screen(rows, place)) }
+    let hint = "\u{1b}[0m \u{1b}[0m\u{1b}[2mAsk Codex to do anything\u{1b}[0m"
+    assert read(hint, "3;3") == .Empty
+    assert read("\u{1b}[1C\u{1b}[0m\u{1b}[2mAsk Codex to do anything\u{1b}[0m", "3;3") == .Empty
+    assert read("\u{1b}[0m half a mess", "3;14") == .Text("half a mess")
+    // Also with the cursor put back at the start.
+    assert read("\u{1b}[0m half", "3;3") == .Text("half")
+    // Many rows, with the cursor on the last or on the first.
+    for place in ["5;6", "3;3"] { assert read("\u{1b}[1C\u{1b}[0mone\u{1b}[1Ctwo\r\n \r\n \u{1b}[1Csix", place) == .Text("one two\n \n  six") }
+    assert read(hint, "1;3") == .Unknown && read(hint, "5;3") == .Unknown && read(hint, "2;3") == .Unknown
+    // A shell command, and Claude's prompt.
+    assert ribbon.rexpane.read_prompt(.Codex, codex_screen(hint, "3;3").replace("›", "!")) == .Unknown
+    assert ribbon.rexpane.read_prompt(.Codex, screen("", 3)) == .Unknown
+    assert ribbon.rexpane.read_prompt(.Claude, codex_screen(hint, "3;3")) == .Unknown
+}
+
+test "knows a paste into Codex by its text or its mark" {
+    let is_paste: fn(str) -> bool = { shown: str => ribbon.rexpane.is_paste_of(.Codex, shown, "Why not  here?\n\nribbon sent this.") }
+    assert is_paste("Why not\n  here?\n \n  ribbon sent this.")
+    assert is_paste("[Pasted Content 33 chars]")
+    for other in ["", "x Why not here? ribbon sent this.", "Why not here? ribbon sent this. x", "ribbon sent this.", "[Pasted Content 34 chars]", "x[Pasted Content 33 chars]"] {
+        assert !is_paste(other)
     }
 }
 
@@ -108,8 +145,10 @@ test "writes the arguments of the methods" {
 
 test "keeps a pane in JSON" {
     let text = std.json.encode(pane())
-    assert text == "{\"session\":\"s1\",\"block\":\"b2\",\"where\":\"tab / claude\",\"here\":false}"
+    assert text == "{\"agent\":\"Claude\",\"session\":\"s1\",\"block\":\"b2\",\"where\":\"tab / claude\",\"here\":false}"
     assert std.json.decode<ribbon.rexpane.Pane>(text)? == pane()
+    // One kept by a ribbon that knew only Claude.
+    assert std.json.decode<ribbon.rexpane.Pane>(text.replace("\"agent\":\"Claude\",", ""))? == pane()
 }
 
 /// True when ribbon may paste, with these variables.

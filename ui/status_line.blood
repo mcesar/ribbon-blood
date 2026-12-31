@@ -118,7 +118,7 @@ priv fn App.status_pieces(a: App, file: u64, style: Style) -> Vec<ribbon.status.
     } else if a.label_start > 0 {
         out.push(text_piece(7, style, "${a.label_start} ${plural(a.label_start, "note")}"))
     }
-    if a.agent_pane is .Some(_) { out.push(text_piece(6, green, "● Claude in Rex")) }
+    if a.agent_pane is .Some(pane) { out.push(text_piece(6, green, "● ${pane.agent.name()} in Rex")) }
     if a.new_build { out.push(text_piece(8, orange, "new build: Ctrl-R restarts")) }
     if a.pull_request is .Some(pr) { out.push(text_piece(7, style, "PR #${pr.number}")) }
     if a.checks is .Some(checks) {

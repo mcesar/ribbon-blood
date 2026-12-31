@@ -1,4 +1,4 @@
-/// `ribbon explain ID`: a headless Claude writes the file of an explain request.
+/// `ribbon explain ID [AGENT]`: a headless Claude or Codex writes the file of an explain request.
 namespace ribbon.cli
 
 /// What `claude -p` answers.
@@ -25,44 +25,84 @@ pub fn claude_command(top: str, prompt: str, model: str, effort: str) -> std.sys
     cmd
 }
 
-/// What the headless Claude is asked.
+/// The command that starts the headless Codex. Its sandbox lets it write in the repository only. An
+/// empty model is the one in the person's Codex settings.
+pub fn codex_command(top: str, prompt: str, model: str, effort: str) -> std.sys.Command {
+    let cmd = std.sys.command("codex")
+    cmd.args = ["exec", "--ephemeral", "--sandbox", "workspace-write", "--color", "never", "-c", "model_reasoning_effort=$effort"]
+    if !model.is_empty() { cmd.args.append_move(["--model", model.clone()]) }
+    cmd.args.push(prompt.clone())
+    std.sys.in_dir(mut cmd, top)
+    cmd
+}
+
+/// What the headless agent is asked.
 pub fn explain_prompt(note: ribbon.notes.Note, top: str) -> str {
     let artifact = std.path.join(top, note.artifact)
     "Explain request on ${note.path}:${ribbon.notes.lines(note)}: ${note.summary}\nWrite $artifact: ${ribbon.notes.explain_format(top, note.artifact)}.\nRead only the code you need. When the PNG is written, answer with one sentence that says what the lines do, and nothing else."
 }
 
 /// The answer in one sentence, or what went wrong. `written` tells whether the file is new.
-pub fn explain_answer(output: str, artifact: str, written: bool) -> str fails { Error } {
-    let answer = std.json.decode<ClaudeAnswer>(output) ?? ClaudeAnswer { is_error: true }
-    if answer.is_error { fail Error { message: "claude -p gave no answer:\n$output" } }
-    if !written { fail Error { message: "claude -p did not write $artifact:\n${answer.result}" } }
+pub fn explain_answer(agent: ribbon.rexpane.Agent, output: str, artifact: str, written: bool) -> str fails { Error } {
+    let answer = match agent {
+        .Claude => std.json.decode<ClaudeAnswer>(output) ?? ClaudeAnswer { is_error: true },
+        // Codex prints its last message alone.
+        .Codex => ClaudeAnswer { result: output.clone(), is_error: output.trim().is_empty() },
+    }
+    if answer.is_error { fail Error { message: "${agent.program()} gave no answer:\n$output" } }
+    if !written { fail Error { message: "${agent.program()} did not write $artifact:\n${answer.result}" } }
     answer.result.trim_view().to_owned()
 }
 
-/// Runs the headless Claude for a request, and gives its answer. The default model and effort are
-/// Sonnet at low effort: in a comparison of five requests they took about 11 seconds and were as
-/// correct as the Claude session that wrote the code.
-priv fn ask_claude(note: ribbon.notes.Note, top: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Error } {
-    let model = std.sys.Env.var_non_empty("RIBBON_EXPLAIN_MODEL") ?? "sonnet"
+priv fn explain_with(asked: Option<str>, note: ribbon.notes.Note, top: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Error } {
+    let .Some(agent) = explainer(asked, top) else { fail Error { message: "neither claude nor codex is installed" } }
+    ask_agent(agent, note, top)?
+}
+
+/// The agent to run: the one that was asked for, or that works in this worktree in the same Rex
+/// session; else the first that is installed.
+priv fn explainer(asked: Option<str>, top: str) -> Option<ribbon.rexpane.Agent> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let wanted = ribbon.rexpane.agent_named(asked ?? "")
+    if wanted is .None && ribbon.rexpane.available() {
+        let here = [p.agent for p in ribbon.rexpane.agents(top) ?? [] if p.here]
+        if !here.is_empty() && here.all({ a => a == here[0] }) { wanted = .Some(here[0]) }
+    }
+    if wanted is .Some(agent) && agent.installed() { return wanted }
+    for agent in [ribbon.rexpane.Agent.Claude, ribbon.rexpane.Agent.Codex] {
+        if agent.installed() { return .Some(agent) }
+    }
+    .None
+}
+
+/// Runs the headless agent for a request, and gives its answer. The default model of Claude is
+/// Sonnet, and the default effort is low: in a comparison of five requests they took about 11
+/// seconds and were as correct as the Claude session that wrote the code.
+priv fn ask_agent(agent: ribbon.rexpane.Agent, note: ribbon.notes.Note, top: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Error } {
+    let model = std.sys.Env.var_non_empty("RIBBON_EXPLAIN_MODEL")
     let effort = std.sys.Env.var_non_empty("RIBBON_EXPLAIN_EFFORT") ?? "low"
     let artifact = std.path.join(top, note.artifact)
     let started = std.sys.Clock.wall()
-    let run = std.sys.Process.run_status(claude_command(top, explain_prompt(note, top), model, effort)) catch {
-        e => fail Error { message: "claude -p failed: $e\n" }
+    let prompt = explain_prompt(note, top)
+    let cmd = match agent {
+        .Claude => claude_command(top, prompt, model ?? "sonnet", effort),
+        .Codex => codex_command(top, prompt, model ?? "", effort),
+    }
+    let run = std.sys.Process.run_status(cmd) catch {
+        e => fail Error { message: "${agent.program()} failed: $e\n" }
     }
     if !(run.status is .Code(0)) {
-        fail Error { message: "claude -p failed: ${exit_problem(run.status)}\n${run.stderr}" }
+        fail Error { message: "${agent.program()} failed: ${exit_problem(run.status)}\n${run.stderr}" }
     }
     let info = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(artifact))
     let written = info is .Ok(file) && file.modified.ns >= started.ns
-    explain_answer(run.stdout, artifact, written)?
+    explain_answer(agent, run.stdout, artifact, written)?
 }
 
-/// `ribbon explain ID`. ribbon starts it on `E` for pseudo code, so the answer needs no Claude
+/// `ribbon explain ID [AGENT]`. ribbon starts it on `E` for pseudo code, so the answer needs no agent
 /// session: the one-sentence reply goes into the note. If it fails, the request stays open, and the
-/// viewer sends it to Claude's pane in Rex. The error is in .ribbon/taken/ID.log.
+/// viewer sends it to the agent's pane in Rex. The error is in .ribbon/taken/ID.log.
 priv fn explain(arguments: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Error } {
-    if arguments.len() != 1 { fail Error { message: "usage: ribbon explain ID" } }
+    if arguments.is_empty() || arguments.len() > 2 { fail Error { message: "usage: ribbon explain ID [claude|codex]" } }
     let id = arguments[0]
     let top = top_or_dot()
     let file = ribbon.notes.notes_file(top)
@@ -79,7 +119,8 @@ priv fn explain(arguments: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
     defer ribbon.notes.untake(file, id)
     let log = std.path.join(ribbon.notes.taken_dir(file), "$id.log")
     ribbon.notes.write_template(top, note.artifact)
-    let answer = ask_claude(note, top) catch {
+    let asked: Option<str> = if arguments.len() == 2 { .Some(arguments[1].clone()) } else { .None }
+    let answer = explain_with(asked, note, top) catch {
         e => {
             let _ = try std.sys.write_text(log, e.message)
             fail e

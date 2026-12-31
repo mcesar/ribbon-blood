@@ -1,23 +1,59 @@
-/// Reaches Claude's pane in Rex, so a viewer can paste a request into Claude's prompt. It talks to
-/// the Rex server through the `rex` command.
+/// Reaches the pane of Claude or Codex in Rex, so a viewer can paste a request into its prompt. It
+/// talks to the Rex server through the `rex` command.
 namespace ribbon.rexpane
 
-/// Set to "off", it stops ribbon from pasting into Claude's pane; tests set it, so they never type
-/// into a real Claude.
+/// Set to "off", it stops ribbon from pasting into an agent's pane; tests set it, so they never type
+/// into a real one.
 pub const OFF_ENV: str = "RIBBON_AGENT_PANE"
 
 /// The Rex block this ribbon runs in.
 const BLOCK_ENV: str = "REX_BLOCK"
 
-/// How long Claude may take to show a pasted text, and the time between two looks at its screen.
+/// How long an agent may take to show a pasted text, and the time between two looks at its screen.
 const PASTE_SHOWS_MS: i64 = 3000
 const LOOK_EVERY_MS: i64 = 100
 
 const TERMINAL: str = "com.superlogical.terminal"
 
-/// A Rex pane that runs Claude.
+/// The agents ribbon can paste into.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Agent {
+    Claude
+    Codex
+}
+
+/// The name to show.
+pub fn Agent.name(agent: Agent) -> str {
+    match agent {
+        .Claude => "Claude",
+        .Codex => "Codex",
+    }
+}
+
+/// The name of its program, which is also how it signs in the notes file.
+pub fn Agent.program(agent: Agent) -> str {
+    match agent {
+        .Claude => "claude",
+        .Codex => "codex",
+    }
+}
+
+/// The agent whose program has this name.
+pub fn agent_named(program: str) -> Option<Agent> {
+    for agent in [Agent.Claude, Agent.Codex] {
+        if agent.program() == program { return .Some(agent) }
+    }
+    .None
+}
+
+pub fn Agent.installed(agent: Agent) -> bool needs { std.sys.Env, std.sys.Fs } {
+    std.sys.which(agent.program(), .AllowScripts).is_some()
+}
+
+/// A Rex pane that runs an agent.
 @derive(Eq, std.Json)
 pub struct Pane {
+    pub agent: Agent = .Claude
     pub session: str = ""
     pub block: str = ""
     /// The pane's tab and label, to tell panes apart.
@@ -25,11 +61,11 @@ pub struct Pane {
     pub place: str = ""
     @std.Json(omit_empty)
     pub cwd: str = ""
-    /// Claude works in the worktree that ribbon shows.
+    /// The agent works in the worktree that ribbon shows.
     pub here: bool = false
 }
 
-/// What Claude does, by the status it reports to Rex.
+/// What an agent does, by the status it reports to Rex.
 @derive(Copy, Eq, Show)
 pub enum State {
     /// It waits for a message.
@@ -42,13 +78,13 @@ pub enum State {
     Other
 }
 
-/// What happened to a text for Claude.
+/// What happened to a text for an agent.
 @derive(Eq, Show)
 pub enum Delivery {
     Sent
-    /// Claude is not ready for a message, so nothing was pasted.
+    /// The agent is not ready for a message, so nothing was pasted.
     NotReady(State)
-    /// The text is in Claude's prompt, but Enter was not pressed, for this reason.
+    /// The text is in the prompt, but Enter was not pressed, for this reason.
     NoEnter(str)
 }
 
@@ -61,13 +97,13 @@ pub enum Error {
 impl std.Show for Error {
     fn show(e: Error, mut out: str) {
         match e {
-            .Gone(message) => out.push("Claude's pane is gone: $message"),
+            .Gone(message) => out.push("the agent's pane is gone: $message"),
             .Failed(message) => out.push(message),
         }
     }
 }
 
-/// True when this ribbon runs in Rex and may paste into Claude's pane.
+/// True when this ribbon runs in Rex and may paste into an agent's pane.
 pub fn available() -> bool needs { std.sys.Env, std.sys.Fs } {
     if (std.sys.Env.var(OFF_ENV) ?? "") == "off" { return false }
     std.sys.Env.var_non_empty(BLOCK_ENV).is_some() && std.sys.which("rex", .AllowScripts).is_some()
@@ -109,7 +145,7 @@ struct Block { block_id: Option<str>, label: Option<str>, flavor: Option<str> }
 struct Process { foreground: Option<Foreground> }
 
 @derive(std.Json)
-struct Foreground { argv0: Option<str>, cwd: Option<str> }
+struct Foreground { argv0: Option<str>, script: Option<str>, cwd: Option<str> }
 
 @derive(std.Json)
 struct ProgramStatus { records: Option<Vec<Record>> }
@@ -140,12 +176,15 @@ pub fn shells(view: str, self_block: str) -> Vec<Pane> fails { Error } {
     out
 }
 
-/// The folder of the Claude in a terminal's `process` reply; none when its foreground program is
-/// not Claude.
-pub fn claude_folder(reply: str) -> Option<str> {
+/// The agent in a terminal's `process` reply and its folder; none when its foreground program is
+/// another one.
+pub fn agent_in(reply: str) -> Option<(Agent, str)> {
     let foreground = (try std.json.decode<Process>(reply)).ok()?.foreground?
-    let name = std.path.file_name(foreground.argv0 ?? "") ?? ""
-    if name == "claude" { .Some(foreground.cwd ?? "") } else { .None }
+    // Codex from npm is a script that node runs.
+    for path in [foreground.argv0 ?? "", foreground.script ?? ""] {
+        if agent_named(std.path.file_name(path) ?? "") is .Some(agent) { return .Some((agent, foreground.cwd ?? "")) }
+    }
+    .None
 }
 
 /// The arguments of a terminal method, in JSON.
@@ -156,21 +195,21 @@ pub fn Pane.block_call(p: Pane) -> str {
     std.json.encode(BlockCall { session_id: p.session.clone(), block_id: p.block.clone(), args: Map.new() })
 }
 
-/// The panes in this ribbon's Rex session whose foreground program is Claude. `top` is the top
+/// The panes in this ribbon's Rex session whose foreground program is an agent. `top` is the top
 /// folder of the worktree that ribbon shows.
-pub fn claudes(top: str) -> Vec<Pane> needs { std.sys.Env, std.sys.Process } fails { Error } {
+pub fn agents(top: str) -> Vec<Pane> needs { std.sys.Env, std.sys.Process } fails { Error } {
     let view = call("session.view", "{}")?
     let out: Vec<Pane> = []
     for pane in shells(view, std.sys.Env.var(BLOCK_ENV) ?? "")? {
         let .Ok(reply) = try call("$TERMINAL.process", pane.block_call()) else { continue }
-        let .Some(cwd) = claude_folder(reply) else { continue }
+        let .Some((agent, cwd)) = agent_in(reply) else { continue }
         let here = (try ribbon.git.top_level(cwd)) is .Ok(found) && found == top
-        out.push(Pane { cwd, here, ..pane.clone() })
+        out.push(Pane { agent, cwd, here, ..pane.clone() })
     }
     out
 }
 
-/// What Claude does, from a `program_status` reply. A Claude that reports nothing seems to rest: its
+/// What an agent does, from a `program_status` reply. One that reports nothing seems to rest: its
 /// screen tells the rest.
 pub fn state_of(reply: str) -> State {
     let .Ok(status) = try std.json.decode<ProgramStatus>(reply) else { return .Other }
@@ -210,11 +249,11 @@ pub fn Pane.format_call(p: Pane) -> str {
     std.json.encode(FormatCall { session_id: p.session.clone(), block_id: p.block.clone(), args })
 }
 
-/// What is in Claude's prompt.
+/// What is in the agent's prompt.
 priv fn Pane.prompt(p: Pane) -> Prompt needs { std.sys.Env, std.sys.Process } {
     let .Ok(reply) = try call("$TERMINAL.format", p.format_call()) else { return .Unknown }
     match try std.json.decode<Format>(reply) {
-        .Ok(Format { content, id: .None }) => read_prompt(content),
+        .Ok(Format { content, id: .None }) => read_prompt(p.agent, content),
         _ => .Unknown,
     }
 }
@@ -258,14 +297,15 @@ pub fn Pane.enter_event(p: Pane, action: str) -> str {
 /// and presses Enter, so Claude gets it as a message.
 ///
 /// An Enter at the wrong moment answers a dialog, or sends what the person was typing. So it is
-/// pressed only when the prompt was empty before the paste, and Claude rests and shows this text
+/// pressed only when the prompt was empty before the paste, and the agent rests and shows this text
 /// and nothing else after it.
 pub fn Pane.send(p: Pane, text: str) -> Delivery needs { std.sys.Env, std.sys.Process, std.sys.Clock } fails { Error } {
     let program = call("$TERMINAL.process", p.block_call()) catch {
         e => fail .Gone("$e")
     }
-    // A paste into the shell that Claude left would run there.
-    if claude_folder(program) is .None { fail .Gone("another program runs there") }
+    // A paste into the shell that the agent left would run there.
+    let same = agent_in(program) is .Some((agent, _)) && agent == p.agent
+    if !same { fail .Gone("another program runs there") }
     let state = p.state()
     if state is .Works | .Blocked { return .NotReady(state) }
     let before = p.prompt()
@@ -279,8 +319,8 @@ pub fn Pane.send(p: Pane, text: str) -> Delivery needs { std.sys.Env, std.sys.Pr
     }
     for _ in 0..PASTE_SHOWS_MS / LOOK_EVERY_MS {
         std.sys.Clock.sleep(std.time.millis(LOOK_EVERY_MS))
-        let shown = p.prompt() is .Text(found) && is_paste_of(found, text)
-        if p.state() != .Rests { return .NoEnter("Claude is busy") }
+        let shown = p.prompt() is .Text(found) && is_paste_of(p.agent, found, text)
+        if p.state() != .Rests { return .NoEnter("${p.agent.name()} is busy") }
         if !shown { continue }
         for action in ["press", "release"] {
             let _ = call("block.event", p.enter_event(action))?
@@ -328,14 +368,14 @@ pub fn begun(line: str, mut resting: Set<str>) -> Option<str> {
     }
 }
 
-/// Calls `on_begin` each time a Claude in the worktree `top` begins a turn, until Rex goes away.
+/// Calls `on_begin` each time an agent in the worktree `top` begins a turn, until Rex goes away.
 pub fn follow(top: str, on_begin: () -> ()) needs { std.sys.Env, std.sys.Process } {
     let session = std.sys.Env.var(BLOCK_ENV) ?? return
     let resting: Set<str> = Set.new()
     let cmd = std.sys.Command { args: ["events", "-s", session, "--json"], ..std.sys.command("rex") }
     let .Ok(child) = try std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped()) else { return }
     child.close_stdin()
-    for p in claudes(top) ?? [] {
+    for p in agents(top) ?? [] {
         if p.state() is .Rests { resting.insert(p.block.clone()) }
     }
     let text = std.bytes.Bytes.new()
@@ -348,7 +388,7 @@ pub fn follow(top: str, on_begin: () -> ()) needs { std.sys.Env, std.sys.Process
             let line = std.text.from_utf8_lossy(rest[..end])
             rest = rest.slice(end + 1, rest.len())
             let .Some(block) = begun(line, mut resting) else { continue }
-            if (claudes(top) ?? []).any({ p => p.here && p.block == block }) { on_begin() }
+            if (agents(top) ?? []).any({ p => p.here && p.block == block }) { on_begin() }
         }
     }
     std.sys.IoChild.abort(move child)

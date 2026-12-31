@@ -1,5 +1,5 @@
-/// Remembers the files as they were when Claude began a turn, so a review can show only what the
-/// last turn changed. Rex says when a Claude goes from rest to work; then git writes the working
+/// Remembers the files as they were when an agent began a turn, so a review can show only what the
+/// last turn changed. Rex says when an agent goes from rest to work; then git writes the working
 /// tree, new files included, as a tree. No branch, commit or index of the person changes.
 namespace ribbon.turns
 
@@ -84,6 +84,6 @@ pub fn last_turn(top: str) -> Vec<str> needs { std.sys.Process, std.sys.Fs, std.
     if turns.pending.is_empty() { fail Error { message: "no turn seen yet: ribbon notes where a turn begins while it is open" } }
     let now = snapshot(top)?
     if now != turns.pending { return [turns.pending.clone(), now] }
-    if turns.last.is_empty() { fail Error { message: "Claude changed nothing yet in this turn" } }
+    if turns.last.is_empty() { fail Error { message: "the agent changed nothing yet in this turn" } }
     [turns.last.clone(), now]
 }

@@ -1,11 +1,11 @@
-/// Notes that were sent to Claude or are done: one row that tells where each stands, until the
+/// Notes that were sent to an agent or are done: one row that tells where each stands, until the
 /// person opens it.
 namespace ribbon.ui
 
-/// Whether a note can fold: one from the person, or a finding to fix, once Claude has it or is done
+/// Whether a note can fold: one from the person, or a finding to fix, once the agent has it or is done
 /// with it. An answer to a question is what the person waits for, so questions never fold.
 priv fn folds(n: ribbon.notes.Note) -> bool {
-    if n.id.is_empty() || !n.editable || n.is_ask() || n.author == "claude" { return false }
+    if n.id.is_empty() || !n.editable || n.is_ask() || !(n.is_from_person() || n.is_finding()) { return false }
     n.status == "done" || (n.is_open() && n.sent.is_some())
 }
 
@@ -29,7 +29,7 @@ pub fn App.fold_notes(mut a: App) needs { std.sys.Fs } {
     }
 }
 
-/// Keeps in the notes file that these notes went to Claude now.
+/// Keeps in the notes file that these notes went to the agent now.
 pub fn App.note_sent(mut a: App, ids: [str]) needs { std.sys.Fs, std.sys.Env } {
     for id in ids {
         let .Some(i) = a.notes.find_index({ n => n.id == id }) else { continue }
@@ -74,7 +74,7 @@ pub fn App.folded_row(a: App, note: ribbon.notes.Note, panel: Style) -> Vec<Span
         spans.push(styled(" · ", muted))
         spans.push(styled(note.fate, if changed { panel.with_fg(YELLOW).with(BOLD) } else { muted }))
     }
-    if note.is_open() && a.is_answering(note) { spans.push(styled(" · ${a.spinner()} Claude has it", panel.with_fg(GREEN))) }
+    if note.is_open() && a.is_answering(note) { spans.push(styled(" · ${a.spinner()} ${a.agent_name()} has it", panel.with_fg(GREEN))) }
     if !note.reply.is_empty() { spans.push(styled(" · replied", panel.with_fg(GREEN))) }
     spans.push(styled("  ${note.summary.replace("\n", " ")}", muted))
     spans

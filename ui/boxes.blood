@@ -24,8 +24,8 @@ pub fn draw_boxes(mut buf: Buffer, a: App, area: Rect) {
         _ => (),
     }
     if a.pane_choice is .Some(choice) {
-        let rows = [plain_row(" ${pad_right(p.place, 40)}  ${p.cwd}") for p in choice.panes]
-        draw_list(mut buf, a, area, " Which Claude gets the request?  (Enter pick, Esc leave it open)", rows, choice.selected)
+        let rows = [plain_row(" ${pad_right(p.agent.name(), 6)}  ${pad_right(p.place, 40)}  ${p.cwd}") for p in choice.panes]
+        draw_list(mut buf, a, area, " Which agent gets the request?  (Enter pick, Esc leave it open)", rows, choice.selected)
     }
     if a.open is .Draft(draft) { draw_note_editor(mut buf, a, area, draft) }
     if a.definition is .Some(view) { draw_definition(mut buf, a, area, view) }

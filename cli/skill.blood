@@ -1,4 +1,4 @@
-/// The text of `ribbon skill`: instructions for Claude to act on notes.
+/// The text of `ribbon skill`: instructions for an agent to act on notes.
 namespace ribbon.cli
 
 pub const SKILL: str = r##"---
@@ -87,7 +87,8 @@ reply. Skip changes too small to need a reason, such as a typo fix.
 }
 ```
 
-- Use `"author": "claude"` and leave out `status`: these are not tasks.
+- Use `"author": "claude"` and leave out `status`: these are not tasks. If you are another agent,
+  sign with its name in lower case, here and in threads: `"codex"`.
 - Put the range only on lines your change added or changed, as the diff shows them. Don't stretch
   it over a whole function when you changed part of it. For code you only removed, use
   `oldRange`.
@@ -165,10 +166,10 @@ rex capture -b PANE                                                 # what is on
 The person can select lines in ribbon, press `?`, and ask a question. It is saved as a note
 with `"kind": "question"`. You wrote the code, so you are the one to answer it.
 
-When ribbon runs in Rex, it pastes each question into the prompt of the Claude pane in the
+When ribbon runs in Rex, it pastes each question into the prompt of your pane in the
 same Rex session, as a message that starts with the question and ends with "ribbon sent this
-from its pane in Rex". With more than one Claude pane, it asks the person which one. Outside
-Rex, or with no Claude pane, the question stays open in the notes file until the person asks
+from its pane in Rex". With more than one agent, it asks the person which one. Outside
+Rex, or with no agent in the session, the question stays open in the notes file until the person asks
 you to answer it. Either way:
 
 1. Answer each question in its note: set `"reply"` to the answer and `"status"` to `"done"`, as
@@ -180,7 +181,7 @@ The person can also press `S` to send every open note the same way: their notes,
 findings they chose to fix, and questions not sent yet. Handle those as in "Act on the open
 notes".
 
-`RIBBON_AGENT_PANE=off` stops ribbon from pasting into Claude's pane.
+`RIBBON_AGENT_PANE=off` stops ribbon from pasting into an agent's pane.
 
 ### Follow-ups
 
@@ -205,9 +206,9 @@ The person can also select lines and press `E` to ask for pseudo code (`p`) or a
 of them. It is saved as a note with `"kind": "explain"` and an `"artifact"` path that ribbon
 chose: `.ribbon/explain/<id>-pseudo.png` or `.ribbon/explain/<id>-diagram.png`.
 
-When the `claude` command is installed, ribbon has a headless Claude write pseudo code
-requests (`ribbon explain <id>`, Sonnet at low effort; set `RIBBON_EXPLAIN_MODEL` and
-`RIBBON_EXPLAIN_EFFORT` to change them, or `RIBBON_EXPLAIN_MODEL=off` to send them to you).
+When the `claude` or `codex` command is installed, ribbon has a headless one write pseudo code
+requests (`ribbon explain <id>`, at low effort, with Sonnet or the model in the Codex settings;
+set `RIBBON_EXPLAIN_MODEL` and `RIBBON_EXPLAIN_EFFORT` to change them, or `RIBBON_EXPLAIN_MODEL=off` to send them to you).
 If that fails, ribbon sends the request to you like a diagram request. ribbon also writes
 the pseudo code template `.ribbon/explain/clrs.typ`. For each request it shows you:
 

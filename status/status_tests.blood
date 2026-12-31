@@ -35,7 +35,7 @@ fn show_spans(spans: Vec<ribbon.status.Span<u64>>) -> str {
 
 /// Keys the program that made the file does not have, and some whose text differs: they
 /// are left out on both sides.
-const OTHER_KEYS: [str; 11] = ["E", "} then ?", "Ctrl-R", "S", "a", "o", "Shift-Tab, 1-5", "C", "Enter", "f, Tab", "t / T"]
+const OTHER_KEYS: [str; 13] = ["?", "F / D", "E", "} then ?", "Ctrl-R", "S", "a", "o", "Shift-Tab, 1-5", "C", "Enter", "f, Tab", "t / T"]
 
 fn is_other_key(key: str) -> bool {
     for k in OTHER_KEYS {
@@ -44,13 +44,13 @@ fn is_other_key(key: str) -> bool {
     false
 }
 
-/// The rows without `OTHER_KEYS`, and without group titles left with no keys.
+/// The rows without `OTHER_KEYS`, and without group titles left with no keys. One title differs.
 fn without_other_keys(rows: Vec<ribbon.status.HelpRow>) -> Vec<ribbon.status.HelpRow> {
     let out: Vec<ribbon.status.HelpRow> = []
     let title = ""
     for row in rows {
         match row {
-            .Title(t) => { title = t.clone() }
+            .Title(t) => { title = t.replace("Notes and agents", "Notes and Claude") }
             .Key { key, .. } => {
                 if is_other_key(key) { continue }
                 if !title.is_empty() { out.push(.Title(std.mem.take(mut title))) }

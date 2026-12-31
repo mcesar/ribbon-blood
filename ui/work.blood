@@ -40,12 +40,12 @@ pub fn work(task: Task, highlighter: ribbon.highlight.Highlighter, send: (move A
         }
         .FindPanes { job, ids, no_pane, top } => {
             // A search that fails finds no pane.
-            let panes = ribbon.rexpane.claudes(top) ?? []
+            let panes = ribbon.rexpane.agents(top) ?? []
             send(.FindPanes { job, ids: ids.clone(), panes, no_pane: no_pane.clone() })
         }
         .Send { job, pane, text, ids } => send(.Send { job, pane: pane.clone(), ids: ids.clone(), sent: try pane.send(text) }),
-        .Explain { id, notes_file } => {
-            if !run_explain(id, notes_file) { send(.ExplainFailed { id: id.clone() }) }
+        .Explain { id, notes_file, agent } => {
+            if !run_explain(id, notes_file, agent) { send(.ExplainFailed { id: id.clone() }) }
         }
         .OpenFile { job, path, screen, pixels } => {
             let error = (try open_popup(path, screen, pixels)).err().map { move e => e.message }

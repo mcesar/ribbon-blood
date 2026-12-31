@@ -1,6 +1,6 @@
-/// Reads Claude Code's prompt off its screen. How it looks can change with every version, so
-/// anything that is not as known here is `.Unknown`, and ribbon then does not press Enter. The idea
-/// is from rexiew (https://github.com/babarot/rexiew).
+/// Reads the prompt of Claude Code or Codex off its screen. How it looks can change with every
+/// version, so anything that is not as known here is `.Unknown`, and ribbon then does not press
+/// Enter. The idea is from rexiew (https://github.com/babarot/rexiew).
 namespace ribbon.rexpane
 
 @derive(Eq, Show)
@@ -11,7 +11,7 @@ pub enum Prompt {
     Text(str)
 }
 
-/// The prompt is the row of the cursor, between two rules:
+/// Claude's prompt is the row of the cursor, between two rules:
 ///
 ///     ──────────────────────────────── the session's name ─
 ///     ❯ Try "refactor cart.go"
@@ -19,6 +19,10 @@ pub enum Prompt {
 ///
 /// While Claude works or asks something, the `❯` has a color.
 const MARK: str = "❯\u{a0}"
+
+/// Codex's prompt has the same rules, and this bold mark. It shows a draft of many rows whole, with
+/// two blanks before each row but the first.
+const CODEX_MARK: str = "\u{1b}[1m›"
 const RESET: str = "\u{1b}[0m"
 
 /// The fewest dashes of a rule, before the session's name.
@@ -27,7 +31,7 @@ const RULE_DASHES: u64 = 20
 /// A row of the screen without its styles.
 struct Row {
     text: str = ""
-    /// Some of the text is not dim. Claude's hint of what to ask is all dim, and nothing typed is.
+    /// Some of the text is not dim. The hint of what to ask is all dim, and nothing typed is.
     typed: bool = false
 }
 
@@ -74,29 +78,89 @@ priv fn is_rule(raw: str) -> bool {
     rest.replace("─", "").is_empty() || rest.ends_with(" ─")
 }
 
-/// Reads the prompt off a screen: its rows with their styles, then the place of the cursor.
-pub fn read_prompt(screen: str) -> Prompt { find_prompt(screen) ?? .Unknown }
+/// A screen: its rows with their styles, and the place of the cursor, which counts from 1.
+struct Screen { rows: Vec<str>, x: u64, y: u64 }
 
-priv fn find_prompt(screen: str) -> Option<Prompt> {
+/// Reads the prompt off a screen: its rows with their styles, then the place of the cursor.
+pub fn read_prompt(agent: Agent, screen: str) -> Prompt {
+    let .Some(s) = read_screen(screen) else { return .Unknown }
+    let found = match agent {
+        .Claude => claude_prompt(s),
+        .Codex => codex_prompt(s),
+    }
+    found ?? .Unknown
+}
+
+priv fn read_screen(screen: str) -> Option<Screen> {
     let at = (try std.text.rfind(screen, "\u{1b}[")).ok()?
     let place = (try screen[at + 2..].strip_suffix("H")).ok()?
     let cursor = (try place.split_once(";")).ok()?
     let y = number_of(cursor.before)?
     let x = number_of(cursor.after)?
     let rows = screen[..at].clone().split("\r\n")
-    // The cursor counts from 1.
-    if y < 2 || y >= rows.len() || !is_rule(rows[y - 2]) || !is_rule(rows[y]) { return .None }
-    let raw = rows[y - 1].clone()
-    while (try raw.strip_prefix(RESET)).ok() is .Some(rest) { raw = rest }
-    let row = read_row((try raw.strip_prefix(MARK)).ok()?)?
+    if y < 2 || y >= rows.len() { return .None }
+    .Some(Screen { rows, x, y })
+}
+
+priv fn without_resets(raw: str) -> str {
+    let rest = raw.clone()
+    while (try rest.strip_prefix(RESET)).ok() is .Some(after) { rest = after }
+    rest
+}
+
+priv fn claude_prompt(s: Screen) -> Option<Prompt> {
+    let (rows, x, y) = (s.rows.clone(), s.x, s.y)
+    if !is_rule(rows[y - 2]) || !is_rule(rows[y]) { return .None }
+    let row = read_row((try without_resets(rows[y - 1]).strip_prefix(MARK)).ok()?)?
     let first = 3
     if x == first && !row.typed { return .Some(.Empty) }
     .Some(.Text(row.text.trim_end()))
 }
 
-/// Whether the text in the prompt stands for this paste and nothing else. Claude shows a paste of
+priv fn codex_prompt(s: Screen) -> Option<Prompt> {
+    let top = s.y - 1
+    while !is_rule(s.rows[top]) {
+        if top == 0 { return .None }
+        top -= 1
+    }
+    let end = s.y - 1
+    while !is_rule(s.rows[end]) {
+        end += 1
+        if end == s.rows.len() { return .None }
+    }
+    // The cursor may stand on a rule, which is then both.
+    if end < top + 2 { return .None }
+    let first = read_row((try without_resets(s.rows[top + 1]).strip_prefix(CODEX_MARK)).ok()?)?
+    if end == top + 2 && s.x == 3 && !first.typed { return .Some(.Empty) }
+    let text = first.text
+    for i in top + 2..end {
+        text.push("\n")
+        text.push(read_row(s.rows[i])?.text)
+    }
+    .Some(.Text(text.trim()))
+}
+
+/// Whether the text in the prompt is this paste and nothing else.
+pub fn is_paste_of(agent: Agent, shown: str, pasted: str) -> bool {
+    match agent {
+        .Claude => is_claude_mark(shown, pasted),
+        // Codex shows a long paste as a mark with its number of characters, and another one whole.
+        .Codex => shown == "[Pasted Content ${char_count(pasted)} chars]" || without_blanks(shown) == without_blanks(pasted),
+    }
+}
+
+priv fn char_count(text: str) -> u64 {
+    let count: u64 = 0
+    for _ in text.chars() { count += 1 }
+    count
+}
+
+/// A text without its blanks and newlines: Codex wraps the rows of a draft.
+priv fn without_blanks(text: str) -> str { std.text.join(text.split_whitespace(), "") }
+
+/// Whether the text is Claude's mark for this paste. Claude shows a paste of
 /// more than three lines as "[Pasted text #1 +4 lines]", with the number of its newlines.
-pub fn is_paste_of(shown: str, pasted: str) -> bool {
+priv fn is_claude_mark(shown: str, pasted: str) -> bool {
     let .Ok(rest) = try shown.strip_prefix("[Pasted text #") else { return false }
     let .Ok(parts) = try rest.split_once(" +") else { return false }
     number_of(parts.before) is .Some(_) && parts.after == "${std.text.count(pasted, "\n")} lines]"
