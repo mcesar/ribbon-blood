@@ -8,7 +8,7 @@
 /// When stdout is not a terminal (a pager, a pipe), ribbon prints a unified diff instead.
 namespace ribbon.cli
 
-const VERSION: str = "0.1.0"
+const VERSION: str = "0.1.1"
 
 const STDOUT: i32 = 1
 const STDERR: i32 = 2
