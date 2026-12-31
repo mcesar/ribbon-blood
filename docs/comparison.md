@@ -17,7 +17,7 @@ A dash means that we did not find it, not that the tool cannot do it.
 | Who wrote the lines | for removed lines | – | – | – | for every line |
 | Where a name is defined | yes | – | – | – | – |
 | Lines that no test ran | yes, from an lcov file | – | – | – | – |
-| Marks what you reviewed | each change | each file, in pull requests | – | each file, in the browser | each file |
+| Marks what you reviewed | each change | each file, in pull requests | each file | each file, in the browser | each file |
 | Images | – | yes | – | – | – |
 
 ## What you can review
