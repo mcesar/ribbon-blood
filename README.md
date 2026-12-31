@@ -170,6 +170,65 @@ and ribbon tells you to press Enter there.
 
 Set `RIBBON_AGENT_PANE=off` to stop ribbon from using the agent's pane.
 
+## How it compares
+
+ribbon does one part of the work: reading a change and talking about it with the agent. It does not
+run agents. In Rex, you choose the layout: ribbon in a split beside the agent, or in its own tab. It
+finds the agent anywhere in the same Rex session. With several worktrees, each ribbon talks to the
+agent that works in its own worktree.
+
+Other tools make other choices:
+
+- **[T3 Code](https://github.com/pingdotgg/t3code)** is an app that runs the agents, with the chat, the
+  diff and the pull request in one window. The Codex app and
+  [Conductor](https://www.conductor.build) work in a similar way.
+- **[Claude Desktop](https://code.claude.com/docs/en/desktop#review-changes-with-diff-view)** has Claude
+  Code in an app. The diff is a pane that you can put beside the chat or in its own window.
+- **[Hunk](https://github.com/modem-dev/hunk)** is a diff viewer for the terminal and the browser. The
+  agent controls it with commands: it moves your view and writes notes.
+- **[revdiff](https://github.com/umputun/revdiff)** opens over the agent. You write notes and quit, the
+  agent makes the changes, and it opens again until you have no more notes.
+
+Claude Code in the terminal also has a small diff panel of its own:
+[`/diff`](https://code.claude.com/docs/en/interactive-mode#review-changes-with-/diff) shows the working
+tree or any one turn, and can add the diff of one file to your next message.
+
+A dash means that we did not find it, not that the tool cannot do it.
+
+**Working with the agent**
+
+| | ribbon | T3 Code | Claude Desktop | Hunk | revdiff |
+| --- | --- | --- | --- | --- | --- |
+| Ask about | the selected lines | the selected lines | a line | a line | a line |
+| How it gets there | `?` sends it at once (in Rex) | with your next message | you send all the comments together | you ask the agent to read your notes | when you quit |
+| Where the answer is | under the lines, with follow-ups | in the chat | a new diff | under your note | a document in revdiff, or the chat |
+| Many notes at once | `S` (in Rex) | yes | yes | yes | yes |
+| The agent explains its changes beside the code | yes | – | – | yes | – |
+| Review findings beside the code | yes: fix or dismiss each one | – | yes: fix or dismiss each one | as notes | – |
+| Guided tour | yes | in pull requests | of the review findings | the agent moves your view | – |
+| Pseudo code and diagrams of the code | yes | – | – | – | – |
+| After you close it | notes and answers stay in a file | the chat stays | the chat stays | the notes are lost | the notes stay in a file |
+| Agents | Claude Code, Codex | Claude, Codex, Copilot, OpenCode and more | Claude Code | any that can run commands | Claude Code, Codex, OpenCode, Pi, Antigravity |
+
+In short, choose:
+
+- **ribbon** to read a change closely, ask about it while you read, and keep the answers with the code;
+- **T3 Code** for many agents and the whole pull request in one app, or to work from a phone;
+- **Claude Desktop** when you use only Claude and want an app that also follows the pull request;
+- **`/diff`** for a quick look without another program;
+- **Hunk** for Linux, Windows, Jujutsu or extensions, or when the agent should lead the review;
+- **revdiff** for a strict loop of notes and fixes, or to review plans.
+
+Without Rex, ribbon keeps everything about reading. But you must tell the agent to read the notes, and
+there are no turns.
+
+[The full comparison](docs/comparison.md) also has how each tool shows a change, what you can review with
+it, and where it runs.
+
+This is from the documentation of each tool in December 2026, from the code of T3 Code, and from the
+screen of Claude Desktop. The tools were not tested side by side. If something is wrong or out of
+date, please open an issue.
+
 ## Config file
 
 `~/.config/ribbon/config.toml` sets defaults with the long option names, in lower case. The command
